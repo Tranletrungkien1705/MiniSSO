@@ -9,6 +9,9 @@ public static class Seeder
     public static async Task SeedAsync(AppDbContext db)
     {
         await db.Database.EnsureCreatedAsync();
+        // 🔴 BẪY #28: EnsureCreated là NO-OP khi .db đã tồn tại ⇒ bảng/cột thêm
+        // sau đó KHÔNG được tạo, build xanh mà chạy lên chết "no such table".
+        await MigrateSqliteAuto.RunAsync(db);
 
         if (db.Database.IsNpgsql())   // bảng thêm sau (License) — EnsureCreated không tạo trên Postgres đã tồn tại
         {
