@@ -7,6 +7,7 @@ using MiniSSO.Data;
 using MiniSSO.Services;
 using Serilog;
 
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 FleetObs.ConfigureLogger("minisso");
 var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog();
