@@ -74,6 +74,7 @@ string Issuer(HttpRequest r) => $"{r.Scheme}://{r.Host}";
 
 app.MapGet("/healthz", () => "ok");
 app.MapGet("/portal", () => Results.Redirect("/portal.html"));
+app.MapGet("/customer", () => Results.Redirect("/customer.html"));
 
 // ── OIDC discovery ───────────────────────────────────────────────────
 app.MapGet("/.well-known/openid-configuration", (HttpRequest r) =>

@@ -1,0 +1,1176 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2300703C'/><text x='16' y='22' text-anchor='middle' fill='white' font-family='sans-serif' font-size='16' font-weight='bold'>I</text></svg>" />
+  <title>Cổng Dịch vụ Khách hàng idocNet — Tra cứu &amp; Tiện ích Trực tuyến</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" />
+  <style>
+    :root {
+      --brand: #00703C;
+      --brand-dark: #00572E;
+      --brand-soft: #E9F5EF;
+      --brand-tint: #D1EAD9;
+      --bg: #F6F8F7;
+      --surface: #FFFFFF;
+      --border: #E2E8F0;
+      --border-strong: #CBD5E1;
+      --text: #0F172A;
+      --muted: #475569;
+      --subtle: #64748B;
+      --accent: #0D9488;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.06);
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: var(--brand);
+      color: #FFFFFF;
+      box-shadow: 0 2px 12px rgba(0, 87, 46, 0.22);
+    }
+    .topbar-inner {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: #FFFFFF;
+    }
+    .brand-mark {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.84);
+      font-weight: 400;
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .top-btn {
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(255, 255, 255, 0.12);
+      color: #FFFFFF;
+      padding: 8px 14px;
+      border-radius: 9px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .top-btn:hover {
+      background: rgba(255, 255, 255, 0.22);
+      border-color: rgba(255, 255, 255, 0.45);
+    }
+    .top-btn.solid {
+      background: #FFFFFF;
+      color: var(--brand-dark);
+      border-color: #FFFFFF;
+    }
+    .top-btn.solid:hover {
+      background: #F0FDF4;
+    }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(135deg, #00703C 0%, #03542E 58%, #064E3B 100%);
+      color: #FFFFFF;
+      padding: 36px 20px 44px;
+      position: relative;
+      overflow: hidden;
+    }
+    .hero::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 85% 20%, rgba(255, 255, 255, 0.12) 0%, transparent 48%);
+      pointer-events: none;
+    }
+    .hero-inner {
+      max-width: 1220px;
+      margin: 0 auto;
+      position: relative;
+      z-index: 1;
+    }
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: clamp(24px, 3.6vw, 34px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.22;
+    }
+    .hero p {
+      margin: 0 0 22px;
+      max-width: 720px;
+      font-size: 15px;
+      color: rgba(255, 255, 255, 0.9);
+    }
+
+    /* Hero unified quick search */
+    .hero-search {
+      background: #FFFFFF;
+      color: var(--text);
+      border-radius: 16px;
+      padding: 14px;
+      box-shadow: 0 14px 36px rgba(0, 48, 25, 0.22);
+      max-width: 860px;
+    }
+    .hero-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .hero-tab {
+      border: 1px solid var(--border);
+      background: #F8FAFC;
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .hero-tab.active {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #FFFFFF;
+    }
+    .hero-form {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .hero-form input {
+      flex: 1;
+      min-width: 220px;
+      padding: 11px 14px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border-strong);
+      font-family: inherit;
+      font-size: 14px;
+      color: var(--text);
+      outline: none;
+    }
+    .hero-form input:focus {
+      border-color: var(--brand);
+      box-shadow: 0 0 0 3px rgba(0, 112, 60, 0.14);
+    }
+    .hero-submit {
+      border: none;
+      background: var(--brand);
+      color: #FFFFFF;
+      padding: 11px 22px;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s;
+      white-space: nowrap;
+    }
+    .hero-submit:hover {
+      background: var(--brand-dark);
+    }
+    .hero-hint {
+      margin-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--subtle);
+    }
+    .sample-chip {
+      border: 1px dashed var(--brand);
+      background: var(--brand-soft);
+      color: var(--brand-dark);
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .sample-chip:hover {
+      background: var(--brand-tint);
+    }
+
+    /* Main container */
+    main {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 28px 20px 56px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+    .section-head h2 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--text);
+    }
+    .section-head p {
+      margin: 3px 0 0;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    .notice-bar {
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--brand);
+      border-radius: 12px;
+      padding: 12px 16px;
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* Services grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-md);
+      border-color: #B6DEC9;
+    }
+    .card.featured {
+      border-color: #9DD3B7;
+      background: linear-gradient(180deg, #FFFFFF 0%, #FAFDFB 100%);
+    }
+    .card-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .icon-box {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: var(--brand-soft);
+      color: var(--brand);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .card-title-wrap {
+      flex: 1;
+      min-width: 0;
+    }
+    .card-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--brand-dark);
+      background: var(--brand-soft);
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-bottom: 4px;
+    }
+    .card h3 {
+      margin: 0;
+      font-size: 16.5px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.3;
+    }
+    .card-desc {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+
+    /* Inline mini-lookup inside card */
+    .inline-form {
+      display: flex;
+      gap: 8px;
+    }
+    .inline-form input {
+      flex: 1;
+      min-width: 0;
+      padding: 9px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: #F8FAFC;
+      font-family: inherit;
+      font-size: 13px;
+      color: var(--text);
+      outline: none;
+    }
+    .inline-form input:focus {
+      background: #FFFFFF;
+      border-color: var(--brand);
+    }
+
+    .card-actions {
+      margin-top: auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 4px;
+    }
+
+    .btn {
+      border: 1px solid var(--border-strong);
+      background: #FFFFFF;
+      color: var(--text);
+      padding: 9px 14px;
+      border-radius: 9px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .btn:hover {
+      background: #F8FAFC;
+      border-color: #94A3B8;
+    }
+    .btn.primary {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #FFFFFF;
+    }
+    .btn.primary:hover {
+      background: var(--brand-dark);
+      border-color: var(--brand-dark);
+    }
+    .btn.soft {
+      background: var(--brand-soft);
+      border-color: #B6DEC9;
+      color: var(--brand-dark);
+    }
+    .btn.soft:hover {
+      background: var(--brand-tint);
+    }
+    .btn.grow {
+      flex: 1;
+    }
+
+    /* Quick guide strip */
+    .steps {
+      margin-top: 28px;
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      box-shadow: var(--shadow-sm);
+    }
+    .step-item {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .step-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--brand);
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .step-item strong {
+      display: block;
+      font-size: 13.5px;
+      margin-bottom: 2px;
+    }
+    .step-item span {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      background: #FFFFFF;
+      padding: 22px 20px;
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+    .footer-inner {
+      max-width: 1220px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .footer-links {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .footer-links a,
+    .footer-links button {
+      color: var(--muted);
+      background: none;
+      border: none;
+      padding: 0;
+      font-family: inherit;
+      font-size: 12.5px;
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .footer-links a:hover,
+    .footer-links button:hover {
+      color: var(--brand);
+    }
+
+    /* Modal */
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      place-items: center;
+      padding: 16px;
+      z-index: 60;
+    }
+    .modal-bg.open { display: grid; }
+    .modal {
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      width: min(680px, 100%);
+      max-height: 88vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 20px 48px rgba(15, 23, 42, 0.22);
+    }
+    .modal-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .modal-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
+    .modal-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .cfg-row {
+      display: grid;
+      grid-template-columns: 185px 1fr;
+      gap: 10px;
+      align-items: center;
+    }
+    .cfg-row label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .cfg-row input {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 12.5px;
+    }
+    .modal-foot {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #0F172A;
+      color: #FFFFFF;
+      padding: 11px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.25);
+      display: none;
+      z-index: 70;
+      max-width: 380px;
+    }
+    .toast.show { display: block; }
+
+    @media (max-width: 640px) {
+      .grid { grid-template-columns: 1fr; }
+      .cfg-row { grid-template-columns: 1fr; gap: 4px; }
+      .hero { padding: 26px 16px 32px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/customer">
+        <div class="brand-mark">I</div>
+        <div>
+          <div class="brand-title">idocNet Customer Care</div>
+          <div class="brand-sub">Cổng Dịch vụ &amp; Tra cứu Trực tuyến dành cho Khách hàng</div>
+        </div>
+      </a>
+      <div class="top-actions">
+        <a class="top-btn" href="#services">7 Dịch vụ trực tuyến</a>
+        <a class="top-btn" id="topSupportBtn" href="https://minicskh-4pir.onrender.com/Portal" target="_blank" rel="noopener">Hỏi đáp &amp; Hỗ trợ</a>
+        <button class="top-btn solid" type="button" id="btnTopConfig">Cấu hình link</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="hero-inner">
+      <div class="hero-badge">Dịch vụ Khách hàng Tự phục vụ 24/7 • Không cần tài khoản nội bộ</div>
+      <h1>Xin chào Quý khách — Tra cứu &amp; Xác thực chỉ trong 1 bước</h1>
+      <p>
+        Kiểm tra tem chống giả &amp; kích hoạt bảo hành QR, truy xuất nguồn gốc GS1, xem hóa đơn điện tử TT78,
+        ký hợp đồng trực tuyến, đặt lịch bảo dưỡng xe và kết nối tư vấn viên mọi lúc mọi nơi.
+      </p>
+
+      <div class="hero-search" role="search">
+        <div class="hero-tabs" id="heroTabs">
+          <button type="button" class="hero-tab active" data-mode="warranty">Tem bảo hành QR</button>
+          <button type="button" class="hero-tab" data-mode="trace">Truy xuất nguồn gốc GS1</button>
+          <button type="button" class="hero-tab" data-mode="invoice">Hóa đơn điện tử TT78</button>
+          <button type="button" class="hero-tab" data-mode="faq">Hỏi đáp &amp; Hỗ trợ (FAQ)</button>
+        </div>
+        <form class="hero-form" id="heroForm">
+          <input id="heroInput" type="text" placeholder="Nhập mã tem QR hoặc mã kích hoạt bảo hành..." autocomplete="off" />
+          <button type="submit" class="hero-submit" id="heroSubmitBtn">Tra cứu ngay →</button>
+        </form>
+        <div class="hero-hint" id="heroHintRow">
+          <span>Gợi ý nhanh:</span>
+          <button type="button" class="sample-chip" id="heroSampleBtn">Dùng mã mẫu QR</button>
+          <span id="heroHintText">Hệ thống sẽ mở trang xác thực chính thức ngay trong tab mới.</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <main id="services">
+    <div class="section-head">
+      <div>
+        <h2>Tiện ích dành cho Quý khách</h2>
+        <p>Chọn dịch vụ cần thực hiện hoặc nhập mã trực tiếp ngay trên từng thẻ bên dưới</p>
+      </div>
+      <button type="button" class="btn soft" id="btnWarmAll">Kiểm tra sẵn sàng các cổng dịch vụ</button>
+    </div>
+
+    <div class="notice-bar">
+      <span>
+        <strong>Lưu ý kết nối:</strong> Các cổng dịch vụ trực tuyến tự động chuyển sang chế độ tiết kiệm năng lượng khi ít truy cập và có thể mất khoảng 25–40 giây để khởi động lại ở lần mở đầu tiên.
+      </span>
+      <span id="warmStatusText" style="font-weight:600;color:var(--brand-dark)">Sẵn sàng hỗ trợ</span>
+    </div>
+
+    <section class="grid">
+      <!-- 1. Tem bảo hành QR -->
+      <article class="card featured" data-service="ministamp">
+        <div class="card-top">
+          <div class="icon-box" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          </div>
+          <div class="card-title-wrap">
+            <span class="card-tag">Chống giả &amp; Bảo hành</span>
+            <h3>1. Tra cứu &amp; Kích hoạt Tem bảo hành QR</h3>
+          </div>
+        </div>
+        <p class="card-desc">
+          Xác thực hàng chính hãng bằng mã QR trên bao bì sản phẩm, kích hoạt bảo hành điện tử theo số điện thoại và xem thời hạn bảo hành.
+        </p>
+        <form class="inline-form" id="formStamp">
+          <input id="inputStamp" type="text" placeholder="Nhập mã tem QR cần kiểm tra..." autocomplete="off" />
+          <button type="submit" class="btn primary">Kiểm tra</button>
+        </form>
+        <div class="card-actions">
+          <a class="btn soft grow" data-link="stampVerify" href="https://ministamp.onrender.com/Verify" target="_blank" rel="noopener">Mở trang Quét &amp; Kích hoạt Tem ↗</a>
+        </div>
+      </article>
+
+      <!-- 2. Truy xuất nguồn gốc GS1 -->
+      <article class="card featured" data-service="minitrace">
+        <div class="card-top">
+          <div class="icon-box" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          </div>
+          <div class="card-title-wrap">
+            <span class="card-tag">Chuẩn GS1 / InBrand</span>
+            <h3>2. Truy xuất nguồn gốc sản phẩm (GS1)</h3>
+          </div>
+        </div>
+        <p class="card-desc">
+          Theo dõi minh bạch hành trình sản phẩm qua từng công đoạn sản xuất, đóng gói, kiểm định chất lượng đến tay người tiêu dùng.
+        </p>
+        <form class="inline-form" id="formTrace">
+          <input id="inputTrace" type="text" placeholder="Nhập mã lô / mã QR (vd: 89DEMO0001AB)" autocomplete="off" />
+          <button type="submit" class="btn primary">Truy xuất</button>
+        </form>
+        <div class="card-actions">
+          <button type="button" class="btn" id="btnSampleTrace">Thử mã 89DEMO0001AB</button>
+          <a class="btn soft grow" data-link="tracePublic" href="https://minitrace.onrender.com/Trace" target="_blank" rel="noopener">Mở Cổng Truy xuất GS1 ↗</a>
+        </div>
+      </article>
+
+      <!-- 3. Hóa đơn điện tử TT78 -->
+      <article class="card" data-service="invoice">
+        <div class="card-top">
+          <div class="icon-box" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+          </div>
+          <div class="card-title-wrap">
+            <span class="card-tag">Thông tư 78 • CQT</span>
+            <h3>3. Tra cứu Hóa đơn điện tử TT78</h3>
+          </div>
+        </div>
+        <p class="card-desc">
+          Tra cứu hóa đơn giá trị gia tăng theo mã Cơ quan Thuế (CQT) hoặc mã tra cứu trên email, tải file PDF/XML gốc nhanh chóng.
+        </p>
+        <form class="inline-form" id="formInvoice">
+          <input id="inputInvoice" type="text" placeholder="Nhập mã CQT / mã tra cứu hóa đơn..." autocomplete="off" />
+          <button type="submit" class="btn primary">Tra cứu</button>
+        </form>
+        <div class="card-actions">
+          <a class="btn soft grow" data-link="tvanLookup" href="https://minitvan-tk.onrender.com/#/lookup" target="_blank" rel="noopener">Tra cứu trên MiniTVAN ↗</a>
+          <a class="btn" data-link="qinvoice" href="https://qinvoicelite.onrender.com" target="_blank" rel="noopener">Cổng QinvoiceLite ↗</a>
+        </div>
+      </article>
+
+      <!-- 4. Ký Hợp đồng điện tử -->
+      <article class="card" data-service="minicontract">
+        <div class="card-top">
+          <div class="icon-box" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+          </div>
+          <div class="card-title-wrap">
+            <span class="card-tag">Chữ ký số &amp; OTP</span>
+            <h3>4. Ký Hợp đồng điện tử (OTP / CKS)</h3>
+          </div>
+        </div>
+        <p class="card-desc">
+          Xem trước nội dung hợp đồng, xác nhận điều khoản và thực hiện ký kết hợp pháp từ xa qua mã xác thực OTP, Email hoặc USB Token CKS.
+        </p>
+        <div class="card-actions">
+          <a class="btn primary grow" data-link="contractEsign" href="https://minicontract-512u.onrender.com/#/esign-portal" target="_blank" rel="noopener">Mở Cổng Ký Hợp đồng Trực tuyến ↗</a>
+        </div>
+      </article>
+
+      <!-- 5. Đặt lịch bảo dưỡng & Điểm Hội viên Hyundai -->
+      <article class="card" data-service="auto">
+        <div class="card-top">
+          <div class="icon-box" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>
+          </div>
+          <div class="card-title-wrap">
+            <span class="card-tag">Chủ xe &amp; Hội viên</span>
+            <h3>5. Đặt lịch bảo dưỡng &amp; Điểm Hội viên Hyundai</h3>
+          </div>
+        </div>
+        <p class="card-desc">
+          Đặt hẹn bảo dưỡng định kỳ tại đại lý ủy quyền gần nhất, theo dõi tiến độ sửa chữa và kiểm tra điểm tích lũy thẻ Hội viên Hyundai.
+        </p>
+        <div class="card-actions">
+          <a class="btn primary grow" data-link="mobileBooking" href="https://minimobile-tk.onrender.com" target="_blank" rel="noopener">Đặt lịch bảo dưỡng ↗</a>
+          <a class="btn soft grow" data-link="loyaltyMember" href="https://miniloyalty-pj9w.onrender.com" target="_blank" rel="noopener">Điểm Hội viên ↗</a>
+        </div>
+      </article>
+
+      <!-- 6. Hỗ trợ Khách hàng, FAQ & Video Tư vấn viên -->
+      <article class="card" data-service="minicskh">
+        <div class="card-top">
+          <div class="icon-box" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          </div>
+          <div class="card-title-wrap">
+            <span class="card-tag">Chăm sóc 24/7</span>
+            <h3>6. Hỗ trợ Khách hàng, FAQ &amp; Gọi Video Tư vấn</h3>
+          </div>
+        </div>
+        <p class="card-desc">
+          Tìm kiếm câu hỏi thường gặp, gửi phiếu yêu cầu hỗ trợ hoặc tham gia phòng họp Video / cuộc gọi trực tiếp với tư vấn viên ngay trên trình duyệt.
+        </p>
+        <form class="inline-form" id="formFaq">
+          <input id="inputFaq" type="text" placeholder="Tìm câu hỏi thường gặp hoặc nhập mã phòng gọi..." autocomplete="off" />
+          <button type="submit" class="btn primary">Tìm FAQ</button>
+        </form>
+        <div class="card-actions">
+          <a class="btn soft" data-link="cskhPortal" href="https://minicskh-4pir.onrender.com/Portal" target="_blank" rel="noopener">Cổng Hỗ trợ &amp; FAQ ↗</a>
+          <a class="btn" data-link="cskhMeeting" href="https://minicskh-4pir.onrender.com/#/meeting" target="_blank" rel="noopener">Phòng Video ↗</a>
+          <a class="btn" id="btnWebRtcCall" data-link="cskhWebRtc" href="https://minicskh-4pir.onrender.com/Call/WebRtc" target="_blank" rel="noopener">Gọi trực tiếp ↗</a>
+        </div>
+      </article>
+
+      <!-- 7. Bản đồ Kinh tế & Dự báo 10 năm (MacroFlowAtlas) -->
+      <article class="card" data-service="macro">
+        <div class="card-top">
+          <div class="icon-box" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          </div>
+          <div class="card-title-wrap">
+            <span class="card-tag">Dữ liệu Vĩ mô</span>
+            <h3>7. Bản đồ Kinh tế &amp; Dự báo 10 năm (MacroFlowAtlas)</h3>
+          </div>
+        </div>
+        <p class="card-desc">
+          Khám phá trực quan dòng chảy kinh tế, các chỉ báo thị trường và kịch bản dự báo xu hướng 10 năm trên bản đồ tương tác MacroFlowAtlas.
+        </p>
+        <div style="font-size:12px;color:var(--subtle);background:#F8FAFC;border:1px solid var(--border);border-radius:8px;padding:7px 10px;word-break:break-all;">
+          Địa chỉ đang gắn: <strong id="macroUrlPreview">https://macroflowatlas.pages.dev</strong>
+        </div>
+        <div class="card-actions">
+          <a class="btn primary grow" id="btnOpenMacro" data-link="macroAtlas" href="https://macroflowatlas.pages.dev" target="_blank" rel="noopener">Mở MacroFlowAtlas ↗</a>
+          <button type="button" class="btn" id="btnConfigMacro">Đổi link</button>
+        </div>
+      </article>
+    </section>
+
+    <section class="steps" aria-label="Hướng dẫn sử dụng nhanh">
+      <div class="step-item">
+        <div class="step-num">1</div>
+        <div>
+          <strong>Chuẩn bị mã tra cứu</strong>
+          <span>Mã QR trên tem chống giả, mã lô GS1, mã CQT trên hóa đơn điện tử hoặc mã hợp đồng cần ký.</span>
+        </div>
+      </div>
+      <div class="step-item">
+        <div class="step-num">2</div>
+        <div>
+          <strong>Tra cứu hoặc xác thực tức thì</strong>
+          <span>Nhập mã vào thanh tìm kiếm đầu trang hoặc chọn trực tiếp dịch vụ tương ứng bên dưới.</span>
+        </div>
+      </div>
+      <div class="step-item">
+        <div class="step-num">3</div>
+        <div>
+          <strong>Cần tư vấn trực tiếp?</strong>
+          <span>Chọn mục Hỗ trợ Khách hàng để gửi yêu cầu 24/7 hoặc kết nối phòng gọi Video WebRTC ngay trên trình duyệt.</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+      <div>© 2026 idocNet Customer Portal — Dịch vụ Khách hàng Trực tuyến</div>
+      <div class="footer-links">
+        <button type="button" id="btnFooterConfig">Cấu hình địa chỉ dịch vụ</button>
+        <a href="/portal">Cổng Vận hành Nội bộ →</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Modal cấu hình URL dịch vụ (hữu ích cho MacroFlowAtlas hoặc đổi domain riêng Cloudflare) -->
+  <div class="modal-bg" id="cfgModal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cfgTitle">
+      <div class="modal-head">
+        <h2 id="cfgTitle">Cấu hình đường dẫn dịch vụ Khách hàng</h2>
+        <button type="button" class="btn" id="btnCloseCfg">Đóng</button>
+      </div>
+      <div class="modal-body" id="cfgBody"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="btnResetCfg">Khôi phục mặc định</button>
+        <button type="button" class="btn primary" id="btnSaveCfg">Lưu cấu hình</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const STORAGE_KEY = 'idocnet_customer_portal_urls_v1';
+
+    const DEFAULT_URLS = {
+      ministamp: 'https://ministamp.onrender.com',
+      minitrace: 'https://minitrace.onrender.com',
+      minitvan: 'https://minitvan-tk.onrender.com',
+      qinvoicelite: 'https://qinvoicelite.onrender.com',
+      minicontract: 'https://minicontract-512u.onrender.com',
+      minimobile: 'https://minimobile-tk.onrender.com',
+      miniloyalty: 'https://miniloyalty-pj9w.onrender.com',
+      minicskh: 'https://minicskh-4pir.onrender.com',
+      macroatlas: 'https://macroflowatlas.pages.dev'
+    };
+
+    const URL_LABELS = [
+      { key: 'macroatlas', label: 'MacroFlowAtlas (10 năm)' },
+      { key: 'ministamp', label: 'Tem bảo hành QR (MiniStamp)' },
+      { key: 'minitrace', label: 'Truy xuất GS1 (MiniTrace)' },
+      { key: 'minitvan', label: 'Tra cứu HĐĐT (MiniTVAN)' },
+      { key: 'qinvoicelite', label: 'HĐĐT QinvoiceLite' },
+      { key: 'minicontract', label: 'Ký Hợp đồng (MiniContract)' },
+      { key: 'minimobile', label: 'Đặt lịch xe (MiniMobile)' },
+      { key: 'miniloyalty', label: 'Điểm Hội viên (MiniLoyalty)' },
+      { key: 'minicskh', label: 'CSKH & Video (MiniCSKH)' }
+    ];
+
+    const HERO_MODES = {
+      warranty: {
+        placeholder: 'Nhập mã tem QR hoặc mã bảo hành trên sản phẩm...',
+        sample: 'SP001',
+        sampleLabel: 'Dùng mã thử nhanh',
+        hint: 'Chuyển thẳng tới trang kiểm tra hàng chính hãng & kích hoạt bảo hành.'
+      },
+      trace: {
+        placeholder: 'Nhập mã lô / mã vạch GS1 (vd: 89DEMO0001AB)...',
+        sample: '89DEMO0001AB',
+        sampleLabel: 'Dùng mã mẫu 89DEMO0001AB',
+        hint: 'Xem nhật ký hành trình sản phẩm qua từng chặng từ nhà máy đến điểm bán.'
+      },
+      invoice: {
+        placeholder: 'Nhập mã CQT hoặc mã tra cứu hóa đơn (vd: 0026082500000012)...',
+        sample: '0026082500000012',
+        sampleLabel: 'Dùng mã mẫu CQT',
+        hint: 'Sao chép sẵn mã tra cứu vào bộ nhớ tạm và mở cổng tra cứu Hóa đơn điện tử TT78.'
+      },
+      faq: {
+        placeholder: 'Nhập từ khóa cần tìm trong Câu hỏi thường gặp (vd: bảo hành, hóa đơn)...',
+        sample: 'bảo hành',
+        sampleLabel: 'Tìm mẫu: bảo hành',
+        hint: 'Tìm nhanh bài hướng dẫn hoặc gửi phiếu yêu cầu hỗ trợ trực tiếp.'
+      }
+    };
+
+    let heroMode = 'warranty';
+
+    function loadOverrides() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch {
+        return {};
+      }
+    }
+
+    function saveOverrides(map) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+    }
+
+    function getUrls() {
+      const ov = loadOverrides();
+      const res = {};
+      for (const k of Object.keys(DEFAULT_URLS)) {
+        res[k] = (ov[k] || DEFAULT_URLS[k]).trim().replace(/\/+$/, '');
+      }
+      return res;
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(window.__custToastTimer);
+      window.__custToastTimer = setTimeout(() => el.classList.remove('show'), 3600);
+    }
+
+    function syncAllLinks() {
+      const u = getUrls();
+      const setHref = (selector, href) => {
+        document.querySelectorAll(selector).forEach(el => { el.href = href; });
+      };
+      setHref('[data-link="stampVerify"]', `${u.ministamp}/Verify`);
+      setHref('[data-link="tracePublic"]', `${u.minitrace}/Trace`);
+      setHref('[data-link="tvanLookup"]', `${u.minitvan}/#/lookup`);
+      setHref('[data-link="qinvoice"]', u.qinvoicelite);
+      setHref('[data-link="contractEsign"]', `${u.minicontract}/#/esign-portal`);
+      setHref('[data-link="mobileBooking"]', u.minimobile);
+      setHref('[data-link="loyaltyMember"]', u.miniloyalty);
+      setHref('[data-link="cskhPortal"], #topSupportBtn', `${u.minicskh}/Portal`);
+      setHref('[data-link="cskhMeeting"]', `${u.minicskh}/#/meeting`);
+      setHref('[data-link="cskhWebRtc"]', `${u.minicskh}/Call/WebRtc`);
+      setHref('[data-link="macroAtlas"]', u.macroatlas);
+
+      const preview = document.getElementById('macroUrlPreview');
+      if (preview) preview.textContent = u.macroatlas;
+    }
+
+    function openTarget(url) {
+      window.open(url, '_blank', 'noopener');
+    }
+
+    function runLookup(mode, rawCode) {
+      const code = (rawCode || '').trim();
+      const u = getUrls();
+
+      if (mode === 'warranty') {
+        const target = code ? `${u.ministamp}/Verify?code=${encodeURIComponent(code)}` : `${u.ministamp}/Verify`;
+        openTarget(target);
+        return;
+      }
+      if (mode === 'trace') {
+        const target = code ? `${u.minitrace}/Trace?code=${encodeURIComponent(code)}` : `${u.minitrace}/Trace`;
+        openTarget(target);
+        return;
+      }
+      if (mode === 'invoice') {
+        if (code && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(code).catch(() => {});
+          showToast(`Đã sao chép mã "${code}" — dán vào ô tra cứu Hóa đơn trên tab mới.`);
+        }
+        openTarget(`${u.minitvan}/#/lookup`);
+        return;
+      }
+      if (mode === 'faq') {
+        const target = code ? `${u.minicskh}/Portal?q=${encodeURIComponent(code)}` : `${u.minicskh}/Portal`;
+        openTarget(target);
+      }
+    }
+
+    function setHeroMode(mode) {
+      heroMode = HERO_MODES[mode] ? mode : 'warranty';
+      const cfg = HERO_MODES[heroMode];
+      document.querySelectorAll('#heroTabs .hero-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === heroMode);
+      });
+      document.getElementById('heroInput').placeholder = cfg.placeholder;
+      document.getElementById('heroSampleBtn').textContent = cfg.sampleLabel;
+      document.getElementById('heroHintText').textContent = cfg.hint;
+    }
+
+    function openConfigModal(focusKey) {
+      const u = getUrls();
+      const body = document.getElementById('cfgBody');
+      body.innerHTML = URL_LABELS.map(item => `
+        <div class="cfg-row">
+          <label for="cfg_${item.key}">${item.label}</label>
+          <input id="cfg_${item.key}" data-key="${item.key}" value="${u[item.key]}" placeholder="${DEFAULT_URLS[item.key]}" />
+        </div>
+      `).join('');
+      const modal = document.getElementById('cfgModal');
+      modal.classList.add('open');
+      modal.setAttribute('aria-hidden', 'false');
+      if (focusKey) {
+        const inp = document.getElementById(`cfg_${focusKey}`);
+        if (inp) setTimeout(() => { inp.focus(); inp.select(); }, 30);
+      }
+    }
+
+    function closeConfigModal() {
+      const modal = document.getElementById('cfgModal');
+      modal.classList.remove('open');
+      modal.setAttribute('aria-hidden', 'true');
+    }
+
+    async function warmCustomerServices() {
+      const u = getUrls();
+      const targets = [
+        u.ministamp, u.minitrace, u.minitvan, u.qinvoicelite,
+        u.minicontract, u.minimobile, u.miniloyalty, u.minicskh
+      ];
+      const badge = document.getElementById('warmStatusText');
+      badge.textContent = `Đang gửi tín hiệu khởi động ${targets.length} cổng...`;
+      showToast('Đang đánh thức các cổng dịch vụ để tra cứu mượt hơn...');
+      let okCount = 0;
+      await Promise.allSettled(targets.map(async base => {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 35000);
+        try {
+          await fetch(`${base}/healthz?t=${Date.now()}`, { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal });
+          okCount++;
+        } catch {
+          // Ignore individual timeout/offline silently
+        } finally {
+          clearTimeout(t);
+        }
+      }));
+      badge.textContent = `Đã phản hồi ${okCount}/${targets.length} cổng`;
+      showToast(`Hoàn tất kiểm tra: ${okCount}/${targets.length} cổng dịch vụ sẵn sàng.`);
+    }
+
+    // Event bindings
+    document.querySelectorAll('#heroTabs .hero-tab').forEach(btn => {
+      btn.addEventListener('click', () => setHeroMode(btn.dataset.mode));
+    });
+
+    document.getElementById('heroSampleBtn').addEventListener('click', () => {
+      const inp = document.getElementById('heroInput');
+      inp.value = HERO_MODES[heroMode].sample;
+      inp.focus();
+    });
+
+    document.getElementById('heroForm').addEventListener('submit', e => {
+      e.preventDefault();
+      runLookup(heroMode, document.getElementById('heroInput').value);
+    });
+
+    document.getElementById('formStamp').addEventListener('submit', e => {
+      e.preventDefault();
+      runLookup('warranty', document.getElementById('inputStamp').value);
+    });
+
+    document.getElementById('formTrace').addEventListener('submit', e => {
+      e.preventDefault();
+      runLookup('trace', document.getElementById('inputTrace').value);
+    });
+
+    document.getElementById('btnSampleTrace').addEventListener('click', () => {
+      document.getElementById('inputTrace').value = '89DEMO0001AB';
+      runLookup('trace', '89DEMO0001AB');
+    });
+
+    document.getElementById('formInvoice').addEventListener('submit', e => {
+      e.preventDefault();
+      runLookup('invoice', document.getElementById('inputInvoice').value);
+    });
+
+    document.getElementById('formFaq').addEventListener('submit', e => {
+      e.preventDefault();
+      runLookup('faq', document.getElementById('inputFaq').value);
+    });
+
+    document.getElementById('btnTopConfig').addEventListener('click', () => openConfigModal());
+    document.getElementById('btnFooterConfig').addEventListener('click', () => openConfigModal());
+    document.getElementById('btnConfigMacro').addEventListener('click', () => openConfigModal('macroatlas'));
+    document.getElementById('btnCloseCfg').addEventListener('click', closeConfigModal);
+    document.getElementById('cfgModal').addEventListener('click', e => {
+      if (e.target.id === 'cfgModal') closeConfigModal();
+    });
+
+    document.getElementById('btnSaveCfg').addEventListener('click', () => {
+      const map = loadOverrides();
+      document.querySelectorAll('#cfgBody input').forEach(inp => {
+        const val = inp.value.trim().replace(/\/+$/, '');
+        if (val) map[inp.dataset.key] = val;
+      });
+      saveOverrides(map);
+      syncAllLinks();
+      closeConfigModal();
+      showToast('Đã lưu cấu hình đường dẫn dịch vụ!');
+    });
+
+    document.getElementById('btnResetCfg').addEventListener('click', () => {
+      localStorage.removeItem(STORAGE_KEY);
+      syncAllLinks();
+      openConfigModal();
+      showToast('Đã khôi phục đường dẫn mặc định.');
+    });
+
+    document.getElementById('btnWarmAll').addEventListener('click', warmCustomerServices);
+
+    // Cho phép truyền ?macro=https://... để gán link MacroFlowAtlas trực tiếp qua URL chia sẻ
+    (function initQueryOverrides() {
+      const params = new URLSearchParams(window.location.search);
+      const macro = params.get('macro') || params.get('macroUrl');
+      if (macro && /^https?:\/\//i.test(macro.trim())) {
+        const ov = loadOverrides();
+        ov.macroatlas = macro.trim().replace(/\/+$/, '');
+        saveOverrides(ov);
+      }
+    })();
+
+    setHeroMode('warranty');
+    syncAllLinks();
+  </script>
+</body>
+</html>
