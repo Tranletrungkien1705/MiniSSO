@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232563eb'/><text x='16' y='22' text-anchor='middle' fill='white' font-family='sans-serif' font-size='16' font-weight='bold'>I</text></svg>" />
-  <title>idocNet Cloud Portal — 14 App React SPA trên Render Free</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232563eb'/><text x='16' y='22' text-anchor='middle' fill='white' font-family='sans-serif' font-size='16' font-weight='bold'>V</text></svg>" />
+  <title>VinaCore Cloud — Cổng Dịch vụ Doanh nghiệp Tập trung</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -153,17 +153,17 @@
 <body>
   <header>
     <div class="brand">
-      <div class="logo">I</div>
+      <div class="logo">V</div>
       <div>
-        <h1>idocNet Cloud Portal (Render Free)</h1>
-        <p>Cổng truy cập tập trung 14 ứng dụng React SPA .NET 8 + MiniSSO trên Render ($0/tháng)</p>
+        <h1>VinaCore Cloud</h1>
+        <p>Cổng truy cập tập trung hệ sinh thái ứng dụng quản trị doanh nghiệp &amp; định danh SSO</p>
       </div>
     </div>
     <div class="actions">
-      <a class="btn ok" href="/customer">Cổng Khách hàng ↗</a>
-      <button class="btn primary" id="btnWakeAll">Đánh thức tất cả (Wake All)</button>
+      <a class="btn ok" href="/customer">Trung tâm Khách hàng ↗</a>
+      <button class="btn primary" id="btnWakeAll">Kiểm tra toàn hệ thống</button>
       <button class="btn" id="btnCheckSso">Kiểm tra MiniSSO</button>
-      <button class="btn" id="btnConfig">Cấu hình URL Render</button>
+      <button class="btn" id="btnConfig">Cấu hình URL dịch vụ</button>
     </div>
   </header>
 
@@ -180,9 +180,9 @@
         <div class="sub">Phản hồi /healthz</div>
       </div>
       <div class="kpi">
-        <div class="label">Đang đánh thức (Cold start)</div>
+        <div class="label">Đang khởi tạo kết nối</div>
         <div class="val" style="color:var(--warn)" id="kpiWaking">0</div>
-        <div class="sub">Render Free thức trong ~25–50s</div>
+        <div class="sub">Đồng bộ trạng thái /healthz</div>
       </div>
       <div class="kpi">
         <div class="label">MiniSSO OIDC</div>
@@ -192,7 +192,7 @@
     </section>
 
     <div class="tip">
-      <span><strong>Mẹo Render Free:</strong> App không có truy cập sau 15 phút sẽ tự ngủ. Bấm <strong>Đánh thức tất cả</strong> hoặc <strong>Đánh thức</strong> từng app trước ~30 giây khi vào demo. Nếu Render gán tên miền có hậu tố ngẫu nhiên (vd <code>miniservice-hytf.onrender.com</code>), bấm <strong>Cấu hình URL Render</strong> để cập nhật và lưu vĩnh viễn trên trình duyệt.</span>
+      <span><strong>Hướng dẫn vận hành:</strong> Bấm <strong>Kiểm tra toàn hệ thống</strong> hoặc <strong>Kiểm tra</strong> từng ứng dụng để xác nhận dịch vụ sẵn sàng. Nếu đơn vị sử dụng tên miền riêng (vd <code>miniservice-hytf.onrender.com</code>), bấm <strong>Cấu hình URL dịch vụ</strong> để cập nhật và lưu trên trình duyệt.</span>
     </div>
 
     <div class="toolbar">
@@ -206,7 +206,7 @@
   <div class="modal-bg" id="cfgModal">
     <div class="modal">
       <div class="modal-head">
-        <h2>Cấu hình URL Render thực tế của từng ứng dụng</h2>
+        <h2>Cấu hình URL thực tế của từng ứng dụng</h2>
         <button class="btn sm" id="btnCloseCfg">Đóng</button>
       </div>
       <div class="modal-body" id="cfgRows"></div>
@@ -224,7 +224,7 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const STORAGE_KEY = 'idocnet_render_portal_urls_v1';
+    const STORAGE_KEY = 'vinacore_cloud_portal_urls_v1';
 
     const DEFAULT_APPS = [
       { id: 'minidms', name: 'MiniDMS', cat: 'auto', catLabel: 'Ô tô & Đại lý', url: 'https://minidms-tk.onrender.com', desc: 'Quản lý Bán hàng & Đại lý (189 phân hệ, 89/89 Báo cáo Rpt*, SOR/DC/Car-VIN/LXX/Thanh toán/Bảo lãnh).', login: 'admin@minidms.com / Admin@123' },
@@ -242,7 +242,7 @@
       { id: 'minicontract', name: 'MiniContract', cat: 'finance', catLabel: 'Hóa đơn & Hợp đồng', url: 'https://minicontract-512u.onrender.com', desc: 'Hợp đồng điện tử QContract (Đa bên ký, Ký CKS/OTP/ESign, Tạo & Ký hàng loạt, 14 danh mục, 14 báo cáo CSV).', login: 'Chuyển tài khoản Sys_User' },
 
       { id: 'minicskh', name: 'MiniCSKH', cat: 'crm', catLabel: 'CSKH & Loyalty', url: 'https://minicskh-4pir.onrender.com', desc: 'Chăm sóc khách hàng 360° (210 phân hệ, 35 báo cáo, eTicket V20 SLA, Tổng đài CTI tự tạo Ticket, Chat & Video Call WebRTC).', login: 'ha@cskh.vn' },
-      { id: 'miniloyalty', name: 'MiniLoyalty', cat: 'crm', catLabel: 'CSKH & Loyalty', url: 'https://miniloyalty-pj9w.onrender.com', desc: 'Khách hàng thân thiết & Tích điểm (79 controller, Hội viên 89 cột, CT Ưu đãi đa dòng, Quyết toán RO, CSV).', login: 'admin@htv.vn / idocNet@123' },
+      { id: 'miniloyalty', name: 'MiniLoyalty', cat: 'crm', catLabel: 'CSKH & Loyalty', url: 'https://miniloyalty-pj9w.onrender.com', desc: 'Khách hàng thân thiết & Tích điểm (79 phân hệ, Hội viên 89 cột, CT Ưu đãi đa dòng, Quyết toán RO, CSV).', login: 'admin@htv.vn (SSO / Quản trị)' },
 
       { id: 'minigate', name: 'MiniGate', cat: 'infra', catLabel: 'Hạ tầng & SSO', url: 'https://minigate-pasj.onrender.com', desc: 'API Gateway & MobileGate Hub (Routes, API Keys, Fleet BI, Playground, Kho/InBrand/DMS/QContract/iGoss).', login: 'Multi-tenant / Bearer' },
       { id: 'minisso', name: 'MiniSSO', cat: 'infra', catLabel: 'Hạ tầng & SSO', url: 'https://minisso.onrender.com', desc: 'Identity Provider OIDC/OAuth2 RS256 dùng chung (User, OAuth Client, License Check, CORS *.onrender.com).', login: 'IdP Admin' },
@@ -301,7 +301,7 @@
 
     function statusHtml(id) {
       const s = stateMap[id] || { status: 'idle' };
-      if (s.status === 'waking') return `<span class="status waking"><span class="dot"></span>Đang đánh thức...</span>`;
+      if (s.status === 'waking') return `<span class="status waking"><span class="dot"></span>Đang kiểm tra...</span>`;
       if (s.status === 'ready') return `<span class="status ready"><span class="dot"></span>Sẵn sàng (${s.ms}ms)</span>`;
       if (s.status === 'fail') return `<span class="status fail"><span class="dot"></span>${s.note || 'Chưa phản hồi'}</span>`;
       return `<span class="status idle"><span class="dot"></span>Chưa kiểm tra</span>`;
@@ -343,7 +343,7 @@
             <span>TK mẫu: ${a.login}</span>
           </div>
           <div class="card-actions">
-            <button class="btn sm" data-wake="${a.id}">Đánh thức</button>
+            <button class="btn sm" data-wake="${a.id}">Kiểm tra</button>
             <a class="btn primary sm open" href="${a.url}" target="_blank" rel="noopener">Mở App ↗</a>
           </div>
         </article>
@@ -378,7 +378,7 @@
 
     async function wakeAll() {
       const apps = getApps();
-      showToast(`Đang gửi tín hiệu đánh thức ${apps.length} dịch vụ trên Render...`);
+      showToast(`Đang kiểm tra trạng thái ${apps.length} dịch vụ...`);
       await Promise.allSettled(apps.map(a => wakeApp(a.id)));
       const ready = Object.values(stateMap).filter(x => x.status === 'ready').length;
       showToast(`Hoàn tất kiểm tra: ${ready}/${apps.length} dịch vụ phản hồi.`);
@@ -439,7 +439,7 @@
       saveUrls(map);
       closeCfg();
       renderGrid();
-      showToast('Đã lưu cấu hình URL Render!');
+      showToast('Đã lưu cấu hình URL dịch vụ!');
     };
 
     document.getElementById('btnResetCfg').onclick = () => {
