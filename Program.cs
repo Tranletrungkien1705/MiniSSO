@@ -26,6 +26,25 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     .AddCookie(o => { o.LoginPath = "/Account/Login"; o.Cookie.Name = "minisso.sid"; });
 builder.Services.AddAuthorization();
 builder.Services.AddFleetObs();
+builder.Services.AddCors(o => o.AddPolicy("RenderFleet", p => p
+    .SetIsOriginAllowed(origin =>
+    {
+        if (string.IsNullOrWhiteSpace(origin)) return false;
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
+        var host = u.Host.ToLowerInvariant();
+        if (host is "localhost" or "127.0.0.1") return true;
+        if (host.EndsWith(".onrender.com") || host.EndsWith(".pages.dev") || host.EndsWith(".github.io")) return true;
+        var extra = Environment.GetEnvironmentVariable("CORS_ORIGINS");
+        if (!string.IsNullOrWhiteSpace(extra))
+        {
+            foreach (var item in extra.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                if (string.Equals(item, origin, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    })
+    .AllowAnyHeader()
+    .AllowAnyMethod()
+    .AllowCredentials()));
 builder.Services.AddControllersWithViews();
 // Sau reverse-proxy (Render terminate TLS): tin X-Forwarded-Proto/Host để Request.Scheme=https → issuer đúng.
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
@@ -46,12 +65,14 @@ app.UseFleetObs();
 }
 
 app.UseStaticFiles();
+app.UseCors("RenderFleet");
 app.UseAuthentication();
 app.UseAuthorization();
 
 string Issuer(HttpRequest r) => $"{r.Scheme}://{r.Host}";
 
 app.MapGet("/healthz", () => "ok");
+app.MapGet("/portal", () => Results.Redirect("/portal.html"));
 
 // ── OIDC discovery ───────────────────────────────────────────────────
 app.MapGet("/.well-known/openid-configuration", (HttpRequest r) =>
