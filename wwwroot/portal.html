@@ -226,24 +226,24 @@
     const STORAGE_KEY = 'idocnet_render_portal_urls_v1';
 
     const DEFAULT_APPS = [
-      { id: 'minidms', name: 'MiniDMS', cat: 'auto', catLabel: 'Ô tô & Đại lý', url: 'https://minidms.onrender.com', desc: 'Quản lý Bán hàng & Đại lý (189 phân hệ, 89/89 Báo cáo Rpt*, SOR/DC/Car-VIN/LXX/Thanh toán/Bảo lãnh).', login: 'admin@minidms.com / Admin@123' },
+      { id: 'minidms', name: 'MiniDMS', cat: 'auto', catLabel: 'Ô tô & Đại lý', url: 'https://minidms-tk.onrender.com', desc: 'Quản lý Bán hàng & Đại lý (189 phân hệ, 89/89 Báo cáo Rpt*, SOR/DC/Car-VIN/LXX/Thanh toán/Bảo lãnh).', login: 'admin@minidms.com / Admin@123' },
       { id: 'minihtc', name: 'MiniHTC', cat: 'auto', catLabel: 'Ô tô & Đại lý', url: 'https://minihtc.onrender.com', desc: 'Hệ thống lõi HTC 7 phân hệ + Operations + 952 màn hình & 107 báo cáo (Bán hàng, Kho, Tài chính, Xưởng, BH).', login: 'SSO Token / ApiKey' },
       { id: 'miniservice', name: 'MiniService', cat: 'auto', catLabel: 'Ô tô & Đại lý', url: 'https://miniservice-hytf.onrender.com', desc: 'Dịch vụ Xưởng sửa chữa (110 phân hệ, 52 báo cáo, RO đa dòng CV/PT tới FNS, Kho PT, Đặt hẹn, BCBH NPP).', login: 'Đăng nhập ĐL trên UI' },
-      { id: 'minimobile', name: 'MiniMobile', cat: 'auto', catLabel: 'Ô tô & Đại lý', url: 'https://minimobile.onrender.com', desc: 'Cổng Mobile/Tablet responsive (Đặt hẹn, ĐK Hội viên 39 cột, RO, Điểm thưởng, 14 HTCReport, Showroom 360).', login: 'SSO / Gateway' },
+      { id: 'minimobile', name: 'MiniMobile', cat: 'auto', catLabel: 'Ô tô & Đại lý', url: 'https://minimobile-tk.onrender.com', desc: 'Cổng Mobile/Tablet responsive (Đặt hẹn, ĐK Hội viên 39 cột, RO, Điểm thưởng, 14 HTCReport, Showroom 360).', login: 'SSO / Gateway' },
 
       { id: 'miniwms', name: 'MiniWMS', cat: 'supply', catLabel: 'Kho & Chuỗi cung ứng', url: 'https://miniwms.onrender.com', desc: 'Quản lý Kho đa dòng (Nhập/Xuất kiểm tồn live/Chuyển kho/Kiểm kê, Thẻ kho CSV, 21 danh mục, 25 báo cáo).', login: 'kien.nguyen@hyundai.vn' },
       { id: 'ministamp', name: 'MiniStamp', cat: 'supply', catLabel: 'Kho & Chuỗi cung ứng', url: 'https://ministamp.onrender.com', desc: 'Tem chống giả InBrand & Bảo hành điện tử (Sinh lô QR, Nhập/Xuất gán QR, Đơn tem, Quét GPS, 19 báo cáo).', login: 'admin@lamthao.vn' },
       { id: 'minipim', name: 'MiniPIM', cat: 'supply', catLabel: 'Kho & Chuỗi cung ứng', url: 'https://minipim.onrender.com', desc: 'Quản trị Dữ liệu Sản phẩm (Mst_Product 4 tab, L2PRD, BOM đa dòng, Khách hàng, OrderPO, Import hàng loạt).', login: 'Multi-tenant Org' },
       { id: 'minitrace', name: 'MiniTrace', cat: 'supply', catLabel: 'Kho & Chuỗi cung ứng', url: 'https://minitrace.onrender.com', desc: 'Truy xuất nguồn gốc GS1/InBrand (Lô 8 chặng, Tồn Serial 45 cột, 9 luồng quét, Nhập/Xuất TP, Báo cáo XNT).', login: 'Multi-tenant Org' },
 
-      { id: 'qinvoicelite', name: 'QinvoiceLite', cat: 'finance', catLabel: 'Hóa đơn & Hợp đồng', url: 'https://qinvoicelite.onrender.com', desc: 'Hóa đơn điện tử TT78 (Ký số XAdES-BES, 4 cổng CQT Mock/Hilo/EFY/CyberLotus, PDF, 04/SS, 209 phân hệ EQR).', login: 'Cấu hình CQT / SSO' },
-      { id: 'minitvan', name: 'MiniTVAN', cat: 'finance', catLabel: 'Hóa đơn & Hợp đồng', url: 'https://minitvan.onrender.com', desc: 'Cổng truyền nhận HĐĐT TVAN (NVAT/1VAT đa dòng, gửi TCT 202, QR/XML/PDF, Mst_NNT, CKS, 24 danh mục).', login: 'admin@dongdo.vn' },
-      { id: 'minicontract', name: 'MiniContract', cat: 'finance', catLabel: 'Hóa đơn & Hợp đồng', url: 'https://minicontract.onrender.com', desc: 'Hợp đồng điện tử QContract (Đa bên ký, Ký CKS/OTP/ESign, Tạo & Ký hàng loạt, 14 danh mục, 14 báo cáo CSV).', login: 'Chuyển tài khoản Sys_User' },
+      { id: 'qinvoicelite', name: 'QinvoiceLite', cat: 'finance', catLabel: 'Hóa đơn & Hợp đồng', url: 'https://qinvoicelite.onrender.com', desc: 'Hóa đơn điện tử TT78 (Ký số XAdES-BES, 4 cổng CQT Hilo/EFY/CyberLotus/Mock, PDF, 04/SS, 209 phân hệ EQR).', login: 'Cấu hình CQT / Hilo / SSO' },
+      { id: 'minitvan', name: 'MiniTVAN', cat: 'finance', catLabel: 'Hóa đơn & Hợp đồng', url: 'https://minitvan-tk.onrender.com', desc: 'Cổng truyền nhận HĐĐT TVAN (NVAT/1VAT đa dòng, gửi TCT 202, QR/XML/PDF, Mst_NNT, CKS, 24 danh mục).', login: 'admin@dongdo.vn' },
+      { id: 'minicontract', name: 'MiniContract', cat: 'finance', catLabel: 'Hóa đơn & Hợp đồng', url: 'https://minicontract-512u.onrender.com', desc: 'Hợp đồng điện tử QContract (Đa bên ký, Ký CKS/OTP/ESign, Tạo & Ký hàng loạt, 14 danh mục, 14 báo cáo CSV).', login: 'Chuyển tài khoản Sys_User' },
 
-      { id: 'minicskh', name: 'MiniCSKH', cat: 'crm', catLabel: 'CSKH & Loyalty', url: 'https://minicskh.onrender.com', desc: 'Chăm sóc khách hàng 360° (210 phân hệ, 35 báo cáo, eTicket V20 SLA, Chiến dịch, Khảo sát, Zalo OA, CTI).', login: 'ha@cskh.vn' },
-      { id: 'miniloyalty', name: 'MiniLoyalty', cat: 'crm', catLabel: 'CSKH & Loyalty', url: 'https://miniloyalty.onrender.com', desc: 'Khách hàng thân thiết & Tích điểm (79 controller, Hội viên 89 cột, CT Ưu đãi đa dòng, Quyết toán RO, CSV).', login: 'admin@htv.vn / idocNet@123' },
+      { id: 'minicskh', name: 'MiniCSKH', cat: 'crm', catLabel: 'CSKH & Loyalty', url: 'https://minicskh-4pir.onrender.com', desc: 'Chăm sóc khách hàng 360° (210 phân hệ, 35 báo cáo, eTicket V20 SLA, Chiến dịch, Khảo sát, Zalo OA, CTI).', login: 'ha@cskh.vn' },
+      { id: 'miniloyalty', name: 'MiniLoyalty', cat: 'crm', catLabel: 'CSKH & Loyalty', url: 'https://miniloyalty-pj9w.onrender.com', desc: 'Khách hàng thân thiết & Tích điểm (79 controller, Hội viên 89 cột, CT Ưu đãi đa dòng, Quyết toán RO, CSV).', login: 'admin@htv.vn / idocNet@123' },
 
-      { id: 'minigate', name: 'MiniGate', cat: 'infra', catLabel: 'Hạ tầng & SSO', url: 'https://minigate.onrender.com', desc: 'API Gateway & MobileGate Hub (Routes, API Keys, Fleet BI, Playground, Kho/InBrand/DMS/QContract/iGoss).', login: 'Multi-tenant / Bearer' },
+      { id: 'minigate', name: 'MiniGate', cat: 'infra', catLabel: 'Hạ tầng & SSO', url: 'https://minigate-pasj.onrender.com', desc: 'API Gateway & MobileGate Hub (Routes, API Keys, Fleet BI, Playground, Kho/InBrand/DMS/QContract/iGoss).', login: 'Multi-tenant / Bearer' },
       { id: 'minisso', name: 'MiniSSO', cat: 'infra', catLabel: 'Hạ tầng & SSO', url: 'https://minisso.onrender.com', desc: 'Identity Provider OIDC/OAuth2 RS256 dùng chung (User, OAuth Client, License Check, CORS *.onrender.com).', login: 'IdP Admin' }
     ];
 
