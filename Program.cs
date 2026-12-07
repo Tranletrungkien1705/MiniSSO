@@ -65,6 +65,26 @@ app.UseFleetObs();
     await scope.ServiceProvider.GetRequiredService<SigningKeyStore>().EnsureLoadedAsync(db);
 }
 
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Request.Path.Equals("/index.html", StringComparison.OrdinalIgnoreCase))
+    {
+        ctx.Response.Redirect("/" + ctx.Request.QueryString.Value, permanent: true);
+        return;
+    }
+    if (ctx.Request.Path.Equals("/portal.html", StringComparison.OrdinalIgnoreCase))
+    {
+        ctx.Response.Redirect("/portal" + ctx.Request.QueryString.Value, permanent: true);
+        return;
+    }
+    if (ctx.Request.Path.Equals("/customer.html", StringComparison.OrdinalIgnoreCase))
+    {
+        ctx.Response.Redirect("/customer" + ctx.Request.QueryString.Value, permanent: true);
+        return;
+    }
+    await next();
+});
+app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseCors("RenderFleet");
 app.UseAuthentication();
@@ -73,8 +93,8 @@ app.UseAuthorization();
 string Issuer(HttpRequest r) => $"{r.Scheme}://{r.Host}";
 
 app.MapGet("/healthz", () => "ok");
-app.MapGet("/portal", () => Results.Redirect("/portal.html"));
-app.MapGet("/customer", () => Results.Redirect("/customer.html"));
+app.MapGet("/portal", (IWebHostEnvironment env) => Results.File(Path.Combine(env.WebRootPath, "portal.html"), "text/html; charset=utf-8"));
+app.MapGet("/customer", (IWebHostEnvironment env) => Results.File(Path.Combine(env.WebRootPath, "customer.html"), "text/html; charset=utf-8"));
 
 // ── OIDC discovery ───────────────────────────────────────────────────
 app.MapGet("/.well-known/openid-configuration", (HttpRequest r) =>
@@ -142,4 +162,5 @@ app.MapGet("/oauth/userinfo", async (HttpRequest r, AppDbContext db, SigningKeyS
 });
 
 app.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Index}/{id?}");
+app.MapFallbackToFile("index.html");
 app.Run();

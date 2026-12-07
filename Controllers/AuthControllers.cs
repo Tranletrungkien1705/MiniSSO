@@ -77,8 +77,9 @@ public class OAuthController(AuthService auth, AppDbContext db) : Controller
 
 public class HomeController : Controller
 {
-    // SPA React (admin) ở "/". Login/authorize/consent + OAuth minimal-API endpoints giữ nguyên.
-    public IActionResult Index() => Redirect("/index.html");
+    // SPA React (admin) trực tiếp ở "/" (không redirect /index.html). Login/authorize/consent + OAuth minimal-API endpoints giữ nguyên.
+    public IActionResult Index([FromServices] IWebHostEnvironment env)
+        => PhysicalFile(Path.Combine(env.WebRootPath, "index.html"), "text/html; charset=utf-8");
 }
 
 public class LegacyController(AppDbContext db) : Controller
