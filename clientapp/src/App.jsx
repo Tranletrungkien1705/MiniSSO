@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Routes, Route, NavLink, Outlet } from 'react-router-dom'
-import { api, fmtDate } from './api'
+import { api, downloadExportFile, fmtDate } from './api'
 
 function Badge({ text, css }) { return <span className={`badge ${css || 'secondary'}`}>{text}</span> }
 function Flash({ msg }) { return msg ? <div className={`flash ${msg.ok ? 'ok' : 'err'}`}>{msg.text}</div> : null }
@@ -17,11 +17,41 @@ function Modal({ title, onClose, wide, children }) {
 function Field({ label, children }) { return <div style={{ flex: 1 }}><label>{label}</label>{children}</div> }
 
 function Layout() {
+  const [exporting, setExporting] = useState('')
+  const handleExport = async (type) => {
+    if (exporting) return
+    setExporting(type)
+    try {
+      if (type === 'xlsx') await downloadExportFile('sso.xlsx', 'minisso-report.xlsx')
+      else await downloadExportFile('sso.pdf', 'minisso-report.pdf')
+    } catch (err) {
+      alert(err?.message || 'Không thể xuất báo cáo')
+    } finally {
+      setExporting('')
+    }
+  }
   return (
     <>
       <nav className="nav"><span className="brand">🔐 MiniSSO</span>
         <NavLink to="/" end>Tổng quan</NavLink><NavLink to="/users">Người dùng</NavLink>
-        <NavLink to="/clients">Client OAuth</NavLink><NavLink to="/oidc">Tích hợp OIDC</NavLink></nav>
+        <NavLink to="/clients">Client OAuth</NavLink><NavLink to="/oidc">Tích hợp OIDC</NavLink>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+          <button
+            type="button"
+            className="btn sm"
+            style={{ background: '#0f766e', borderColor: '#14b8a6' }}
+            disabled={!!exporting}
+            onClick={() => handleExport('xlsx')}
+          >{exporting === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</button>
+          <button
+            type="button"
+            className="btn sm"
+            style={{ background: '#0284c7', borderColor: '#38bdf8' }}
+            disabled={!!exporting}
+            onClick={() => handleExport('pdf')}
+          >{exporting === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}</button>
+        </div>
+      </nav>
       <div className="wrap"><Outlet /></div>
     </>
   )

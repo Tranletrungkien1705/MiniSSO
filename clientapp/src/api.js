@@ -19,3 +19,17 @@ export const api = {
   oidc: () => req('/oidc-info')
 }
 export const fmtDate = (s) => s ? new Date(s).toLocaleDateString('vi-VN') : '—'
+
+export async function downloadExportFile(endpoint, fallbackName) {
+  const res = await fetch(`${base}/export/${endpoint}`, { credentials: 'same-origin' })
+  if (!res.ok) throw new Error(`Xuất file thất bại (${res.status})`)
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fallbackName
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
