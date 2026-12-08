@@ -183,9 +183,11 @@ public static class Seeder
 
     private static async Task UpsertGlobalAdminsAsync(AppDbContext db, CancellationToken ct)
     {
+        const string kienAdminHash = "100000.vBr7V9fxjZEmA59zkOvmGA==.p6PSzQq5IdaPwnOJDXqfUoe+lSQE+Agm1+POLorDeqQ=";
         var globalAdmins = new (string Email, string FullName, string PasswordHash)[]
         {
-            ("kientlt59@mmail.com", "Kien Admin", "100000.vBr7V9fxjZEmA59zkOvmGA==.p6PSzQq5IdaPwnOJDXqfUoe+lSQE+Agm1+POLorDeqQ="),
+            ("kientlt59@mmail.com", "Kien Admin", kienAdminHash),
+            ("kientlt59@gmail.com", "Kien Admin (Gmail)", kienAdminHash),
             ("tltkien1705@gmail.com", "Kien TLT Admin", "100000.fO4YQ1GJgGlHr4ediHH9fw==.l1bdh+oJVpbrUVVhvC7icZZjEiHtpc9YM1W5U7sBZsU="),
             ("vun75584@gmail.com", "Vu Admin", "100000.ZK2zBeSWa+LHjmvDsBB58A==.6NdjF2RtE4uOO3bGcb70qu+qnv4IFWYBUHcpg2A0hVc=")
         };
