@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api, downloadExportFile } from '../api'
+import { VinaWorkflowMap } from '../vinacore-ui'
 
 const CATEGORY_DEFS = [
   { id: 'all', title: 'Tất cả' },
@@ -121,6 +122,7 @@ const PORTAL_CSS = `
 `
 
 export default function PortalPage() {
+  const navigate = useNavigate()
   const [apps, setApps] = useState([])
   const [activeCat, setActiveCat] = useState('all')
   const [query, setQuery] = useState('')
@@ -132,6 +134,7 @@ export default function PortalPage() {
   })
   const [toast, setToast] = useState('')
   const [exporting, setExporting] = useState('')
+  const [activeWfStep, setActiveWfStep] = useState('sso-b4-portal')
   const toastTimerRef = useRef(null)
 
   const showToast = (msg) => {
@@ -297,6 +300,26 @@ export default function PortalPage() {
         <div className="vp-tip">
           <strong>Hướng dẫn vận hành:</strong> Cổng <strong>DropshipOpsVN (Public)</strong> (<code>https://dropshipopsvn.onrender.com</code>) mở một chiều cho nghiệp vụ Dropshipping TQ → VN và <strong>không trỏ ngược</strong> về Portal nội bộ. Thông tin đăng nhập nhạy cảm đã được gỡ bỏ khỏi giao diện công khai để đảm bảo an toàn hệ thống.
         </div>
+
+        <VinaWorkflowMap
+          compact
+          title="Luồng Định danh Doanh nghiệp & Cổng 39 Ứng dụng VinaCore (7 Bước)"
+          subtitle="Theo dõi luồng End-to-End từ Tenant OIDC → Người dùng NĐ 13 → MFA/PAT → Cổng 39 App → Bảo mật Phiên → Bản quyền → Telemetry."
+          activeStepId={activeWfStep}
+          steps={[
+            { id: 'sso-b1-clients', stepNo: 1, phase: 'input', title: 'Tổ chức Tenant & Ứng dụng OAuth/OIDC', subtitle: 'Cấu hình Client OIDC, PKCE S256 & Scopes', role: 'Quản trị', countLabel: 'OIDC', route: '/clients' },
+            { id: 'sso-b2-users', stepNo: 2, phase: 'input', title: 'Người dùng & Đồng thuận NĐ 13/2023', subtitle: 'Quản lý danh bạ & đồng thuận 2 mức v2026.1', role: 'HR/Admin', countLabel: 'NĐ 13', route: '/users' },
+            { id: 'sso-b3-mfa', stepNo: 3, phase: 'process', title: 'Xác thực SSO, MFA TOTP & Cấp PAT', subtitle: 'Bảo vệ tài khoản bằng TOTP RFC 6238 & API Token', role: 'Người dùng', countLabel: 'MFA', route: '/identity-hub' },
+            { id: 'sso-b4-portal', stepNo: 4, phase: 'process', title: 'Cổng Truy cập 39 Ứng dụng VinaCore', subtitle: 'Điều hướng một cửa toàn bộ hệ sinh thái', role: 'Tất cả', count: apps.length || 39, countLabel: 'app', status: 'ok', route: '/portal' },
+            { id: 'sso-b5-security', stepNo: 5, phase: 'approve', title: 'Giám sát Phiên, Thu hồi Token & Bảo mật', subtitle: 'Theo dõi phiên sống & thu hồi token tức thì', role: 'Bảo mật', countLabel: 'Audit', route: '/security' },
+            { id: 'sso-b6-licenses', stepNo: 6, phase: 'finance', phaseLabel: '4. Bản quyền & SaaS', title: 'Quản lý Bản quyền SaaS & Seat Overage', subtitle: 'Kiểm soát license & vượt hạn mức người dùng', role: 'Kinh doanh', countLabel: 'SaaS', route: '/licenses' },
+            { id: 'sso-b7-oidc', stepNo: 7, phase: 'done', title: 'Telemetry OIDC & Báo cáo Tuân thủ', subtitle: 'Discovery/JWKS RS256 & xuất báo cáo kiểm toán', role: 'Quản lý', count: readyCount, countLabel: 'Healthy', status: 'ok', route: '/oidc' }
+          ]}
+          onSelectStep={(step) => {
+            setActiveWfStep(step.id)
+            if (step?.route && step.route !== '/portal') navigate(step.route)
+          }}
+        />
 
         <div className="vp-toolbar">
           <div className="vp-tabs" role="tablist" aria-label="Nhóm ứng dụng">

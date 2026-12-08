@@ -3,7 +3,7 @@ import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigat
 import { api, authApi, consentApi, downloadExportFile } from './api'
 import { TwoTierConsentBox } from './components/ConsentBox'
 import { ExportToolbarButtons, Flash } from './components/Ui'
-import { VinaCopilotDrawer } from './vinacore-ui'
+import { VinaCopilotDrawer, VinaWorkflowMap } from './vinacore-ui'
 import AdminConsentsPage from './pages/AdminConsentsPage.jsx'
 import ClientsPage from './pages/ClientsPage.jsx'
 import ConsentPage from './pages/ConsentPage.jsx'
@@ -106,24 +106,34 @@ function AdminLayout({ authState, onLogout, onRefreshMe, exportErr }) {
 
   const navGroups = [
     {
-      label: 'Quản trị Định danh (Admin)',
+      label: 'Tầng 1 · Tổ chức & Định danh (Input)',
       items: [
         { to: '/', label: 'Tổng quan IdP', end: true },
-        { to: '/users', label: 'Người dùng & Khóa' },
-        { to: '/clients', label: 'Clients, Scopes & Tenant' },
-        { to: '/licenses', label: 'Bản quyền & Logs' },
-        { to: '/security', label: 'Phiên & Audit' },
-        { to: '/consents', label: 'Nhật ký NĐ 13/2023' },
-        { to: '/oidc', label: 'Tích hợp OIDC' }
+        { to: '/clients', label: 'Tenant, Clients & Scopes' },
+        { to: '/users', label: 'Người dùng & Đồng thuận NĐ 13' },
+        { to: '/consents', label: 'Nhật ký NĐ 13/2023' }
       ]
     },
     {
-      label: 'Cá nhân & Hệ sinh thái',
+      label: 'Tầng 2 · SSO, MFA & Cổng 39 App (Process)',
       items: [
+        { to: '/identity-hub', label: 'Xác thực SSO, MFA TOTP & PAT' },
         { to: '/privacy-consent', label: 'Quyền riêng tư NĐ 13/2023' },
-        { to: '/identity-hub', label: 'MFA, Thiết bị & API Token' },
         { to: '/portal', label: 'Cổng Ứng dụng (39 App)' },
         { to: '/customer', label: 'Cổng Khách hàng' }
+      ]
+    },
+    {
+      label: 'Tầng 3 · Giám sát Phiên & An ninh (Approve)',
+      items: [
+        { to: '/security', label: 'Phiên, Thu hồi Token & Bảo mật' }
+      ]
+    },
+    {
+      label: 'Tầng 4 · Bản quyền SaaS & OIDC BI (Finance)',
+      items: [
+        { to: '/licenses', label: 'Bản quyền SaaS & Seat Overage' },
+        { to: '/oidc', label: 'Telemetry & Tích hợp OIDC' }
       ]
     }
   ]
@@ -267,10 +277,103 @@ function AdminGate({ user, onLogout }) {
   )
 }
 
+function buildSsoWorkflowSteps(d = {}) {
+  const alerts = Number(d.securityAlerts24h || 0)
+  return [
+    {
+      id: 'sso-b1-clients',
+      stepNo: 1,
+      phase: 'input',
+      title: 'Tổ chức Tenant & Ứng dụng OAuth/OIDC',
+      subtitle: 'Khai báo Tenant, Client ID, PKCE S256 & Scopes phân hệ',
+      role: 'Quản trị',
+      count: d.clients ?? 0,
+      countLabel: 'clients',
+      status: 'ok',
+      route: '/clients'
+    },
+    {
+      id: 'sso-b2-users',
+      stepNo: 2,
+      phase: 'input',
+      title: 'Người dùng & Đồng thuận NĐ 13/2023',
+      subtitle: 'Quản lý danh bạ nhân sự & đồng thuận 2 mức v2026.1',
+      role: 'HR/Admin',
+      count: d.users ?? 0,
+      countLabel: 'tài khoản',
+      status: 'ok',
+      route: '/users'
+    },
+    {
+      id: 'sso-b3-mfa',
+      stepNo: 3,
+      phase: 'process',
+      title: 'Xác thực SSO, MFA TOTP & Cấp PAT',
+      subtitle: 'Đăng nhập RS256 tập trung, xác thực 2 lớp TOTP & API Token',
+      role: 'Người dùng',
+      count: d.mfaUsersCount ?? 0,
+      countLabel: 'MFA bật',
+      status: 'ok',
+      route: '/identity-hub'
+    },
+    {
+      id: 'sso-b4-portal',
+      stepNo: 4,
+      phase: 'process',
+      title: 'Cổng Truy cập 39 Ứng dụng VinaCore',
+      subtitle: 'Điều hướng 1 cửa tới toàn bộ 39 ứng dụng nghiệp vụ Cloud',
+      role: 'Tất cả',
+      count: d.ecosystemAppsCount ?? 39,
+      countLabel: 'ứng dụng',
+      status: 'ok',
+      route: '/portal'
+    },
+    {
+      id: 'sso-b5-security',
+      stepNo: 5,
+      phase: 'approve',
+      title: 'Giám sát Phiên, Thu hồi Token & Bảo mật',
+      subtitle: 'Theo dõi phiên đăng nhập sống, cảnh báo an ninh & thu hồi RFC 7009',
+      role: 'Bảo mật',
+      count: alerts > 0 ? alerts : (d.activeSessions ?? 0),
+      countLabel: alerts > 0 ? 'cảnh báo' : 'phiên',
+      status: alerts > 0 ? 'danger' : 'ok',
+      route: '/security'
+    },
+    {
+      id: 'sso-b6-licenses',
+      stepNo: 6,
+      phase: 'finance',
+      phaseLabel: '4. Bản quyền & SaaS',
+      title: 'Quản lý Bản quyền SaaS & Seat Overage',
+      subtitle: 'Cấp phát license theo gói Tenant & kiểm soát vượt hạn mức seat',
+      role: 'Kinh doanh',
+      count: d.activeLicenses ?? 0,
+      countLabel: 'bản quyền',
+      status: 'ok',
+      route: '/licenses'
+    },
+    {
+      id: 'sso-b7-oidc',
+      stepNo: 7,
+      phase: 'done',
+      title: 'Telemetry OIDC & Báo cáo Tuân thủ',
+      subtitle: 'Kiểm tra Discovery/JWKS RS256 & nhật ký đồng thuận NĐ 13',
+      role: 'Quản lý',
+      count: d.consentsCount ?? 0,
+      countLabel: 'đồng thuận',
+      status: 'ok',
+      route: '/oidc'
+    }
+  ]
+}
+
 function Dashboard({ authState, onExport, exporting }) {
+  const navigate = useNavigate()
   const [d, setD] = useState(null)
   const [cache, setCache] = useState('')
   const [err, setErr] = useState('')
+  const [activeStepId, setActiveStepId] = useState('sso-b4-portal')
 
   useEffect(() => {
     document.title = 'MiniSSO — Bảng điều khiển IdP'
@@ -296,8 +399,21 @@ function Dashboard({ authState, onExport, exporting }) {
   if (err) return <Flash msg={{ ok: false, text: err }} />
   if (!d) return <p className="muted">Đang tải dữ liệu điều hành…</p>
 
+  const workflowSteps = buildSsoWorkflowSteps(d)
+
   return (
     <>
+      <VinaWorkflowMap
+        title="Luồng Định danh Doanh nghiệp & Cổng 39 Ứng dụng (7 Bước)"
+        subtitle="Từ Tổ chức Tenant & OIDC → Người dùng NĐ 13 → SSO/MFA/PAT → Cổng 39 App → Giám sát Phiên → Bản quyền SaaS → Telemetry OIDC."
+        steps={workflowSteps}
+        activeStepId={activeStepId}
+        onSelectStep={(step) => {
+          setActiveStepId(step.id)
+          if (step?.route) navigate(step.route)
+        }}
+      />
+
       <div className="toolbar">
         <h1 style={{ margin: 0, flex: 1 }}>
           Tổng quan IdP {cache && <span className="pill">cache: {cache}</span>}
