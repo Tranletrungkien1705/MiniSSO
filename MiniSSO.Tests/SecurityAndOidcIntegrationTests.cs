@@ -556,4 +556,46 @@ public class SecurityAndOidcIntegrationTests
         var pdf = await adminClient.GetAsync("/api/v1/export/sso.pdf");
         Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
     }
+
+    [Fact]
+    public async Task GlobalAdminAccounts_SeededIdempotently_WithSaltedPbkdf2Hashes_AndAdminRole()
+    {
+        using var factory = new MiniSsoFactory();
+        await factory.WaitSeededAsync();
+
+        var expectedAdmins = new[] { "kientlt59@mmail.com", "tltkien1705@gmail.com", "vun75584@gmail.com" };
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        foreach (var email in expectedAdmins)
+        {
+            var user = await db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == email);
+            Assert.NotNull(user);
+            Assert.True(user!.IsActive);
+            Assert.Contains("Admin", user.RoleList, StringComparer.OrdinalIgnoreCase);
+
+            var parts = user.PasswordHash.Split('.', 3);
+            Assert.Equal(3, parts.Length);
+            Assert.Equal("100000", parts[0]);
+            Assert.Equal(16, Convert.FromBase64String(parts[1]).Length);
+            Assert.Equal(32, Convert.FromBase64String(parts[2]).Length);
+        }
+
+        // Simulate existing live user missing Admin role / inactive / empty hash -> re-seed restores all 3 cleanly
+        var target = await db.Users.FirstAsync(u => u.Email == "kientlt59@mmail.com");
+        target.Roles = "User";
+        target.IsActive = false;
+        target.PasswordHash = "";
+        await db.SaveChangesAsync();
+
+        await Seeder.SeedAsync(db);
+
+        var restored = await db.Users.AsNoTracking().FirstAsync(u => u.Email == "kientlt59@mmail.com");
+        Assert.True(restored.IsActive);
+        Assert.Contains("Admin", restored.RoleList, StringComparer.OrdinalIgnoreCase);
+        Assert.Contains("User", restored.RoleList, StringComparer.OrdinalIgnoreCase);
+        Assert.StartsWith("100000.", restored.PasswordHash);
+        Assert.Equal(1, await db.Users.CountAsync(u => u.Email.ToLower() == "kientlt59@mmail.com"));
+    }
 }

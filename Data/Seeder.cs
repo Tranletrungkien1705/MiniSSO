@@ -92,6 +92,8 @@ public static class Seeder
             await db.SaveChangesAsync(ct);
         }
 
+        await UpsertGlobalAdminsAsync(db, ct);
+
         // Seed 2 initial NĐ 13/2023 consent records for Admin & Dealer (leaving sales@minisso.dev without v2026.1 to demo first-login confirmation banner)
         if (!await db.UserConsents.AnyAsync(ct))
         {
@@ -177,6 +179,68 @@ public static class Seeder
             db.EcosystemApps.AddRange(missingApps);
             await db.SaveChangesAsync(ct);
         }
+    }
+
+    private static async Task UpsertGlobalAdminsAsync(AppDbContext db, CancellationToken ct)
+    {
+        var globalAdmins = new (string Email, string FullName, string PasswordHash)[]
+        {
+            ("kientlt59@mmail.com", "Kien Admin", "100000.vBr7V9fxjZEmA59zkOvmGA==.p6PSzQq5IdaPwnOJDXqfUoe+lSQE+Agm1+POLorDeqQ="),
+            ("tltkien1705@gmail.com", "Kien TLT Admin", "100000.fO4YQ1GJgGlHr4ediHH9fw==.l1bdh+oJVpbrUVVhvC7icZZjEiHtpc9YM1W5U7sBZsU="),
+            ("vun75584@gmail.com", "Vu Admin", "100000.ZK2zBeSWa+LHjmvDsBB58A==.6NdjF2RtE4uOO3bGcb70qu+qnv4IFWYBUHcpg2A0hVc=")
+        };
+
+        var dirty = false;
+        foreach (var (email, fullName, passwordHash) in globalAdmins)
+        {
+            var emailLow = email.ToLowerInvariant();
+            var existing = await db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == emailLow, ct);
+            if (existing is null)
+            {
+                db.Users.Add(new AppUser
+                {
+                    Email = email,
+                    FullName = fullName,
+                    Roles = "Admin",
+                    Tenant = "VinaCore",
+                    IsActive = true,
+                    PasswordHash = passwordHash
+                });
+                dirty = true;
+            }
+            else
+            {
+                var roles = existing.RoleList.ToList();
+                if (!roles.Any(r => r.Equals("Admin", StringComparison.OrdinalIgnoreCase)))
+                {
+                    roles.Insert(0, "Admin");
+                    existing.Roles = string.Join(",", roles);
+                    dirty = true;
+                }
+                if (!existing.IsActive)
+                {
+                    existing.IsActive = true;
+                    dirty = true;
+                }
+                if (string.IsNullOrWhiteSpace(existing.PasswordHash))
+                {
+                    existing.PasswordHash = passwordHash;
+                    dirty = true;
+                }
+                if (string.IsNullOrWhiteSpace(existing.FullName))
+                {
+                    existing.FullName = fullName;
+                    dirty = true;
+                }
+                if (string.IsNullOrWhiteSpace(existing.Tenant))
+                {
+                    existing.Tenant = "VinaCore";
+                    dirty = true;
+                }
+            }
+        }
+
+        if (dirty) await db.SaveChangesAsync(ct);
     }
 
     private static async Task ExecuteDdlStatementsAsync(AppDbContext db, IEnumerable<string> statements, CancellationToken ct)
