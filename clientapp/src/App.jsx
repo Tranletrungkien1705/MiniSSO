@@ -267,18 +267,32 @@ function AdminGate({ user, onLogout }) {
   )
 }
 
-function Dashboard({ onExport, exporting }) {
+function Dashboard({ authState, onExport, exporting }) {
   const [d, setD] = useState(null)
   const [cache, setCache] = useState('')
   const [err, setErr] = useState('')
 
   useEffect(() => {
     document.title = 'MiniSSO — Bảng điều khiển IdP'
+    if (authState?.loading || !authState?.user) return
     api.dashboard()
       .then((r) => { setD(r.data); setCache(r.cache) })
       .catch((e) => setErr(e.message))
-  }, [])
+  }, [authState?.loading, authState?.user])
 
+  if (authState?.loading) return <p className="muted">Đang kiểm tra phiên đăng nhập…</p>
+  if (!authState?.user) {
+    return (
+      <div className="card" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
+        <h2 style={{ marginTop: 0 }}>VinaCore MiniSSO — Cổng định danh tập trung</h2>
+        <p className="muted">Vui lòng đăng nhập tài khoản quản trị để xem bảng điều khiển IdP, xuất báo cáo Excel/PDF và quản trị 39 ứng dụng trong hệ sinh thái.</p>
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', marginTop: 14 }}>
+          <Link className="btn primary" to="/login">Đăng nhập MiniSSO</Link>
+          <Link className="btn" to="/portal">Mở Cổng 39 Ứng dụng</Link>
+        </div>
+      </div>
+    )
+  }
   if (err) return <Flash msg={{ ok: false, text: err }} />
   if (!d) return <p className="muted">Đang tải dữ liệu điều hành…</p>
 
@@ -432,7 +446,7 @@ export default function App() {
         <Route path="/oauth/consent" element={<ConsentPage />} />
         <Route path="/customer" element={<CustomerPortalPage />} />
         <Route path="/" element={<AdminLayout authState={authState} exportErr={exportErr} onRefreshMe={refreshMe} onLogout={() => setAuthState({ loading: false, user: null })} />}>
-          <Route index element={<Dashboard onExport={triggerExport} exporting={exporting} />} />
+          <Route index element={<Dashboard authState={authState} onExport={triggerExport} exporting={exporting} />} />
           <Route path="users" element={<UsersPage onExport={triggerExport} exporting={exporting} />} />
           <Route path="clients" element={<ClientsPage onExport={triggerExport} exporting={exporting} />} />
           <Route path="licenses" element={<LicensesPage onExport={triggerExport} exporting={exporting} />} />
