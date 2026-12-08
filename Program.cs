@@ -8,6 +8,8 @@ using Microsoft.IdentityModel.Tokens;
 using MiniSSO.Data;
 using MiniSSO.Services;
 using Serilog;
+using VinaCore.Core;
+using VinaCore.Core.Copilot;
 
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 FleetObs.ConfigureLogger("minisso");
@@ -15,10 +17,14 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog();
 builder.WebHost.UseUrls($"http://0.0.0.0:{Environment.GetEnvironmentVariable("PORT") ?? "8080"}");
 
-var conn = Environment.GetEnvironmentVariable("CONNECTION_STRING")
-    ?? builder.Configuration.GetConnectionString("DefaultConnection") ?? "Data Source=minisso.db";
-builder.Services.AddDbContext<AppDbContext>(o =>
+static string ResolveConn(IConfiguration cfg) =>
+    Environment.GetEnvironmentVariable("CONNECTION_STRING")
+    ?? cfg.GetConnectionString("DefaultConnection")
+    ?? "Data Source=minisso.db";
+
+builder.Services.AddDbContext<AppDbContext>((sp, o) =>
 {
+    var conn = ResolveConn(sp.GetRequiredService<IConfiguration>());
     if (DbUtil.IsPostgres(conn)) o.UseNpgsql(DbUtil.ToNpgsql(conn));
     else o.UseSqlite(conn);
 });
@@ -98,6 +104,32 @@ builder.Services.AddCors(o => o.AddPolicy("RenderFleet", p => p
     .AllowAnyMethod()
     .AllowCredentials()));
 
+builder.Services.AddSingleton<IVinaCopilotTool, ListPortalServices39Tool>();
+builder.Services.AddSingleton<IVinaCopilotTool, SearchSsoUsersAndSessionsTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, GetConsentComplianceSummaryTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, RevokeUserSessionsDraftTool>();
+builder.Services.AddVinaCorePlatform(opts =>
+{
+    opts.ConnectionString = ResolveConn(builder.Configuration);
+    opts.SystemCode = "MiniSSO";
+    opts.RequireConsentRecordForHistory = false;
+    opts.Persona = new VinaCopilotPersona
+    {
+        BotName = "SsoAdminCopilot",
+        SystemCode = "MiniSSO",
+        RoleTitle = "Trợ lý AI Định danh OIDC & An ninh Hệ sinh thái (IT Security, Admin)",
+        WelcomeMessage = "Xin chào! Tôi là SsoAdminCopilot. Tôi hỗ trợ tra cứu 39 dịch vụ cổng Portal, rà soát tài khoản/phiên SSO, kiểm tra tuân thủ NĐ 13/2023 và chuẩn bị thu hồi phiên (qua Thẻ Xác Nhận).",
+        SuggestedPrompts =
+        [
+            "Liệt kê 39 ứng dụng trên Portal VinaCore",
+            "Tra cứu tài khoản và phiên đăng nhập SSO hiện tại",
+            "Báo cáo tuân thủ đồng thuận NĐ 13/2023 v2026.1",
+            "Thu hồi toàn bộ phiên của sales@minisso.dev lý do kiểm tra an ninh"
+        ]
+    };
+    opts.ResolveActor = http => VinaCopilotEndpoints.DefaultResolveActor(http, null);
+});
+
 builder.Services.AddControllers();
 
 // Sau reverse-proxy (Render terminate TLS): tin X-Forwarded-Proto/Host/For để Request.Scheme=https & IP đúng.
@@ -109,6 +141,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 });
 
 var app = builder.Build();
+app.Services.GetRequiredService<VinaCoreOptions>().ConnectionString = ResolveConn(app.Configuration);
 app.UseForwardedHeaders();
 app.UseFleetObs();
 
@@ -235,6 +268,7 @@ app.MapGet("/oauth/userinfo", async (HttpRequest r, AppDbContext db, SigningKeyS
     }
 });
 
+app.MapVinaCopilotEndpoints("/api/v1/copilot", app.Services.GetRequiredService<VinaCoreOptions>().ResolveActor);
 app.MapControllers();
 app.MapFallbackToFile("index.html");
 app.Run();

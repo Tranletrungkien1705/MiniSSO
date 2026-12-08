@@ -3,6 +3,7 @@ import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigat
 import { api, authApi, consentApi, downloadExportFile } from './api'
 import { TwoTierConsentBox } from './components/ConsentBox'
 import { ExportToolbarButtons, Flash } from './components/Ui'
+import { VinaCopilotDrawer } from './vinacore-ui'
 import AdminConsentsPage from './pages/AdminConsentsPage.jsx'
 import ClientsPage from './pages/ClientsPage.jsx'
 import ConsentPage from './pages/ConsentPage.jsx'
@@ -424,23 +425,38 @@ export default function App() {
   }
 
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage onLoggedIn={(u) => { setAuthState({ loading: false, user: u }); refreshMe() }} />} />
-      <Route path="/register" element={<RegisterPage />} />
-      <Route path="/oauth/consent" element={<ConsentPage />} />
-      <Route path="/customer" element={<CustomerPortalPage />} />
-      <Route path="/" element={<AdminLayout authState={authState} exportErr={exportErr} onRefreshMe={refreshMe} onLogout={() => setAuthState({ loading: false, user: null })} />}>
-        <Route index element={<Dashboard onExport={triggerExport} exporting={exporting} />} />
-        <Route path="users" element={<UsersPage onExport={triggerExport} exporting={exporting} />} />
-        <Route path="clients" element={<ClientsPage onExport={triggerExport} exporting={exporting} />} />
-        <Route path="licenses" element={<LicensesPage onExport={triggerExport} exporting={exporting} />} />
-        <Route path="security" element={<SecurityPage onExport={triggerExport} exporting={exporting} />} />
-        <Route path="consents" element={<AdminConsentsPage onExport={triggerExport} exporting={exporting} />} />
-        <Route path="oidc" element={<OidcPage />} />
-        <Route path="portal" element={<PortalPage />} />
-        <Route path="privacy-consent" element={<PrivacyConsentPage authUser={authState.user} initialTab="consent" onConsentUpdated={refreshMe} />} />
-        <Route path="identity-hub" element={<PrivacyConsentPage authUser={authState.user} initialTab="mfa" onConsentUpdated={refreshMe} />} />
-      </Route>
-    </Routes>
+    <>
+      <Routes>
+        <Route path="/login" element={<LoginPage onLoggedIn={(u) => { setAuthState({ loading: false, user: u }); refreshMe() }} />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/oauth/consent" element={<ConsentPage />} />
+        <Route path="/customer" element={<CustomerPortalPage />} />
+        <Route path="/" element={<AdminLayout authState={authState} exportErr={exportErr} onRefreshMe={refreshMe} onLogout={() => setAuthState({ loading: false, user: null })} />}>
+          <Route index element={<Dashboard onExport={triggerExport} exporting={exporting} />} />
+          <Route path="users" element={<UsersPage onExport={triggerExport} exporting={exporting} />} />
+          <Route path="clients" element={<ClientsPage onExport={triggerExport} exporting={exporting} />} />
+          <Route path="licenses" element={<LicensesPage onExport={triggerExport} exporting={exporting} />} />
+          <Route path="security" element={<SecurityPage onExport={triggerExport} exporting={exporting} />} />
+          <Route path="consents" element={<AdminConsentsPage onExport={triggerExport} exporting={exporting} />} />
+          <Route path="oidc" element={<OidcPage />} />
+          <Route path="portal" element={<PortalPage />} />
+          <Route path="privacy-consent" element={<PrivacyConsentPage authUser={authState.user} initialTab="consent" onConsentUpdated={refreshMe} />} />
+          <Route path="identity-hub" element={<PrivacyConsentPage authUser={authState.user} initialTab="mfa" onConsentUpdated={refreshMe} />} />
+        </Route>
+      </Routes>
+      <VinaCopilotDrawer
+        key={authState.user?.id || authState.user?.email || 'guest'}
+        botName="SsoAdminCopilot"
+        roleLabel={authState.user?.roles?.join(', ') || 'Khách Portal'}
+        welcomeMessage="Xin chào! Tôi là SsoAdminCopilot. Tôi hỗ trợ tra cứu 39 dịch vụ cổng Portal, rà soát tài khoản/phiên SSO, kiểm tra tuân thủ NĐ 13/2023 và chuẩn bị thu hồi phiên (qua Thẻ Xác Nhận)."
+        suggestedPrompts={[
+          'Liệt kê 39 ứng dụng trên Portal VinaCore',
+          'Tra cứu tài khoản và phiên đăng nhập SSO hiện tại',
+          'Báo cáo tuân thủ đồng thuận NĐ 13/2023 v2026.1',
+          'Thu hồi toàn bộ phiên của sales@minisso.dev lý do kiểm tra an ninh'
+        ]}
+        onActionConfirmed={() => refreshMe()}
+      />
+    </>
   )
 }
