@@ -1,22 +1,87 @@
 import React, { useEffect, useState } from 'react'
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { api, authApi, downloadExportFile } from './api'
+import { api, authApi, consentApi, downloadExportFile } from './api'
+import { TwoTierConsentBox } from './components/ConsentBox'
 import { ExportToolbarButtons, Flash } from './components/Ui'
+import AdminConsentsPage from './pages/AdminConsentsPage.jsx'
 import ClientsPage from './pages/ClientsPage.jsx'
 import ConsentPage from './pages/ConsentPage.jsx'
 import CustomerPortalPage from './pages/CustomerPortalPage.jsx'
 import LicensesPage from './pages/LicensesPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import PortalPage from './pages/PortalPage.jsx'
+import PrivacyConsentPage from './pages/PrivacyConsentPage.jsx'
+import RegisterPage from './pages/RegisterPage.jsx'
 import SecurityPage from './pages/SecurityPage.jsx'
 import UsersPage from './pages/UsersPage.jsx'
 
-function AdminLayout({ authState, onLogout, exportErr }) {
+function FirstLoginConsentBanner({ user, onConfirmed }) {
+  const [tier1, setTier1] = useState(true)
+  const [tier2, setTier2] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  const confirmNow = async () => {
+    if (!tier1 || busy) return
+    setBusy(true)
+    setErr('')
+    try {
+      await consentApi.accept({
+        consentProfileAndLogin: tier1,
+        consentPreferencesAndAiHistory: tier2,
+        policyVersion: '2026.1'
+      })
+      onConfirmed?.()
+    } catch (e) {
+      setErr(e.message || 'Không thể lưu đồng thuận.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="card" style={{ borderColor: '#f59e0b', background: '#fffbeb', marginBottom: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+        <strong style={{ color: '#92400e', fontSize: 14.5 }}>
+          🛡️ Xác nhận Chính sách Bảo vệ Dữ liệu Cá nhân v2026.1 (NĐ 13/2023/NĐ-CP)
+        </strong>
+        <span className="pill">Tài khoản: {user.email}</span>
+      </div>
+      <p style={{ margin: '0 0 10px', fontSize: 13, color: '#78350f' }}>
+        Tài khoản của bạn chưa ghi nhận xác nhận đồng thuận phiên bản <strong>2026.1</strong>. Vui lòng xem xét và xác nhận bên dưới hoặc quản lý chi tiết tại <Link to="/privacy-consent">Trung tâm Quyền riêng tư</Link>.
+      </p>
+      {err && <Flash msg={{ ok: false, text: err }} />}
+      <TwoTierConsentBox
+        tier1={tier1}
+        tier2={tier2}
+        onChangeTier1={setTier1}
+        onChangeTier2={setTier2}
+        disabled={busy}
+      />
+      <div style={{ marginTop: 12, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        <button type="button" className="btn" disabled={!tier1 || busy} onClick={confirmNow}>
+          {busy ? 'Đang ghi nhận...' : 'Xác nhận Đồng thuận v2026.1'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function AdminLayout({ authState, onLogout, onRefreshMe, exportErr }) {
   const [exporting, setExporting] = useState('')
   const [localErr, setLocalErr] = useState('')
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [navFilter, setNavFilter] = useState('')
   const { pathname } = useLocation()
   const navigate = useNavigate()
+
   const isPortal = pathname === '/portal'
+  const isUserSelfRoute = pathname === '/privacy-consent' || pathname === '/identity-hub'
+  const isAdmin = !!authState.user?.roles?.includes('Admin')
+
+  useEffect(() => {
+    setMobileNavOpen(false)
+  }, [pathname])
 
   const handleExport = async (type) => {
     if (exporting) return
@@ -38,41 +103,145 @@ function AdminLayout({ authState, onLogout, exportErr }) {
     navigate('/login', { replace: true })
   }
 
-  const isAdmin = !!authState.user?.roles?.includes('Admin')
+  const navGroups = [
+    {
+      label: 'Quản trị Định danh (Admin)',
+      items: [
+        { to: '/', label: 'Tổng quan IdP', end: true },
+        { to: '/users', label: 'Người dùng & Khóa' },
+        { to: '/clients', label: 'Clients, Scopes & Tenant' },
+        { to: '/licenses', label: 'Bản quyền & Logs' },
+        { to: '/security', label: 'Phiên & Audit' },
+        { to: '/consents', label: 'Nhật ký NĐ 13/2023' },
+        { to: '/oidc', label: 'Tích hợp OIDC' }
+      ]
+    },
+    {
+      label: 'Cá nhân & Hệ sinh thái',
+      items: [
+        { to: '/privacy-consent', label: 'Quyền riêng tư NĐ 13/2023' },
+        { to: '/identity-hub', label: 'MFA, Thiết bị & API Token' },
+        { to: '/portal', label: 'Cổng Ứng dụng (39 App)' },
+        { to: '/customer', label: 'Cổng Khách hàng' }
+      ]
+    }
+  ]
+
+  const q = navFilter.trim().toLowerCase()
+  const visibleGroups = q
+    ? navGroups.map((g) => ({ ...g, items: g.items.filter((i) => i.label.toLowerCase().includes(q)) })).filter((g) => g.items.length > 0)
+    : navGroups
 
   return (
-    <>
-      <nav className="nav">
-        <span className="brand">🔐 MiniSSO</span>
-        <NavLink to="/" end>Tổng quan</NavLink>
-        <NavLink to="/users">Người dùng</NavLink>
-        <NavLink to="/clients">Client OAuth</NavLink>
-        <NavLink to="/licenses">Bản quyền &amp; Logs</NavLink>
-        <NavLink to="/security">Phiên &amp; Audit</NavLink>
-        <NavLink to="/oidc">Tích hợp OIDC</NavLink>
-        <NavLink to="/portal">Cổng Ứng dụng (Portal)</NavLink>
+    <div className="vc-shell">
+      {mobileNavOpen && (
+        <div
+          className="mobile-nav-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
 
-        <div className="nav-actions">
-          <ExportToolbarButtons exporting={exporting} onExport={handleExport} />
-          {authState.user ? (
-            <>
-              <span className="nav-user">{authState.user.email}</span>
-              <button type="button" className="btn sm gray" onClick={doLogout}>Đăng xuất</button>
-            </>
-          ) : (
-            <Link className="btn sm" to="/login">Đăng nhập</Link>
-          )}
+      <aside className={`sidebar${mobileNavOpen ? ' mobile-open' : ''}`} aria-label="Điều hướng MiniSSO">
+        <div className="sidebar-head">
+          <div className="brand-block">
+            <div className="brand-badge">SSO</div>
+            <div style={{ minWidth: 0 }}>
+              <div className="brand-name">MiniSSO</div>
+              <div className="brand-sub">OIDC · MFA · NĐ 13/2023</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="sidebar-close"
+            aria-label="Đóng menu"
+            onClick={() => setMobileNavOpen(false)}
+          >
+            ✕
+          </button>
         </div>
-      </nav>
-      <div className={`wrap ${isPortal ? 'wide' : ''}`}>
-        {(localErr || exportErr) && <Flash msg={{ ok: false, text: localErr || exportErr }} />}
-        {!authState.loading && !isPortal && (!authState.user || !isAdmin) ? (
-          <AdminGate user={authState.user} onLogout={doLogout} />
-        ) : (
-          <Outlet context={{ handleExport, exporting }} />
-        )}
+
+        <div className="sidebar-search">
+          <input
+            type="text"
+            value={navFilter}
+            onChange={(e) => setNavFilter(e.target.value)}
+            placeholder="Lọc nhanh menu..."
+          />
+        </div>
+
+        <nav className="sidebar-nav">
+          {visibleGroups.map((g) => (
+            <div key={g.label} className="sidebar-group">
+              <div className="sidebar-group-title">{g.label}</div>
+              {g.items.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  onClick={() => setMobileNavOpen(false)}
+                  className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}
+                >
+                  <span>{item.label}</span>
+                </NavLink>
+              ))}
+            </div>
+          ))}
+        </nav>
+      </aside>
+
+      <div className="vc-main-wrap">
+        <header className="vc-topbar">
+          <div className="vc-topbar-left">
+            <button
+              type="button"
+              className="vc-hamburger-btn"
+              aria-label="Mở menu"
+              aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen((v) => !v)}
+            >
+              ☰
+            </button>
+            <div className="vc-topbar-title">
+              MiniSSO · Identity Provider &amp; NĐ 13/2023
+            </div>
+          </div>
+
+          <div className="vc-topbar-actions">
+            <ExportToolbarButtons exporting={exporting} onExport={handleExport} />
+            {authState.user ? (
+              <>
+                <Link to="/privacy-consent" className="nav-user" style={{ color: '#0f766e', background: '#f0fdfa', border: '1px solid #99f6e4' }}>
+                  {authState.user.email}
+                </Link>
+                <button type="button" className="btn sm gray" onClick={doLogout}>Đăng xuất</button>
+              </>
+            ) : (
+              <>
+                <Link className="btn sm" to="/login">Đăng nhập</Link>
+                <Link className="btn sm ghost" to="/register">Đăng ký</Link>
+              </>
+            )}
+          </div>
+        </header>
+
+        <main className={`wrap ${isPortal ? 'wide' : ''}`}>
+          {(localErr || exportErr) && <Flash msg={{ ok: false, text: localErr || exportErr }} />}
+
+          {authState.user?.needsConsentConfirmation && (
+            <FirstLoginConsentBanner user={authState.user} onConfirmed={onRefreshMe} />
+          )}
+
+          {!authState.loading && !isPortal && !isUserSelfRoute && (!authState.user || !isAdmin) ? (
+            <AdminGate user={authState.user} onLogout={doLogout} />
+          ) : !authState.loading && isUserSelfRoute && !authState.user ? (
+            <Navigate to={`/login?returnUrl=${encodeURIComponent(pathname)}`} replace />
+          ) : (
+            <Outlet context={{ handleExport, exporting }} />
+          )}
+        </main>
       </div>
-    </>
+    </div>
   )
 }
 
@@ -82,13 +251,15 @@ function AdminGate({ user, onLogout }) {
     return <Navigate to={`/login?returnUrl=${encodeURIComponent(pathname || '/')}`} replace />
   }
   return (
-    <div className="card" style={{ maxWidth: 520, margin: '40px auto', textAlign: 'center' }}>
-      <h2>Không có quyền Quản trị</h2>
+    <div className="card" style={{ maxWidth: 540, margin: '40px auto', textAlign: 'center' }}>
+      <h2>Tài khoản Chuẩn (Không phải Quản trị Admin)</h2>
       <p className="muted">
-        Tài khoản <strong>{user.email}</strong> không có vai trò <code>Admin</code> để truy cập bảng điều khiển quản trị IdP.
+        Tài khoản <strong>{user.email}</strong> có thể quản lý Quyền riêng tư NĐ 13/2023, MFA, Phiên thiết bị, Personal API Token hoặc mở Cổng Ứng dụng.
       </p>
       <div className="row" style={{ justifyContent: 'center', marginTop: 16 }}>
-        <Link className="btn" to="/portal">Mở Cổng Ứng dụng (Portal)</Link>
+        <Link className="btn" to="/privacy-consent">Trung tâm Quyền riêng tư</Link>
+        <Link className="btn sky" to="/identity-hub">MFA &amp; API Token</Link>
+        <Link className="btn ghost" to="/portal">Cổng Ứng dụng</Link>
         <button type="button" className="btn gray" onClick={onLogout}>Đăng xuất</button>
       </div>
     </div>
@@ -123,12 +294,12 @@ function Dashboard({ onExport, exporting }) {
         <div className="kpi">
           <div className="v">{d.activeUsers} / {d.users}</div>
           <div className="l">Người dùng hoạt động</div>
-          <div className="s">Định danh PBKDF2-SHA256</div>
+          <div className="s">{d.mfaUsersCount || 0} tài khoản đã bật MFA</div>
         </div>
         <div className="kpi">
           <div className="v">{d.activeClients} / {d.clients}</div>
           <div className="l">Ứng dụng OAuth2 / OIDC</div>
-          <div className="s">PKCE S256 &amp; RS256</div>
+          <div className="s">{d.tenantsCount || 3} Tenants · {d.scopesCount || 7} Scopes</div>
         </div>
         <div className="kpi">
           <div className="v">{d.activeSessions}</div>
@@ -136,8 +307,13 @@ function Dashboard({ onExport, exporting }) {
           <div className="s">{d.activeTokens} refresh token hiệu lực</div>
         </div>
         <div className="kpi">
+          <div className="v">{d.consentsCount || 0}</div>
+          <div className="l">Đồng thuận NĐ 13/2023</div>
+          <div className="s">Chính sách v2026.1 hiệu lực</div>
+        </div>
+        <div className="kpi">
           <div className="v">{d.activeLicenses} / {d.totalLicenses}</div>
-          <div className="l">Bản quyền SaaS hiệu lực</div>
+          <div className="l">Bản quyền SaaS ({d.ecosystemAppsCount || 39} App)</div>
           <div className="s">{d.licenseChecks24h} lượt check 24h qua</div>
         </div>
         <div className="kpi">
@@ -151,9 +327,9 @@ function Dashboard({ onExport, exporting }) {
 
       <div className="card">
         <h2>Issuer &amp; Kiến trúc Bảo mật</h2>
-        <p className="mono" style={{ fontSize: 13.5 }}>{d.issuer}</p>
+        <p className="mono" style={{ fontSize: 13.5, wordBreak: 'break-all' }}>{d.issuer}</p>
         <p className="muted" style={{ marginBottom: 0 }}>
-          IdP OAuth2/OIDC thuần React SPA + .NET 8 — JWT ký RS256, ép PKCE S256, hash SHA-256 AuthCode &amp; Refresh Token kèm phát hiện tái sử dụng (Reuse Detection).
+          IdP OAuth2/OIDC thuần React SPA + .NET 8 — JWT ký RS256, ép PKCE S256, MFA TOTP RFC 6238, Personal API Token Vault, Đồng thuận 2 mức NĐ 13/2023/NĐ-CP &amp; Cổng 39 ứng dụng VinaCore.
         </p>
       </div>
     </>
@@ -249,17 +425,21 @@ export default function App() {
 
   return (
     <Routes>
-      <Route path="/login" element={<LoginPage onLoggedIn={(u) => setAuthState({ loading: false, user: u })} />} />
+      <Route path="/login" element={<LoginPage onLoggedIn={(u) => { setAuthState({ loading: false, user: u }); refreshMe() }} />} />
+      <Route path="/register" element={<RegisterPage />} />
       <Route path="/oauth/consent" element={<ConsentPage />} />
       <Route path="/customer" element={<CustomerPortalPage />} />
-      <Route path="/" element={<AdminLayout authState={authState} exportErr={exportErr} onLogout={() => setAuthState({ loading: false, user: null })} />}>
+      <Route path="/" element={<AdminLayout authState={authState} exportErr={exportErr} onRefreshMe={refreshMe} onLogout={() => setAuthState({ loading: false, user: null })} />}>
         <Route index element={<Dashboard onExport={triggerExport} exporting={exporting} />} />
         <Route path="users" element={<UsersPage onExport={triggerExport} exporting={exporting} />} />
         <Route path="clients" element={<ClientsPage onExport={triggerExport} exporting={exporting} />} />
         <Route path="licenses" element={<LicensesPage onExport={triggerExport} exporting={exporting} />} />
         <Route path="security" element={<SecurityPage onExport={triggerExport} exporting={exporting} />} />
+        <Route path="consents" element={<AdminConsentsPage onExport={triggerExport} exporting={exporting} />} />
         <Route path="oidc" element={<OidcPage />} />
         <Route path="portal" element={<PortalPage />} />
+        <Route path="privacy-consent" element={<PrivacyConsentPage authUser={authState.user} initialTab="consent" onConsentUpdated={refreshMe} />} />
+        <Route path="identity-hub" element={<PrivacyConsentPage authUser={authState.user} initialTab="mfa" onConsentUpdated={refreshMe} />} />
       </Route>
     </Routes>
   )

@@ -76,7 +76,18 @@ const PORTAL_CSS = `
   background: #1e293b; border: 1px solid #334155; color: #f1f5f9;
   padding: 8px 12px; border-radius: 8px; width: 280px; max-width: 100%; font-size: 13px;
 }
-.vp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px; }
+.vp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 14px; }
+@media (max-width: 768px) {
+  .vp-header { padding: 12px; gap: 10px; }
+  .vp-body { padding: 14px 12px 24px; }
+  .vp-search { width: 100%; font-size: 16px; }
+  .vp-tabs { max-width: 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
+  .vp-tab { flex: 0 0 auto; }
+  .vp-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+}
+@media (max-width: 480px) {
+  .vp-summary { grid-template-columns: 1fr; }
+}
 .vp-card {
   background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px;
   display: flex; flex-direction: column; gap: 10px;
@@ -329,6 +340,11 @@ export default function PortalPage() {
                     <div className="vp-app-name">
                       <span>{a.name}</span>
                       <span className="vp-cat-tag">{a.catLabel}</span>
+                      {a.description?.includes('[Sắp triển khai') && (
+                        <span className="vp-cat-tag" style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#fcd34d' }}>
+                          Sắp triển khai / Nội bộ
+                        </span>
+                      )}
                     </div>
                     {st.status === 'waking' ? (
                       <span className="vp-status waking"><span className="dot" />Đang kiểm tra...</span>

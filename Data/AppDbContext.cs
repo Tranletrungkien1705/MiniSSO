@@ -6,6 +6,12 @@ namespace MiniSSO.Data;
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
     public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<UserConsentRecord> UserConsents => Set<UserConsentRecord>();
+    public DbSet<UserMfaSetting> UserMfaSettings => Set<UserMfaSetting>();
+    public DbSet<UserRecoveryCode> UserRecoveryCodes => Set<UserRecoveryCode>();
+    public DbSet<PersonalApiToken> PersonalApiTokens => Set<PersonalApiToken>();
+    public DbSet<TenantRecord> Tenants => Set<TenantRecord>();
+    public DbSet<OAuthScopeDef> OAuthScopes => Set<OAuthScopeDef>();
     public DbSet<Client> Clients => Set<Client>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<AuthCode> AuthCodes => Set<AuthCode>();
@@ -23,6 +29,33 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             e.HasIndex(x => x.Email).IsUnique();
             e.Ignore(x => x.RoleList);
+        });
+        b.Entity<UserConsentRecord>(e =>
+        {
+            e.HasIndex(x => x.UserId);
+            e.HasIndex(x => x.Email);
+            e.HasIndex(x => x.AcceptedAtUtc);
+        });
+        b.Entity<UserMfaSetting>(e =>
+        {
+            e.HasIndex(x => x.UserId).IsUnique();
+        });
+        b.Entity<UserRecoveryCode>(e =>
+        {
+            e.HasIndex(x => new { x.UserId, x.IsUsed });
+        });
+        b.Entity<PersonalApiToken>(e =>
+        {
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => new { x.UserId, x.IsActive });
+        });
+        b.Entity<TenantRecord>(e =>
+        {
+            e.HasIndex(x => x.TenantCode).IsUnique();
+        });
+        b.Entity<OAuthScopeDef>(e =>
+        {
+            e.HasIndex(x => x.ScopeName).IsUnique();
         });
         b.Entity<Client>(e =>
         {

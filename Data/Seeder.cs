@@ -14,6 +14,10 @@ public static class Seeder
         {
             await EnsurePostgresSchemaAsync(db, ct);
         }
+        else if (db.Database.IsSqlite())
+        {
+            await EnsureSqliteSchemaAsync(db, ct);
+        }
 
         if (!await db.Licenses.AnyAsync(ct))
         {
@@ -31,6 +35,30 @@ public static class Seeder
             await db.SaveChangesAsync(ct);
         }
 
+        if (!await db.Tenants.AnyAsync(ct))
+        {
+            db.Tenants.AddRange(
+                new TenantRecord { TenantCode = "VINACORE", Name = "Tập đoàn VinaCore Việt Nam", TaxCode = "0108991234", TenantType = "Enterprise", AllowedDomains = "minisso.dev,vinacore.vn", DefaultRole = "User" },
+                new TenantRecord { TenantCode = "DEMO", Name = "Khối Kinh doanh Demo", TaxCode = "0108992200", TenantType = "Branch", AllowedDomains = "demo.vinacore.vn", DefaultRole = "Sales" },
+                new TenantRecord { TenantCode = "DONGDO", Name = "Đại lý Ô tô Đông Đô", TaxCode = "0108995588", TenantType = "Dealer", AllowedDomains = "dongdo.vn", DefaultRole = "Dealer" }
+            );
+            await db.SaveChangesAsync(ct);
+        }
+
+        if (!await db.OAuthScopes.AnyAsync(ct))
+        {
+            db.OAuthScopes.AddRange(
+                new OAuthScopeDef { ScopeName = "openid", DisplayNameVi = "Định danh duy nhất (OIDC)", DescriptionVi = "Xác thực danh tính định danh duy nhất (sub) của bạn", MappedClaims = "sub,auth_time", SensitivityLevel = "Standard", IsDefault = true },
+                new OAuthScopeDef { ScopeName = "profile", DisplayNameVi = "Hồ sơ cơ bản", DescriptionVi = "Đọc họ tên và thông tin hồ sơ cơ bản", MappedClaims = "name", SensitivityLevel = "Standard", IsDefault = true },
+                new OAuthScopeDef { ScopeName = "email", DisplayNameVi = "Địa chỉ Email", DescriptionVi = "Đọc địa chỉ email của tài khoản", MappedClaims = "email,email_verified", SensitivityLevel = "Sensitive_PII", IsDefault = true },
+                new OAuthScopeDef { ScopeName = "roles", DisplayNameVi = "Vai trò & Phân quyền", DescriptionVi = "Đọc vai trò và phân quyền của bạn trong tổ chức", MappedClaims = "role", SensitivityLevel = "Standard", IsDefault = true },
+                new OAuthScopeDef { ScopeName = "tenant", DisplayNameVi = "Tổ chức / Đại lý", DescriptionVi = "Đọc mã tổ chức (Tenant) của bạn", MappedClaims = "tenant", SensitivityLevel = "Standard", IsDefault = false },
+                new OAuthScopeDef { ScopeName = "api", DisplayNameVi = "Truy cập API Hệ sinh thái", DescriptionVi = "Gọi API hệ sinh thái thay mặt bạn", MappedClaims = "scope,client_id", SensitivityLevel = "Privileged", IsDefault = false },
+                new OAuthScopeDef { ScopeName = "consent:read", DisplayNameVi = "Trạng thái Đồng thuận NĐ 13/2023", DescriptionVi = "Kiểm tra đồng thuận dữ liệu cá nhân theo NĐ 13/2023/NĐ-CP", MappedClaims = "consent_version", SensitivityLevel = "Standard", IsDefault = false }
+            );
+            await db.SaveChangesAsync(ct);
+        }
+
         if (!await db.Users.AnyAsync(ct))
         {
             db.Users.AddRange(
@@ -38,6 +66,7 @@ public static class Seeder
                 {
                     Email = "admin@minisso.dev",
                     FullName = "Quản trị hệ thống",
+                    Phone = "0901000001",
                     Roles = "Admin",
                     Tenant = "VinaCore",
                     PasswordHash = PasswordHasher.Hash("Admin@123")
@@ -46,6 +75,7 @@ public static class Seeder
                 {
                     Email = "sales@minisso.dev",
                     FullName = "Nhân viên Kinh doanh",
+                    Phone = "0901000002",
                     Roles = "Sales",
                     Tenant = "Demo",
                     PasswordHash = PasswordHasher.Hash("Sales@123")
@@ -54,10 +84,55 @@ public static class Seeder
                 {
                     Email = "dealer@minisso.dev",
                     FullName = "Đại lý Đông Đô",
+                    Phone = "0901000003",
                     Roles = "Dealer",
                     Tenant = "DongDo",
                     PasswordHash = PasswordHasher.Hash("Dealer@123")
                 });
+            await db.SaveChangesAsync(ct);
+        }
+
+        // Seed 2 initial NĐ 13/2023 consent records for Admin & Dealer (leaving sales@minisso.dev without v2026.1 to demo first-login confirmation banner)
+        if (!await db.UserConsents.AnyAsync(ct))
+        {
+            var admin = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Email == "admin@minisso.dev", ct);
+            var dealer = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Email == "dealer@minisso.dev", ct);
+            if (admin != null)
+            {
+                db.UserConsents.Add(new UserConsentRecord
+                {
+                    UserId = admin.Id,
+                    Email = admin.Email,
+                    FullName = admin.FullName,
+                    Phone = admin.Phone ?? "0901000001",
+                    Role = admin.Roles,
+                    SystemCode = "MiniSSO",
+                    ConsentProfileAndLogin = true,
+                    ConsentPreferencesAndAiHistory = true,
+                    PolicyVersion = "2026.1",
+                    AcceptedAtUtc = DateTime.UtcNow.AddDays(-7),
+                    IpAddress = "10.10.0.1",
+                    UserAgent = "MiniSSO Seeder"
+                });
+            }
+            if (dealer != null)
+            {
+                db.UserConsents.Add(new UserConsentRecord
+                {
+                    UserId = dealer.Id,
+                    Email = dealer.Email,
+                    FullName = dealer.FullName,
+                    Phone = dealer.Phone ?? "0901000003",
+                    Role = dealer.Roles,
+                    SystemCode = "MiniSSO",
+                    ConsentProfileAndLogin = true,
+                    ConsentPreferencesAndAiHistory = false,
+                    PolicyVersion = "2026.1",
+                    AcceptedAtUtc = DateTime.UtcNow.AddDays(-3),
+                    IpAddress = "10.10.0.5",
+                    UserAgent = "MiniSSO Seeder"
+                });
+            }
             await db.SaveChangesAsync(ct);
         }
 
@@ -68,6 +143,7 @@ public static class Seeder
                 {
                     ClientId = "fleet-web",
                     Name = "Fleet Web App",
+                    OwnerTenantCode = "VINACORE",
                     AppCategory = "Hạ tầng & SSO",
                     ClientType = "SPA_PKCE",
                     RequirePkce = true,
@@ -81,6 +157,7 @@ public static class Seeder
                 {
                     ClientId = "fleet-service",
                     Name = "Fleet Service (M2M)",
+                    OwnerTenantCode = "VINACORE",
                     AppCategory = "Hạ tầng & SSO",
                     ClientType = "M2M_Service",
                     RequirePkce = false,
@@ -102,16 +179,39 @@ public static class Seeder
         }
     }
 
+    private static async Task ExecuteDdlStatementsAsync(AppDbContext db, IEnumerable<string> statements, CancellationToken ct)
+    {
+        var conn = db.Database.GetDbConnection();
+        var wasOpen = conn.State == System.Data.ConnectionState.Open;
+        if (!wasOpen) await conn.OpenAsync(ct);
+        try
+        {
+            foreach (var sql in statements)
+            {
+                await using var cmd = conn.CreateCommand();
+                cmd.CommandText = sql;
+                await cmd.ExecuteNonQueryAsync(ct);
+            }
+        }
+        finally
+        {
+            if (!wasOpen) await conn.CloseAsync();
+        }
+    }
+
     private static async Task EnsurePostgresSchemaAsync(AppDbContext db, CancellationToken ct)
     {
         var statements = new[]
         {
             // Users columns
+            "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"Phone\" text NULL",
             "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"LastLoginAt\" timestamp NULL",
             "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"LastLoginIp\" text NULL",
             "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"FailedLoginCount\" integer NOT NULL DEFAULT 0",
             "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"LockoutEndUtc\" timestamp NULL",
             // Clients columns
+            "ALTER TABLE minisso.\"Clients\" ADD COLUMN IF NOT EXISTS \"OwnerTenantCode\" text NULL",
+            "ALTER TABLE minisso.\"Clients\" ADD COLUMN IF NOT EXISTS \"AccessTokenTtlMinutes\" integer NOT NULL DEFAULT 15",
             "ALTER TABLE minisso.\"Clients\" ADD COLUMN IF NOT EXISTS \"AppCategory\" text NULL",
             "ALTER TABLE minisso.\"Clients\" ADD COLUMN IF NOT EXISTS \"ClientType\" text NOT NULL DEFAULT 'SPA_PKCE'",
             "ALTER TABLE minisso.\"Clients\" ADD COLUMN IF NOT EXISTS \"PostLogoutRedirectUris\" text NOT NULL DEFAULT ''",
@@ -140,20 +240,92 @@ public static class Seeder
             "CREATE TABLE IF NOT EXISTS minisso.\"LicenseCheckLogs\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"LicenseKey\" text NOT NULL DEFAULT '', \"AppSlug\" text NOT NULL DEFAULT '', \"InstanceHost\" text NULL, \"RemoteIp\" text NULL, \"Result\" boolean NOT NULL DEFAULT false, \"Message\" text NULL, \"CheckedAt\" timestamp NOT NULL DEFAULT now())",
             "ALTER TABLE minisso.\"LicenseCheckLogs\" ADD COLUMN IF NOT EXISTS \"ReportedSeats\" integer NULL",
             "ALTER TABLE minisso.\"LicenseCheckLogs\" ADD COLUMN IF NOT EXISTS \"AlertFlag\" text NOT NULL DEFAULT 'Normal'",
-            // UserSessions table
+            // UserSessions table & columns
             "CREATE TABLE IF NOT EXISTS minisso.\"UserSessions\" (\"Id\" uuid PRIMARY KEY, \"UserId\" uuid NOT NULL, \"UserEmail\" text NOT NULL DEFAULT '', \"IpAddress\" text NOT NULL DEFAULT '', \"UserAgent\" text NOT NULL DEFAULT '', \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"LastActivityAt\" timestamp NOT NULL DEFAULT now(), \"ExpiresAt\" timestamp NOT NULL, \"RevokedAt\" timestamp NULL, \"RevokedReason\" text NULL, \"IsActive\" boolean NOT NULL DEFAULT true)",
+            "ALTER TABLE minisso.\"UserSessions\" ADD COLUMN IF NOT EXISTS \"DeviceOsBrowser\" text NULL",
+            "ALTER TABLE minisso.\"UserSessions\" ADD COLUMN IF NOT EXISTS \"GeoLocation\" text NULL",
+            "ALTER TABLE minisso.\"UserSessions\" ADD COLUMN IF NOT EXISTS \"MfaVerified\" boolean NOT NULL DEFAULT false",
             "CREATE INDEX IF NOT EXISTS \"IX_UserSessions_UserId_IsActive\" ON minisso.\"UserSessions\" (\"UserId\", \"IsActive\")",
             // SecurityAuditLogs table
             "CREATE TABLE IF NOT EXISTS minisso.\"SecurityAuditLogs\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"CorrelationId\" text NOT NULL DEFAULT '', \"ActorUserId\" uuid NULL, \"ActorEmail\" text NOT NULL DEFAULT '', \"Action\" text NOT NULL DEFAULT '', \"TargetType\" text NOT NULL DEFAULT '', \"TargetId\" text NOT NULL DEFAULT '', \"IpAddress\" text NOT NULL DEFAULT '', \"Severity\" text NOT NULL DEFAULT 'INFO', \"Detail\" text NOT NULL DEFAULT '', \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
             "CREATE INDEX IF NOT EXISTS \"IX_SecurityAuditLogs_CreatedAt\" ON minisso.\"SecurityAuditLogs\" (\"CreatedAt\")",
             // EcosystemApps table
             "CREATE TABLE IF NOT EXISTS minisso.\"EcosystemApps\" (\"Id\" uuid PRIMARY KEY, \"Slug\" text NOT NULL, \"Name\" text NOT NULL DEFAULT '', \"Cat\" text NOT NULL DEFAULT '', \"CatLabel\" text NOT NULL DEFAULT '', \"Url\" text NOT NULL DEFAULT '', \"HealthPath\" text NOT NULL DEFAULT '/healthz', \"Description\" text NOT NULL DEFAULT '', \"PortalScope\" text NOT NULL DEFAULT 'Internal', \"SortOrder\" integer NOT NULL DEFAULT 0, \"IsActive\" boolean NOT NULL DEFAULT true, \"LastHealthStatus\" text NULL, \"LastLatencyMs\" integer NULL, \"LastCheckedAt\" timestamp NULL)",
-            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_EcosystemApps_Slug\" ON minisso.\"EcosystemApps\" (\"Slug\")"
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_EcosystemApps_Slug\" ON minisso.\"EcosystemApps\" (\"Slug\")",
+            // UserConsents table (ND 13/2023)
+            "CREATE TABLE IF NOT EXISTS minisso.\"UserConsents\" (\"Id\" uuid PRIMARY KEY, \"UserId\" uuid NULL, \"Email\" text NOT NULL DEFAULT '', \"FullName\" text NOT NULL DEFAULT '', \"Phone\" text NULL, \"Role\" text NULL, \"SystemCode\" text NOT NULL DEFAULT 'MiniSSO', \"ConsentProfileAndLogin\" boolean NOT NULL DEFAULT false, \"ConsentPreferencesAndAiHistory\" boolean NOT NULL DEFAULT false, \"PolicyVersion\" text NOT NULL DEFAULT '2026.1', \"AcceptedAtUtc\" timestamp NOT NULL DEFAULT now(), \"IpAddress\" text NULL, \"UserAgent\" text NULL, \"RevokedAtUtc\" timestamp NULL)",
+            "CREATE INDEX IF NOT EXISTS \"IX_UserConsents_UserId\" ON minisso.\"UserConsents\" (\"UserId\")",
+            "CREATE INDEX IF NOT EXISTS \"IX_UserConsents_Email\" ON minisso.\"UserConsents\" (\"Email\")",
+            // MFA Settings & Recovery Codes
+            "CREATE TABLE IF NOT EXISTS minisso.\"UserMfaSettings\" (\"Id\" uuid PRIMARY KEY, \"UserId\" uuid NOT NULL, \"IsEnabled\" boolean NOT NULL DEFAULT false, \"TotpSecretBase32\" text NOT NULL DEFAULT '', \"FriendlyName\" text NOT NULL DEFAULT 'Authenticator App', \"EnrolledAtUtc\" timestamp NULL, \"LastVerifiedAtUtc\" timestamp NULL, \"CreatedAtUtc\" timestamp NOT NULL DEFAULT now())",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_UserMfaSettings_UserId\" ON minisso.\"UserMfaSettings\" (\"UserId\")",
+            "CREATE TABLE IF NOT EXISTS minisso.\"UserRecoveryCodes\" (\"Id\" uuid PRIMARY KEY, \"UserId\" uuid NOT NULL, \"CodeHash\" text NOT NULL DEFAULT '', \"CodePrefix\" text NOT NULL DEFAULT '', \"IsUsed\" boolean NOT NULL DEFAULT false, \"UsedAtUtc\" timestamp NULL, \"CreatedAtUtc\" timestamp NOT NULL DEFAULT now())",
+            "CREATE INDEX IF NOT EXISTS \"IX_UserRecoveryCodes_UserId_IsUsed\" ON minisso.\"UserRecoveryCodes\" (\"UserId\", \"IsUsed\")",
+            // Personal API Token Vault
+            "CREATE TABLE IF NOT EXISTS minisso.\"PersonalApiTokens\" (\"Id\" uuid PRIMARY KEY, \"UserId\" uuid NOT NULL, \"UserEmail\" text NOT NULL DEFAULT '', \"TokenName\" text NOT NULL DEFAULT '', \"TokenPrefix\" text NOT NULL DEFAULT '', \"TokenHash\" text NOT NULL DEFAULT '', \"Scopes\" text NOT NULL DEFAULT 'openid profile email', \"CreatedAtUtc\" timestamp NOT NULL DEFAULT now(), \"ExpiresAtUtc\" timestamp NULL, \"LastUsedAtUtc\" timestamp NULL, \"RevokedAtUtc\" timestamp NULL, \"IsActive\" boolean NOT NULL DEFAULT true)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_PersonalApiTokens_TokenHash\" ON minisso.\"PersonalApiTokens\" (\"TokenHash\")",
+            // Multi-Tenant & OAuth Scopes
+            "CREATE TABLE IF NOT EXISTS minisso.\"Tenants\" (\"Id\" uuid PRIMARY KEY, \"TenantCode\" text NOT NULL, \"Name\" text NOT NULL DEFAULT '', \"TaxCode\" text NULL, \"TenantType\" text NOT NULL DEFAULT 'Enterprise', \"AllowedDomains\" text NOT NULL DEFAULT '', \"DefaultRole\" text NOT NULL DEFAULT 'User', \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAtUtc\" timestamp NOT NULL DEFAULT now())",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_Tenants_TenantCode\" ON minisso.\"Tenants\" (\"TenantCode\")",
+            "CREATE TABLE IF NOT EXISTS minisso.\"OAuthScopes\" (\"Id\" uuid PRIMARY KEY, \"ScopeName\" text NOT NULL, \"DisplayNameVi\" text NOT NULL DEFAULT '', \"DescriptionVi\" text NOT NULL DEFAULT '', \"MappedClaims\" text NOT NULL DEFAULT '', \"SensitivityLevel\" text NOT NULL DEFAULT 'Standard', \"IsDefault\" boolean NOT NULL DEFAULT false, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAtUtc\" timestamp NOT NULL DEFAULT now())",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_OAuthScopes_ScopeName\" ON minisso.\"OAuthScopes\" (\"ScopeName\")"
         };
 
-        foreach (var sql in statements)
+        await ExecuteDdlStatementsAsync(db, statements, ct);
+    }
+
+    private static async Task EnsureSqliteSchemaAsync(AppDbContext db, CancellationToken ct)
+    {
+        await EnsureSqliteColumnsAsync(db, "Users", new (string, string)[] { ("Phone", "TEXT NULL") }, ct);
+        await EnsureSqliteColumnsAsync(db, "Clients", new (string, string)[] { ("OwnerTenantCode", "TEXT NULL"), ("AccessTokenTtlMinutes", "INTEGER NOT NULL DEFAULT 15") }, ct);
+        await EnsureSqliteColumnsAsync(db, "UserSessions", new (string, string)[] { ("DeviceOsBrowser", "TEXT NULL"), ("GeoLocation", "TEXT NULL"), ("MfaVerified", "INTEGER NOT NULL DEFAULT 0") }, ct);
+
+        var createStmts = new[]
         {
-            await db.Database.ExecuteSqlRawAsync(sql, ct);
+            "CREATE TABLE IF NOT EXISTS \"UserConsents\" (\"Id\" TEXT PRIMARY KEY, \"UserId\" TEXT NULL, \"Email\" TEXT NOT NULL DEFAULT '', \"FullName\" TEXT NOT NULL DEFAULT '', \"Phone\" TEXT NULL, \"Role\" TEXT NULL, \"SystemCode\" TEXT NOT NULL DEFAULT 'MiniSSO', \"ConsentProfileAndLogin\" INTEGER NOT NULL DEFAULT 0, \"ConsentPreferencesAndAiHistory\" INTEGER NOT NULL DEFAULT 0, \"PolicyVersion\" TEXT NOT NULL DEFAULT '2026.1', \"AcceptedAtUtc\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \"IpAddress\" TEXT NULL, \"UserAgent\" TEXT NULL, \"RevokedAtUtc\" TEXT NULL)",
+            "CREATE INDEX IF NOT EXISTS \"IX_UserConsents_UserId\" ON \"UserConsents\" (\"UserId\")",
+            "CREATE INDEX IF NOT EXISTS \"IX_UserConsents_Email\" ON \"UserConsents\" (\"Email\")",
+            "CREATE TABLE IF NOT EXISTS \"UserMfaSettings\" (\"Id\" TEXT PRIMARY KEY, \"UserId\" TEXT NOT NULL, \"IsEnabled\" INTEGER NOT NULL DEFAULT 0, \"TotpSecretBase32\" TEXT NOT NULL DEFAULT '', \"FriendlyName\" TEXT NOT NULL DEFAULT 'Authenticator App', \"EnrolledAtUtc\" TEXT NULL, \"LastVerifiedAtUtc\" TEXT NULL, \"CreatedAtUtc\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_UserMfaSettings_UserId\" ON \"UserMfaSettings\" (\"UserId\")",
+            "CREATE TABLE IF NOT EXISTS \"UserRecoveryCodes\" (\"Id\" TEXT PRIMARY KEY, \"UserId\" TEXT NOT NULL, \"CodeHash\" TEXT NOT NULL DEFAULT '', \"CodePrefix\" TEXT NOT NULL DEFAULT '', \"IsUsed\" INTEGER NOT NULL DEFAULT 0, \"UsedAtUtc\" TEXT NULL, \"CreatedAtUtc\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+            "CREATE TABLE IF NOT EXISTS \"PersonalApiTokens\" (\"Id\" TEXT PRIMARY KEY, \"UserId\" TEXT NOT NULL, \"UserEmail\" TEXT NOT NULL DEFAULT '', \"TokenName\" TEXT NOT NULL DEFAULT '', \"TokenPrefix\" TEXT NOT NULL DEFAULT '', \"TokenHash\" TEXT NOT NULL DEFAULT '', \"Scopes\" TEXT NOT NULL DEFAULT 'openid profile email', \"CreatedAtUtc\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \"ExpiresAtUtc\" TEXT NULL, \"LastUsedAtUtc\" TEXT NULL, \"RevokedAtUtc\" TEXT NULL, \"IsActive\" INTEGER NOT NULL DEFAULT 1)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_PersonalApiTokens_TokenHash\" ON \"PersonalApiTokens\" (\"TokenHash\")",
+            "CREATE TABLE IF NOT EXISTS \"Tenants\" (\"Id\" TEXT PRIMARY KEY, \"TenantCode\" TEXT NOT NULL, \"Name\" TEXT NOT NULL DEFAULT '', \"TaxCode\" TEXT NULL, \"TenantType\" TEXT NOT NULL DEFAULT 'Enterprise', \"AllowedDomains\" TEXT NOT NULL DEFAULT '', \"DefaultRole\" TEXT NOT NULL DEFAULT 'User', \"IsActive\" INTEGER NOT NULL DEFAULT 1, \"CreatedAtUtc\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_Tenants_TenantCode\" ON \"Tenants\" (\"TenantCode\")",
+            "CREATE TABLE IF NOT EXISTS \"OAuthScopes\" (\"Id\" TEXT PRIMARY KEY, \"ScopeName\" TEXT NOT NULL, \"DisplayNameVi\" TEXT NOT NULL DEFAULT '', \"DescriptionVi\" TEXT NOT NULL DEFAULT '', \"MappedClaims\" TEXT NOT NULL DEFAULT '', \"SensitivityLevel\" TEXT NOT NULL DEFAULT 'Standard', \"IsDefault\" INTEGER NOT NULL DEFAULT 0, \"IsActive\" INTEGER NOT NULL DEFAULT 1, \"CreatedAtUtc\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_OAuthScopes_ScopeName\" ON \"OAuthScopes\" (\"ScopeName\")"
+        };
+        await ExecuteDdlStatementsAsync(db, createStmts, ct);
+    }
+
+    private static async Task EnsureSqliteColumnsAsync(AppDbContext db, string table, (string Col, string Def)[] columns, CancellationToken ct)
+    {
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var conn = db.Database.GetDbConnection();
+        var wasOpen = conn.State == System.Data.ConnectionState.Open;
+        if (!wasOpen) await conn.OpenAsync(ct);
+        try
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = $"PRAGMA table_info(\"{table}\");";
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct)) existing.Add(reader.GetString(1));
+
+            if (existing.Count == 0) return;
+
+            foreach (var (col, def) in columns)
+            {
+                if (!existing.Contains(col))
+                {
+                    await using var alterCmd = conn.CreateCommand();
+                    alterCmd.CommandText = $"ALTER TABLE \"{table}\" ADD COLUMN \"{col}\" {def};";
+                    await alterCmd.ExecuteNonQueryAsync(ct);
+                }
+            }
+        }
+        finally
+        {
+            if (!wasOpen) await conn.CloseAsync();
         }
     }
 
@@ -268,7 +440,7 @@ public static class Seeder
         {
             Slug = "minisso", Name = "MiniSSO", Cat = "infra", CatLabel = "Hạ tầng & SSO",
             Url = "https://minisso.onrender.com", HealthPath = "/healthz",
-            Description = "Identity Provider OIDC/OAuth2 RS256 dùng chung (User, OAuth Client, License Check, Session & Audit Trail).",
+            Description = "Identity Provider OIDC/OAuth2 RS256 dùng chung (User, OAuth Client, License Check, Session, MFA & NĐ 13/2023 Consent).",
             PortalScope = "Internal", SortOrder = 16
         },
         new EcosystemApp
@@ -408,8 +580,29 @@ public static class Seeder
         {
             Slug = "minirbac", Name = "MiniRBAC", Cat = "infra", CatLabel = "Hạ tầng & SSO",
             Url = "https://minirbac.onrender.com", HealthPath = "/healthz",
-            Description = "Phân quyền Tập trung RBAC/ABAC (Yêu cầu quyền JIT tự thu hồi, Phát hiện xung đột SoD, Đánh giá 5 lớp, Tái chứng nhận quý & Audit Hash-Chain).",
+            Description = "Phân quyền Tập trung RBAC/ABAC (Yêu cầu quyền JIT tự thu hồi, Break-Glass Dual Approval, Phát hiện xung đột SoD, Tái chứng nhận quý & Audit Hash-Chain).",
             PortalScope = "Internal", SortOrder = 36
+        },
+        new EcosystemApp
+        {
+            Slug = "miniveloca", Name = "MiniVeloca", Cat = "auto", CatLabel = "Ô tô & Đại lý",
+            Url = "https://miniveloca.onrender.com", HealthPath = "/healthz",
+            Description = "[Sắp triển khai / Nội bộ] Nền tảng Quản trị Xe điện & Đội xe Kết nối (Telemetry hành trình, Quản lý trạm sạc, Định giá pin & Dịch vụ sau bán hàng).",
+            PortalScope = "Internal", SortOrder = 37
+        },
+        new EcosystemApp
+        {
+            Slug = "minihcc", Name = "MiniHCC", Cat = "infra", CatLabel = "Quản trị & Nhân sự",
+            Url = "https://minihcc.onrender.com", HealthPath = "/healthz",
+            Description = "[Sắp triển khai / Nội bộ] Trung tâm Điều hành Hành chính Công & Một cửa Điện tử (Tiếp nhận hồ sơ liên thông, Quy trình SLA & Số hóa ký số).",
+            PortalScope = "Both", SortOrder = 38
+        },
+        new EcosystemApp
+        {
+            Slug = "minidevhub", Name = "MiniDevHub", Cat = "infra", CatLabel = "Hạ tầng & SSO",
+            Url = "https://minidevhub.onrender.com", HealthPath = "/healthz",
+            Description = "[Sắp triển khai / Nội bộ] Cổng Tài liệu Kiến trúc & Lịch sử Dev VinaCore (39 Blueprint nghiệp vụ, Thư viện chuẩn VinaCore.Core & @vinacore/ui-kit).",
+            PortalScope = "Internal", SortOrder = 39
         }
     ];
 }

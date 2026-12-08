@@ -17,6 +17,7 @@ async function req(url, opts = {}) {
   if (!res.ok) {
     const err = new Error(data?.error || `Lỗi ${res.status}`)
     err.status = res.status
+    err.errorCode = data?.errorCode
     throw err
   }
   return { data, cache: res.headers.get('X-Cache') }
@@ -34,9 +35,37 @@ function qs(params) {
 export const authApi = {
   me: () => req('/api/auth/me'),
   login: (b) => req('/api/auth/login', { method: 'POST', body: b }),
+  mfaVerify: (b) => req('/api/auth/mfa-verify', { method: 'POST', body: b }),
+  register: (b) => req('/api/auth/register', { method: 'POST', body: b }),
   logout: () => req('/api/auth/logout', { method: 'POST' }),
   consentInfo: (params) => req(`/api/oauth/consent-info${qs(params)}`),
   submitConsent: (b) => req('/api/oauth/consent', { method: 'POST', body: b })
+}
+
+export const consentApi = {
+  policy: () => req(`${base}/consent/policy`),
+  me: () => req(`${base}/consent/me`),
+  accept: (b) => req(`${base}/consent/accept`, { method: 'POST', body: b }),
+  revoke: (b) => req(`${base}/consent/revoke`, { method: 'POST', body: b || {} }),
+  exportData: () => req(`${base}/consent/export`),
+  adminRecords: (params) => req(`${base}/consent/records${qs(params)}`)
+}
+
+export const identityApi = {
+  mfaStatus: () => req(`${base}/identity/mfa/status`),
+  mfaSetup: (b) => req(`${base}/identity/mfa/setup`, { method: 'POST', body: b || {} }),
+  mfaVerifyEnable: (code) => req(`${base}/identity/mfa/verify-enable`, { method: 'POST', body: { code } }),
+  mfaRegenerateCodes: () => req(`${base}/identity/mfa/recovery-codes/regenerate`, { method: 'POST' }),
+  mfaDisable: (currentPassword) => req(`${base}/identity/mfa/disable`, { method: 'POST', body: { currentPassword } }),
+
+  mySessions: (params) => req(`${base}/identity/my-sessions${qs(params)}`),
+  revokeMySession: (id) => req(`${base}/identity/my-sessions/${id}/revoke`, { method: 'POST' }),
+  revokeOtherSessions: () => req(`${base}/identity/my-sessions/revoke-others`, { method: 'POST' }),
+
+  tokens: (params) => req(`${base}/identity/tokens${qs(params)}`),
+  createToken: (b) => req(`${base}/identity/tokens`, { method: 'POST', body: b }),
+  revokeToken: (id) => req(`${base}/identity/tokens/${id}/revoke`, { method: 'POST' }),
+  deleteToken: (id) => req(`${base}/identity/tokens/${id}`, { method: 'DELETE' })
 }
 
 export const api = {
@@ -56,6 +85,16 @@ export const api = {
   deleteClient: (id) => req(`${base}/clients/${id}`, { method: 'DELETE' }),
   toggleClient: (id) => req(`${base}/clients/${id}/toggle`, { method: 'POST' }),
   rotateClientSecret: (id) => req(`${base}/clients/${id}/rotate-secret`, { method: 'POST' }),
+
+  tenants: (params) => req(`${base}/tenants${qs(params)}`),
+  createTenant: (b) => req(`${base}/tenants`, { method: 'POST', body: b }),
+  updateTenant: (id, b) => req(`${base}/tenants/${id}`, { method: 'PUT', body: b }),
+  deleteTenant: (id) => req(`${base}/tenants/${id}`, { method: 'DELETE' }),
+
+  scopes: (params) => req(`${base}/scopes${qs(params)}`),
+  createScope: (b) => req(`${base}/scopes`, { method: 'POST', body: b }),
+  updateScope: (id, b) => req(`${base}/scopes/${id}`, { method: 'PUT', body: b }),
+  deleteScope: (id) => req(`${base}/scopes/${id}`, { method: 'DELETE' }),
 
   licenses: (params) => req(`${base}/licenses${qs(params)}`),
   issueLicense: (b) => req(`${base}/licenses`, { method: 'POST', body: b }),

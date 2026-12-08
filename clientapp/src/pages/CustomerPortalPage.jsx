@@ -76,7 +76,14 @@ const CUSTOMER_CSS = `
 .cp-hero-hint { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; color: var(--cp-muted); }
 .cp-sample-chip { border: 1px dashed #059669; background: var(--cp-brand-soft); color: var(--cp-brand-dark); padding: 3px 10px; border-radius: 999px; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .cp-main { max-width: 1220px; width: 100%; margin: 0 auto; padding: 26px 20px 50px; flex: 1; }
-.cp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
+.cp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 16px; }
+@media (max-width: 768px) {
+  .cp-topbar-inner { padding: 10px 12px; }
+  .cp-main { padding: 16px 12px 32px; }
+  .cp-hero { padding: 22px 12px 28px; }
+  .cp-hero-form input, .cp-inline-form input { min-width: 0; font-size: 16px; }
+  .cp-inline-form { flex-direction: column; }
+}
 .cp-card { background: var(--cp-surface); border: 1px solid var(--cp-border); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
 .cp-card-top { display: flex; align-items: flex-start; gap: 12px; }
 .cp-icon-box { width: 44px; height: 44px; border-radius: 12px; background: var(--cp-brand-soft); color: var(--cp-brand); display: grid; place-items: center; font-weight: 800; flex-shrink: 0; }

@@ -7,6 +7,7 @@ public class AppUser
     public string Email { get; set; } = "";
     public string PasswordHash { get; set; } = "";
     public string FullName { get; set; } = "";
+    public string? Phone { get; set; }
     public string Roles { get; set; } = "";      // csv, vd "Admin,Sales"
     public string? Tenant { get; set; }           // tổ chức/đại lý (claim cho app downstream)
     public bool IsActive { get; set; } = true;
@@ -21,6 +22,95 @@ public class AppUser
         : Roles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
 
+/// <summary>Hồ sơ đồng thuận dữ liệu cá nhân 2 mức theo NĐ 13/2023/NĐ-CP.</summary>
+public class UserConsentRecord
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid? UserId { get; set; }
+    public string Email { get; set; } = "";
+    public string FullName { get; set; } = "";
+    public string? Phone { get; set; }
+    public string? Role { get; set; }
+    public string SystemCode { get; set; } = "MiniSSO";
+    public bool ConsentProfileAndLogin { get; set; }
+    public bool ConsentPreferencesAndAiHistory { get; set; }
+    public string PolicyVersion { get; set; } = "2026.1";
+    public DateTime AcceptedAtUtc { get; set; } = DateTime.UtcNow;
+    public string? IpAddress { get; set; }
+    public string? UserAgent { get; set; }
+    public DateTime? RevokedAtUtc { get; set; }
+}
+
+/// <summary>Cấu hình MFA / TOTP RFC 6238 cho tài khoản.</summary>
+public class UserMfaSetting
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public bool IsEnabled { get; set; }
+    public string TotpSecretBase32 { get; set; } = "";
+    public string FriendlyName { get; set; } = "Authenticator App";
+    public DateTime? EnrolledAtUtc { get; set; }
+    public DateTime? LastVerifiedAtUtc { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>Mã khôi phục MFA 1 lần (lưu SHA-256 hash).</summary>
+public class UserRecoveryCode
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public string CodeHash { get; set; } = "";
+    public string CodePrefix { get; set; } = "";
+    public bool IsUsed { get; set; }
+    public DateTime? UsedAtUtc { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>Kho Personal API Token cá nhân (lưu SHA-256 hash).</summary>
+public class PersonalApiToken
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public string UserEmail { get; set; } = "";
+    public string TokenName { get; set; } = "";
+    public string TokenPrefix { get; set; } = "";
+    public string TokenHash { get; set; } = "";
+    public string Scopes { get; set; } = "openid profile email";
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? ExpiresAtUtc { get; set; }
+    public DateTime? LastUsedAtUtc { get; set; }
+    public DateTime? RevokedAtUtc { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+/// <summary>Tổ chức / Tenant đa khách hàng cho phân lập OIDC.</summary>
+public class TenantRecord
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string TenantCode { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? TaxCode { get; set; }
+    public string TenantType { get; set; } = "Enterprise";
+    public string AllowedDomains { get; set; } = "";
+    public string DefaultRole { get; set; } = "User";
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>Định nghĩa Scope &amp; Claim Mapping OIDC.</summary>
+public class OAuthScopeDef
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string ScopeName { get; set; } = "";
+    public string DisplayNameVi { get; set; } = "";
+    public string DescriptionVi { get; set; } = "";
+    public string MappedClaims { get; set; } = "";
+    public string SensitivityLevel { get; set; } = "Standard"; // Standard | Sensitive_PII | Privileged
+    public bool IsDefault { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
 /// <summary>Ứng dụng client (relying party) — mỗi app trong fleet là 1 client.</summary>
 public class Client
 {
@@ -28,6 +118,8 @@ public class Client
     public string ClientId { get; set; } = "";
     public string? ClientSecretHash { get; set; }   // null = public client (PKCE)
     public string Name { get; set; } = "";
+    public string? OwnerTenantCode { get; set; }
+    public int AccessTokenTtlMinutes { get; set; } = 15;
     public string RedirectUris { get; set; } = "";  // csv
     public string AllowedGrants { get; set; } = "authorization_code,refresh_token";  // csv
     public string AllowedScopes { get; set; } = "openid,profile,email";              // csv
@@ -126,7 +218,7 @@ public class LicenseCheckLog
     public DateTime CheckedAt { get; set; } = DateTime.UtcNow;
 }
 
-/// <summary>Phiên đăng nhập SSO — hỗ trợ theo dõi và thu hồi phiên từ xa.</summary>
+/// <summary>Phiên đăng nhập SSO — hỗ trợ theo dõi địa lý/thiết bị và thu hồi phiên từ xa.</summary>
 public class UserSession
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -134,6 +226,9 @@ public class UserSession
     public string UserEmail { get; set; } = "";
     public string IpAddress { get; set; } = "";
     public string UserAgent { get; set; } = "";
+    public string? DeviceOsBrowser { get; set; }
+    public string? GeoLocation { get; set; }
+    public bool MfaVerified { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime LastActivityAt { get; set; } = DateTime.UtcNow;
     public DateTime ExpiresAt { get; set; } = DateTime.UtcNow.AddHours(12);

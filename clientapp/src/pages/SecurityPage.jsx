@@ -110,9 +110,9 @@ export default function SecurityPage({ onExport, exporting }) {
                 <thead>
                   <tr>
                     <th>Tài khoản</th>
-                    <th>IP / Thiết bị</th>
+                    <th>Thiết bị / Trình duyệt</th>
+                    <th>IP / Vị trí địa lý</th>
                     <th>Hoạt động cuối</th>
-                    <th>Hết hạn</th>
                     <th>Refresh Tokens</th>
                     <th>Trạng thái</th>
                     <th className="right">Thu hồi</th>
@@ -123,13 +123,16 @@ export default function SecurityPage({ onExport, exporting }) {
                     <tr key={s.id}>
                       <td className="mono">{s.userEmail}</td>
                       <td>
-                        <div className="mono">{s.ipAddress || '—'}</div>
-                        <div className="muted" style={{ fontSize: 11.5, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={s.userAgent}>
+                        <div style={{ fontWeight: 600 }}>{s.deviceOsBrowser || 'Browser'}</div>
+                        <div className="muted" style={{ fontSize: 11.5, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={s.userAgent}>
                           {s.userAgent || '—'}
                         </div>
                       </td>
+                      <td>
+                        <div>{s.geoLocation || 'Local'} {s.mfaVerified && <Badge text="MFA" css="success" />}</div>
+                        <div className="mono muted" style={{ fontSize: 11.5 }}>{s.ipAddress || '—'}</div>
+                      </td>
                       <td className="muted" style={{ fontSize: 12.5 }}>{fmtDateTime(s.lastActivityAt)}</td>
-                      <td className="muted" style={{ fontSize: 12.5 }}>{fmtDateTime(s.expiresAt)}</td>
                       <td><span className="pill">{s.activeRefreshTokens}</span></td>
                       <td>
                         {s.isActive && !s.isExpired

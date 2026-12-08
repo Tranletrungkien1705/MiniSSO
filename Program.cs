@@ -152,6 +152,10 @@ app.MapGet("/healthz", () => "ok");
 app.MapGet("/portal", ServeSpa);
 app.MapGet("/customer", ServeSpa);
 app.MapGet("/login", ServeSpa);
+app.MapGet("/register", ServeSpa);
+app.MapGet("/privacy-consent", ServeSpa);
+app.MapGet("/identity-hub", ServeSpa);
+app.MapGet("/consents", ServeSpa);
 app.MapGet("/oauth/consent", ServeSpa);
 
 // ── OIDC discovery ───────────────────────────────────────────────────

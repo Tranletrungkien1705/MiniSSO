@@ -171,6 +171,26 @@ public sealed class SsoExportService(AppDbContext db) : ISsoExportService
         }
         StyleDataRows(wsSec, data.SecurityLogs.Count, 7);
 
+        // Sheet 6: Đồng thuận Dữ liệu Cá nhân NĐ 13/2023 (Đã che PII)
+        var wsConsent = wb.Worksheets.Add("Đồng thuận NĐ 13-2023");
+        WriteHeaderRow(wsConsent,
+            new[] { "Email (Đã che)", "Họ tên", "Mức 1 (Bắt buộc)", "Mức 2 (AI/UI)", "Phiên bản", "Trạng thái", "IP", "Thời gian (UTC)" },
+            new double[] { 26, 24, 18, 16, 12, 16, 16, 20 });
+        for (var i = 0; i < data.Consents.Count; i++)
+        {
+            var c = data.Consents[i];
+            var row = i + 2;
+            wsConsent.Cell(row, 1).Value = MaskEmail(c.Email);
+            wsConsent.Cell(row, 2).Value = c.FullName;
+            wsConsent.Cell(row, 3).Value = c.ConsentProfileAndLogin ? "Đồng ý" : "Chưa";
+            wsConsent.Cell(row, 4).Value = c.ConsentPreferencesAndAiHistory ? "Có" : "Không";
+            wsConsent.Cell(row, 5).Value = c.PolicyVersion;
+            wsConsent.Cell(row, 6).Value = c.RevokedAtUtc.HasValue ? "Đã thu hồi" : "Hiệu lực";
+            wsConsent.Cell(row, 7).Value = string.IsNullOrWhiteSpace(c.IpAddress) ? "—" : c.IpAddress;
+            wsConsent.Cell(row, 8).Value = c.AcceptedAtUtc.ToString("yyyy-MM-dd HH:mm");
+        }
+        StyleDataRows(wsConsent, data.Consents.Count, 8);
+
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return ms.ToArray();
@@ -257,6 +277,22 @@ public sealed class SsoExportService(AppDbContext db) : ISsoExportService
             }).ToList(),
             emptyMessage: "Chưa có lượt kiểm tra bản quyền nào được ghi nhận.");
 
+        writer.DrawSectionTitle("5. Nhật ký Đồng thuận Dữ liệu Cá nhân (NĐ 13/2023/NĐ-CP · Email đã che)");
+        writer.DrawTable(
+            new[] { "Email (Đã che)", "Họ tên", "Mức 1", "Mức 2 AI", "Phiên bản", "Trạng thái", "Thời gian (UTC)" },
+            new[] { 125d, 115d, 48d, 55d, 52d, 60d, 80d },
+            data.Consents.Take(25).Select(c => new[]
+            {
+                MaskEmail(c.Email),
+                c.FullName,
+                c.ConsentProfileAndLogin ? "Có" : "Không",
+                c.ConsentPreferencesAndAiHistory ? "Có" : "Không",
+                c.PolicyVersion,
+                c.RevokedAtUtc.HasValue ? "Thu hồi" : "Hiệu lực",
+                c.AcceptedAtUtc.ToString("yyyy-MM-dd HH:mm")
+            }).ToList(),
+            emptyMessage: "Chưa có bản ghi đồng thuận NĐ 13/2023.");
+
         writer.DrawFooters();
 
         using var ms = new MemoryStream();
@@ -305,13 +341,18 @@ public sealed class SsoExportService(AppDbContext db) : ISsoExportService
             .Take(200)
             .ToListAsync(ct);
 
+        var consents = await db.UserConsents.AsNoTracking()
+            .OrderByDescending(c => c.AcceptedAtUtc)
+            .Take(200)
+            .ToListAsync(ct);
+
         var activeRefreshTokens = await db.RefreshTokens.AsNoTracking()
             .CountAsync(t => !t.Revoked && t.ExpiresAt > DateTime.UtcNow, ct);
 
         var activeSessions = await db.UserSessions.AsNoTracking()
             .CountAsync(s => s.IsActive && s.ExpiresAt > DateTime.UtcNow, ct);
 
-        return new SsoExportSnapshot(clients, users, licenses, auditLogs, securityLogs, activeRefreshTokens, activeSessions, DateTime.UtcNow);
+        return new SsoExportSnapshot(clients, users, licenses, auditLogs, securityLogs, consents, activeRefreshTokens, activeSessions, DateTime.UtcNow);
     }
 
     public static string MaskEmail(string? email)
@@ -559,6 +600,7 @@ public sealed class SsoExportService(AppDbContext db) : ISsoExportService
         List<AppLicense> Licenses,
         List<LicenseCheckLog> AuditLogs,
         List<SecurityAuditLog> SecurityLogs,
+        List<UserConsentRecord> Consents,
         int ActiveRefreshTokens,
         int ActiveSessions,
         DateTime GeneratedAtUtc);

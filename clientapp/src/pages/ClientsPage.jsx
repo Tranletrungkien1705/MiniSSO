@@ -3,18 +3,39 @@ import { api } from '../api'
 import { Badge, ExportToolbarButtons, Field, Flash, Modal, Pagination } from '../components/Ui'
 
 export default function ClientsPage({ onExport, exporting }) {
+  const [tab, setTab] = useState('clients')
+  const [msg, setMsg] = useState(null)
+
+  // Clients state
   const [rows, setRows] = useState([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('')
-  const [msg, setMsg] = useState(null)
   const [showCreate, setShowCreate] = useState(false)
   const [editClient, setEditClient] = useState(null)
   const [rotatedSecret, setRotatedSecret] = useState(null)
 
-  const load = useCallback(() => {
+  // Scopes state
+  const [scopes, setScopes] = useState([])
+  const [scopeTotal, setScopeTotal] = useState(0)
+  const [scopePage, setScopePage] = useState(1)
+  const [scopePageSize, setScopePageSize] = useState(15)
+  const [scopeQ, setScopeQ] = useState('')
+  const [editScope, setEditScope] = useState(null)
+  const [showScopeCreate, setShowScopeCreate] = useState(false)
+
+  // Tenants state
+  const [tenants, setTenants] = useState([])
+  const [tenantTotal, setTenantTotal] = useState(0)
+  const [tenantPage, setTenantPage] = useState(1)
+  const [tenantPageSize, setTenantPageSize] = useState(15)
+  const [tenantQ, setTenantQ] = useState('')
+  const [editTenant, setEditTenant] = useState(null)
+  const [showTenantCreate, setShowTenantCreate] = useState(false)
+
+  const loadClients = useCallback(() => {
     api.clients({ q, status, page, pageSize })
       .then((r) => {
         setRows(r.data.items || [])
@@ -23,15 +44,35 @@ export default function ClientsPage({ onExport, exporting }) {
       .catch((e) => setMsg({ ok: false, text: e.message }))
   }, [q, status, page, pageSize])
 
+  const loadScopes = useCallback(() => {
+    api.scopes({ q: scopeQ, page: scopePage, pageSize: scopePageSize })
+      .then((r) => {
+        setScopes(r.data.items || [])
+        setScopeTotal(r.data.total || 0)
+      })
+      .catch((e) => setMsg({ ok: false, text: e.message }))
+  }, [scopeQ, scopePage, scopePageSize])
+
+  const loadTenants = useCallback(() => {
+    api.tenants({ q: tenantQ, page: tenantPage, pageSize: tenantPageSize })
+      .then((r) => {
+        setTenants(r.data.items || [])
+        setTenantTotal(r.data.total || 0)
+      })
+      .catch((e) => setMsg({ ok: false, text: e.message }))
+  }, [tenantQ, tenantPage, tenantPageSize])
+
   useEffect(() => {
-    load()
-  }, [load])
+    if (tab === 'clients') loadClients()
+    else if (tab === 'scopes') loadScopes()
+    else loadTenants()
+  }, [tab, loadClients, loadScopes, loadTenants])
 
   const toggle = async (id) => {
     try {
       await api.toggleClient(id)
       setMsg({ ok: true, text: 'Đã đổi trạng thái client.' })
-      load()
+      loadClients()
     } catch (e) {
       setMsg({ ok: false, text: e.message })
     }
@@ -42,18 +83,18 @@ export default function ClientsPage({ onExport, exporting }) {
     try {
       const res = await api.rotateClientSecret(c.id)
       setRotatedSecret({ clientId: res.data.clientId, secret: res.data.newSecret })
-      load()
+      loadClients()
     } catch (e) {
       setMsg({ ok: false, text: e.message })
     }
   }
 
-  const remove = async (c) => {
+  const removeClient = async (c) => {
     if (!window.confirm(`Xác nhận xóa client ${c.clientId}?`)) return
     try {
       await api.deleteClient(c.id)
       setMsg({ ok: true, text: `Đã xóa client ${c.clientId}.` })
-      load()
+      loadClients()
     } catch (e) {
       setMsg({ ok: false, text: e.message })
     }
@@ -62,89 +103,250 @@ export default function ClientsPage({ onExport, exporting }) {
   return (
     <>
       <div className="toolbar">
-        <h1 style={{ margin: 0, flex: 1 }}>Quản trị Client OAuth2 / OIDC</h1>
+        <h1 style={{ margin: 0, flex: 1 }}>Multi-Tenant, OAuth2 Clients &amp; Scopes</h1>
         <ExportToolbarButtons exporting={exporting} onExport={onExport} />
-        <button type="button" className="btn sm" onClick={() => setShowCreate(true)}>+ Thêm client</button>
+        {tab === 'clients' && (
+          <button type="button" className="btn sm" onClick={() => setShowCreate(true)}>+ Thêm client</button>
+        )}
+        {tab === 'scopes' && (
+          <button type="button" className="btn sm" onClick={() => setShowScopeCreate(true)}>+ Thêm Scope</button>
+        )}
+        {tab === 'tenants' && (
+          <button type="button" className="btn sm" onClick={() => setShowTenantCreate(true)}>+ Thêm Tenant</button>
+        )}
       </div>
 
       <Flash msg={msg} />
 
-      <div className="filter-bar">
-        <input
-          placeholder="Tìm theo Client ID, tên, grant, scope..."
-          value={q}
-          onChange={(e) => { setQ(e.target.value); setPage(1) }}
-        />
-        <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }}>
-          <option value="">Tất cả trạng thái</option>
-          <option value="active">Đang bật</option>
-          <option value="inactive">Đang tắt</option>
-        </select>
+      <div className="tabs">
+        <button type="button" className={`tab-btn ${tab === 'clients' ? 'active' : ''}`} onClick={() => setTab('clients')}>
+          Clients OAuth2 ({total})
+        </button>
+        <button type="button" className={`tab-btn ${tab === 'scopes' ? 'active' : ''}`} onClick={() => setTab('scopes')}>
+          Scopes &amp; Claims OIDC
+        </button>
+        <button type="button" className={`tab-btn ${tab === 'tenants' ? 'active' : ''}`} onClick={() => setTab('tenants')}>
+          Tổ chức (Multi-Tenant)
+        </button>
       </div>
 
-      <div className="card" style={{ padding: 0 }}>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Client ID</th>
-                <th>Tên ứng dụng</th>
-                <th>Loại</th>
-                <th>Grants</th>
-                <th>Scopes</th>
-                <th>PKCE</th>
-                <th>Trạng thái</th>
-                <th className="right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((c) => (
-                <tr key={c.id}>
-                  <td className="mono">{c.clientId}</td>
-                  <td>{c.name}</td>
-                  <td><span className="pill">{c.isPublic ? 'Public (PKCE)' : 'Confidential'}</span></td>
-                  <td className="muted" style={{ fontSize: 12 }}>{(c.grants || []).join(', ')}</td>
-                  <td className="muted" style={{ fontSize: 12 }}>{(c.scopes || []).join(', ')}</td>
-                  <td>{c.requirePkce ? 'S256' : 'Tùy chọn'}</td>
-                  <td><Badge text={c.isActive ? 'Bật' : 'Tắt'} css={c.isActive ? 'success' : 'dark'} /></td>
-                  <td className="right">
-                    <div className="actions-cell">
-                      <button type="button" className="btn gray sm" onClick={() => setEditClient(c)}>Sửa</button>
-                      <button type="button" className="btn gray sm" onClick={() => rotateSecret(c)}>Xoay Secret</button>
-                      <button type="button" className="btn gray sm" onClick={() => toggle(c.id)}>
-                        {c.isActive ? 'Tắt' : 'Bật'}
-                      </button>
-                      <button type="button" className="btn danger sm" onClick={() => remove(c)}>Xóa</button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {rows.length === 0 && (
-                <tr><td colSpan={8} className="muted" style={{ padding: 24, textAlign: 'center' }}>Chưa có client phù hợp.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-        <Pagination
-          page={page}
-          pageSize={pageSize}
-          total={total}
-          onPageChange={setPage}
-          onPageSizeChange={(ps) => { setPageSize(ps); setPage(1) }}
-        />
-      </div>
+      {tab === 'clients' && (
+        <>
+          <div className="filter-bar">
+            <input
+              placeholder="Tìm theo Client ID, tên, grant, scope..."
+              value={q}
+              onChange={(e) => { setQ(e.target.value); setPage(1) }}
+            />
+            <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }}>
+              <option value="">Tất cả trạng thái</option>
+              <option value="active">Đang bật</option>
+              <option value="inactive">Đang tắt</option>
+            </select>
+          </div>
+
+          <div className="card" style={{ padding: 0 }}>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Client ID</th>
+                    <th>Tên ứng dụng</th>
+                    <th>Tenant / TTL</th>
+                    <th>Loại</th>
+                    <th>Grants</th>
+                    <th>Scopes</th>
+                    <th>PKCE</th>
+                    <th>Trạng thái</th>
+                    <th className="right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((c) => (
+                    <tr key={c.id}>
+                      <td className="mono">{c.clientId}</td>
+                      <td>{c.name}</td>
+                      <td>
+                        <span className="pill">{c.ownerTenantCode || 'GLOBAL'}</span>{' '}
+                        <span className="muted" style={{ fontSize: 12 }}>{c.accessTokenTtlMinutes || 15}p</span>
+                      </td>
+                      <td><span className="pill">{c.isPublic ? 'Public (PKCE)' : 'Confidential'}</span></td>
+                      <td className="muted" style={{ fontSize: 12 }}>{(c.grants || []).join(', ')}</td>
+                      <td className="muted" style={{ fontSize: 12 }}>{(c.scopes || []).join(', ')}</td>
+                      <td>{c.requirePkce ? 'S256' : 'Tùy chọn'}</td>
+                      <td><Badge text={c.isActive ? 'Bật' : 'Tắt'} css={c.isActive ? 'success' : 'dark'} /></td>
+                      <td className="right">
+                        <div className="actions-cell">
+                          <button type="button" className="btn gray sm" onClick={() => setEditClient(c)}>Sửa</button>
+                          <button type="button" className="btn gray sm" onClick={() => rotateSecret(c)}>Xoay Secret</button>
+                          <button type="button" className="btn gray sm" onClick={() => toggle(c.id)}>
+                            {c.isActive ? 'Tắt' : 'Bật'}
+                          </button>
+                          <button type="button" className="btn danger sm" onClick={() => removeClient(c)}>Xóa</button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {rows.length === 0 && (
+                    <tr><td colSpan={9} className="muted" style={{ padding: 24, textAlign: 'center' }}>Chưa có client phù hợp.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              page={page}
+              pageSize={pageSize}
+              total={total}
+              onPageChange={setPage}
+              onPageSizeChange={(ps) => { setPageSize(ps); setPage(1) }}
+            />
+          </div>
+        </>
+      )}
+
+      {tab === 'scopes' && (
+        <>
+          <div className="filter-bar">
+            <input placeholder="Tìm tên scope, mô tả, claims..." value={scopeQ} onChange={(e) => { setScopeQ(e.target.value); setScopePage(1) }} />
+          </div>
+          <div className="card" style={{ padding: 0 }}>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Scope</th>
+                    <th>Tên hiển thị (Consent)</th>
+                    <th>JWT Claims Ánh xạ</th>
+                    <th>Độ nhạy PII</th>
+                    <th>Mặc định</th>
+                    <th>Trạng thái</th>
+                    <th className="right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {scopes.map((s) => (
+                    <tr key={s.id}>
+                      <td className="mono"><strong>{s.scopeName}</strong></td>
+                      <td>
+                        <div>{s.displayNameVi}</div>
+                        <div className="muted" style={{ fontSize: 12 }}>{s.descriptionVi}</div>
+                      </td>
+                      <td className="mono">{s.mappedClaims}</td>
+                      <td>
+                        <Badge
+                          text={s.sensitivityLevel}
+                          css={s.sensitivityLevel === 'Privileged' ? 'danger' : s.sensitivityLevel === 'Sensitive_PII' ? 'warning' : 'info'}
+                        />
+                      </td>
+                      <td>{s.isDefault ? 'Mặc định' : 'Tùy chọn'}</td>
+                      <td><Badge text={s.isActive ? 'Bật' : 'Tắt'} css={s.isActive ? 'success' : 'dark'} /></td>
+                      <td className="right">
+                        <div className="actions-cell">
+                          <button type="button" className="btn gray sm" onClick={() => setEditScope(s)}>Sửa</button>
+                          <button
+                            type="button"
+                            className="btn danger sm"
+                            onClick={async () => {
+                              if (!window.confirm(`Xóa scope '${s.scopeName}'?`)) return
+                              await api.deleteScope(s.id)
+                              setMsg({ ok: true, text: `Đã xóa scope ${s.scopeName}.` })
+                              loadScopes()
+                            }}
+                          >
+                            Xóa
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              page={scopePage}
+              pageSize={scopePageSize}
+              total={scopeTotal}
+              onPageChange={setScopePage}
+              onPageSizeChange={(ps) => { setScopePageSize(ps); setScopePage(1) }}
+            />
+          </div>
+        </>
+      )}
+
+      {tab === 'tenants' && (
+        <>
+          <div className="filter-bar">
+            <input placeholder="Tìm mã tenant, tên doanh nghiệp, MST..." value={tenantQ} onChange={(e) => { setTenantQ(e.target.value); setTenantPage(1) }} />
+          </div>
+          <div className="card" style={{ padding: 0 }}>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mã Tenant</th>
+                    <th>Tên Tổ chức / Đại lý</th>
+                    <th>Mã số thuế</th>
+                    <th>Loại hình</th>
+                    <th>Tên miền HRD</th>
+                    <th>Role mặc định</th>
+                    <th>Trạng thái</th>
+                    <th className="right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tenants.map((t) => (
+                    <tr key={t.id}>
+                      <td className="mono"><strong>{t.tenantCode}</strong></td>
+                      <td>{t.name}</td>
+                      <td className="mono">{t.taxCode || '—'}</td>
+                      <td><span className="pill">{t.tenantType}</span></td>
+                      <td className="mono">{t.allowedDomains || '—'}</td>
+                      <td><span className="pill">{t.defaultRole}</span></td>
+                      <td><Badge text={t.isActive ? 'Hoạt động' : 'Tạm khóa'} css={t.isActive ? 'success' : 'dark'} /></td>
+                      <td className="right">
+                        <div className="actions-cell">
+                          <button type="button" className="btn gray sm" onClick={() => setEditTenant(t)}>Sửa</button>
+                          <button
+                            type="button"
+                            className="btn danger sm"
+                            onClick={async () => {
+                              if (!window.confirm(`Xóa tổ chức '${t.tenantCode}'?`)) return
+                              await api.deleteTenant(t.id)
+                              setMsg({ ok: true, text: `Đã xóa tenant ${t.tenantCode}.` })
+                              loadTenants()
+                            }}
+                          >
+                            Xóa
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              page={tenantPage}
+              pageSize={tenantPageSize}
+              total={tenantTotal}
+              onPageChange={setTenantPage}
+              onPageSizeChange={(ps) => { setTenantPageSize(ps); setTenantPage(1) }}
+            />
+          </div>
+        </>
+      )}
 
       {showCreate && (
         <ClientModal
           onClose={() => setShowCreate(false)}
-          onSaved={() => { setShowCreate(false); setMsg({ ok: true, text: 'Đã đăng ký client OAuth mới.' }); load() }}
+          onSaved={() => { setShowCreate(false); setMsg({ ok: true, text: 'Đã đăng ký client OAuth mới.' }); loadClients() }}
         />
       )}
       {editClient && (
         <ClientModal
           client={editClient}
           onClose={() => setEditClient(null)}
-          onSaved={() => { setEditClient(null); setMsg({ ok: true, text: 'Đã cập nhật client OAuth.' }); load() }}
+          onSaved={() => { setEditClient(null); setMsg({ ok: true, text: 'Đã cập nhật client OAuth.' }); loadClients() }}
         />
       )}
       {rotatedSecret && (
@@ -165,6 +367,20 @@ export default function ClientsPage({ onExport, exporting }) {
           </div>
         </Modal>
       )}
+      {(showScopeCreate || editScope) && (
+        <ScopeModal
+          scopeItem={editScope}
+          onClose={() => { setShowScopeCreate(false); setEditScope(null) }}
+          onSaved={() => { setShowScopeCreate(false); setEditScope(null); setMsg({ ok: true, text: 'Đã lưu cấu hình OIDC Scope.' }); loadScopes() }}
+        />
+      )}
+      {(showTenantCreate || editTenant) && (
+        <TenantModal
+          tenant={editTenant}
+          onClose={() => { setShowTenantCreate(false); setEditTenant(null) }}
+          onSaved={() => { setShowTenantCreate(false); setEditTenant(null); setMsg({ ok: true, text: 'Đã lưu thông tin Tenant.' }); loadTenants() }}
+        />
+      )}
     </>
   )
 }
@@ -174,6 +390,8 @@ function ClientModal({ client, onClose, onSaved }) {
   const [f, setF] = useState({
     clientId: client?.clientId || '',
     name: client?.name || '',
+    ownerTenantCode: client?.ownerTenantCode || 'VINACORE',
+    accessTokenTtlMinutes: client?.accessTokenTtlMinutes || 15,
     appCategory: client?.appCategory || '',
     redirectUris: client?.redirectUris || '',
     postLogoutRedirectUris: client?.postLogoutRedirectUris || '',
@@ -189,19 +407,14 @@ function ClientModal({ client, onClose, onSaved }) {
   const save = async () => {
     try {
       if (!isEdit && !f.clientId.trim()) { setErr('Cần Client ID.'); return }
+      const payload = {
+        ...f,
+        accessTokenTtlMinutes: Number(f.accessTokenTtlMinutes) || 15
+      }
       if (isEdit) {
-        await api.updateClient(client.id, {
-          name: f.name,
-          appCategory: f.appCategory,
-          redirectUris: f.redirectUris,
-          postLogoutRedirectUris: f.postLogoutRedirectUris,
-          grants: f.grants,
-          scopes: f.scopes,
-          requirePkce: f.requirePkce,
-          isActive: f.isActive
-        })
+        await api.updateClient(client.id, payload)
       } else {
-        await api.createClient(f)
+        await api.createClient(payload)
       }
       onSaved()
     } catch (e) {
@@ -218,6 +431,14 @@ function ClientModal({ client, onClose, onSaved }) {
         </Field>
         <Field label="Tên ứng dụng">
           <input value={f.name} onChange={(e) => up('name', e.target.value)} />
+        </Field>
+      </div>
+      <div className="row">
+        <Field label="Tenant sở hữu">
+          <input value={f.ownerTenantCode} onChange={(e) => up('ownerTenantCode', e.target.value)} />
+        </Field>
+        <Field label="Access Token TTL (phút)">
+          <input type="number" min={5} max={1440} value={f.accessTokenTtlMinutes} onChange={(e) => up('accessTokenTtlMinutes', e.target.value)} />
         </Field>
       </div>
       <Field label="Redirect URIs (phân cách bằng dấu phẩy hoặc xuống dòng)">
@@ -252,6 +473,122 @@ function ClientModal({ client, onClose, onSaved }) {
       <div className="row" style={{ marginTop: 16 }}>
         <button type="button" className="btn gray" onClick={onClose}>Hủy</button>
         <button type="button" className="btn" onClick={save}>{isEdit ? 'Lưu cấu hình' : 'Tạo client'}</button>
+      </div>
+    </Modal>
+  )
+}
+
+function ScopeModal({ scopeItem, onClose, onSaved }) {
+  const isEdit = !!scopeItem
+  const [f, setF] = useState({
+    scopeName: scopeItem?.scopeName || '',
+    displayNameVi: scopeItem?.displayNameVi || '',
+    descriptionVi: scopeItem?.descriptionVi || '',
+    mappedClaims: scopeItem?.mappedClaims || '',
+    sensitivityLevel: scopeItem?.sensitivityLevel || 'Standard',
+    isDefault: scopeItem ? scopeItem.isDefault : false,
+    isActive: scopeItem ? scopeItem.isActive : true
+  })
+  const [err, setErr] = useState('')
+  const up = (k, v) => setF({ ...f, [k]: v })
+
+  const save = async () => {
+    try {
+      if (!isEdit && !f.scopeName.trim()) { setErr('Cần tên Scope.'); return }
+      if (isEdit) await api.updateScope(scopeItem.id, f)
+      else await api.createScope(f)
+      onSaved()
+    } catch (e) {
+      setErr(e.message)
+    }
+  }
+
+  return (
+    <Modal title={isEdit ? `Sửa Scope: ${scopeItem.scopeName}` : 'Thêm OIDC Scope'} onClose={onClose}>
+      {err && <Flash msg={{ ok: false, text: err }} />}
+      <div className="row">
+        <Field label="Scope Name *"><input disabled={isEdit} value={f.scopeName} onChange={(e) => up('scopeName', e.target.value)} /></Field>
+        <Field label="Mức độ nhạy">
+          <select value={f.sensitivityLevel} onChange={(e) => up('sensitivityLevel', e.target.value)}>
+            <option value="Standard">Standard</option>
+            <option value="Sensitive_PII">Sensitive_PII</option>
+            <option value="Privileged">Privileged</option>
+          </select>
+        </Field>
+      </div>
+      <Field label="Tên hiển thị Tiếng Việt"><input value={f.displayNameVi} onChange={(e) => up('displayNameVi', e.target.value)} /></Field>
+      <Field label="Giải thích trên màn hình Consent"><input value={f.descriptionVi} onChange={(e) => up('descriptionVi', e.target.value)} /></Field>
+      <Field label="Mapped JWT Claims (csv)"><input value={f.mappedClaims} onChange={(e) => up('mappedClaims', e.target.value)} /></Field>
+      <div className="row" style={{ marginTop: 10 }}>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <input type="checkbox" style={{ width: 'auto' }} checked={f.isDefault} onChange={(e) => up('isDefault', e.target.checked)} />
+          Scope mặc định
+        </label>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <input type="checkbox" style={{ width: 'auto' }} checked={f.isActive} onChange={(e) => up('isActive', e.target.checked)} />
+          Đang bật
+        </label>
+      </div>
+      <div className="row" style={{ marginTop: 16 }}>
+        <button type="button" className="btn gray" onClick={onClose}>Hủy</button>
+        <button type="button" className="btn" onClick={save}>Lưu Scope</button>
+      </div>
+    </Modal>
+  )
+}
+
+function TenantModal({ tenant, onClose, onSaved }) {
+  const isEdit = !!tenant
+  const [f, setF] = useState({
+    tenantCode: tenant?.tenantCode || '',
+    name: tenant?.name || '',
+    taxCode: tenant?.taxCode || '',
+    tenantType: tenant?.tenantType || 'Enterprise',
+    allowedDomains: tenant?.allowedDomains || '',
+    defaultRole: tenant?.defaultRole || 'User',
+    isActive: tenant ? tenant.isActive : true
+  })
+  const [err, setErr] = useState('')
+  const up = (k, v) => setF({ ...f, [k]: v })
+
+  const save = async () => {
+    try {
+      if (!isEdit && (!f.tenantCode.trim() || !f.name.trim())) { setErr('Cần TenantCode và Tên tổ chức.'); return }
+      if (isEdit) await api.updateTenant(tenant.id, f)
+      else await api.createTenant(f)
+      onSaved()
+    } catch (e) {
+      setErr(e.message)
+    }
+  }
+
+  return (
+    <Modal title={isEdit ? `Sửa Tenant: ${tenant.tenantCode}` : 'Thêm Tổ chức Multi-Tenant'} onClose={onClose}>
+      {err && <Flash msg={{ ok: false, text: err }} />}
+      <div className="row">
+        <Field label="Mã Tenant *"><input disabled={isEdit} value={f.tenantCode} onChange={(e) => up('tenantCode', e.target.value)} /></Field>
+        <Field label="Mã số thuế (MST)"><input value={f.taxCode} onChange={(e) => up('taxCode', e.target.value)} /></Field>
+      </div>
+      <Field label="Tên Doanh nghiệp / Đại lý *"><input value={f.name} onChange={(e) => up('name', e.target.value)} /></Field>
+      <div className="row">
+        <Field label="Loại hình">
+          <select value={f.tenantType} onChange={(e) => up('tenantType', e.target.value)}>
+            <option value="Enterprise">Enterprise</option>
+            <option value="Branch">Branch</option>
+            <option value="Dealer">Dealer</option>
+            <option value="Partner">Partner</option>
+          </select>
+        </Field>
+        <Field label="Role mặc định"><input value={f.defaultRole} onChange={(e) => up('defaultRole', e.target.value)} /></Field>
+      </div>
+      <Field label="Tên miền HRD (csv)"><input value={f.allowedDomains} onChange={(e) => up('allowedDomains', e.target.value)} placeholder="company.vn" /></Field>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10 }}>
+        <input type="checkbox" style={{ width: 'auto' }} checked={f.isActive} onChange={(e) => up('isActive', e.target.checked)} />
+        Đang hoạt động
+      </label>
+      <div className="row" style={{ marginTop: 16 }}>
+        <button type="button" className="btn gray" onClick={onClose}>Hủy</button>
+        <button type="button" className="btn" onClick={save}>Lưu Tenant</button>
       </div>
     </Modal>
   )

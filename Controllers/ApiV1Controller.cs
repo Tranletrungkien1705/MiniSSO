@@ -38,7 +38,12 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             await db.Licenses.CountAsync(l => l.IsActive && (l.ExpiresAt == null || l.ExpiresAt > now)),
             await db.LicenseCheckLogs.CountAsync(l => l.CheckedAt >= since24h),
             await db.SecurityAuditLogs.CountAsync(a => a.CreatedAt >= since24h && a.Severity != "INFO"),
-            $"{Request.Scheme}://{Request.Host}");
+            $"{Request.Scheme}://{Request.Host}",
+            await db.UserConsents.CountAsync(c => c.RevokedAtUtc == null && c.ConsentProfileAndLogin),
+            await db.UserMfaSettings.CountAsync(m => m.IsEnabled),
+            await db.Tenants.CountAsync(t => t.IsActive),
+            await db.OAuthScopes.CountAsync(s => s.IsActive),
+            await db.EcosystemApps.CountAsync(a => a.IsActive));
         await cache.SetAsync(key, dto, TimeSpan.FromSeconds(15));
         Response.Headers["X-Cache"] = "MISS";
         return Ok(dto);
@@ -255,6 +260,8 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             c.Id,
             c.ClientId,
             c.Name,
+            c.OwnerTenantCode,
+            c.AccessTokenTtlMinutes,
             c.AppCategory,
             c.ClientType,
             redirectUris = c.RedirectUris,
@@ -284,6 +291,8 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         {
             ClientId = cid,
             Name = string.IsNullOrWhiteSpace(r.Name) ? cid : r.Name.Trim(),
+            OwnerTenantCode = string.IsNullOrWhiteSpace(r.OwnerTenantCode) ? null : r.OwnerTenantCode.Trim().ToUpperInvariant(),
+            AccessTokenTtlMinutes = Math.Clamp(r.AccessTokenTtlMinutes ?? 15, 5, 1440),
             AppCategory = r.AppCategory,
             ClientType = string.IsNullOrWhiteSpace(r.ClientType) ? (string.IsNullOrWhiteSpace(r.Secret) ? "SPA_PKCE" : "Confidential_Web") : r.ClientType,
             RedirectUris = r.RedirectUris ?? "",
@@ -307,6 +316,8 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         if (c == null) return NotFound(new { error = "Không tìm thấy client." });
 
         if (!string.IsNullOrWhiteSpace(r.Name)) c.Name = r.Name.Trim();
+        if (r.OwnerTenantCode != null) c.OwnerTenantCode = string.IsNullOrWhiteSpace(r.OwnerTenantCode) ? null : r.OwnerTenantCode.Trim().ToUpperInvariant();
+        if (r.AccessTokenTtlMinutes.HasValue) c.AccessTokenTtlMinutes = Math.Clamp(r.AccessTokenTtlMinutes.Value, 5, 1440);
         if (r.AppCategory != null) c.AppCategory = r.AppCategory;
         if (!string.IsNullOrWhiteSpace(r.ClientType)) c.ClientType = r.ClientType;
         if (r.RedirectUris != null) c.RedirectUris = r.RedirectUris;
@@ -694,6 +705,9 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             s.UserEmail,
             s.IpAddress,
             s.UserAgent,
+            deviceOsBrowser = string.IsNullOrWhiteSpace(s.DeviceOsBrowser) ? TotpHelper.DescribeDevice(s.UserAgent) : s.DeviceOsBrowser,
+            geoLocation = string.IsNullOrWhiteSpace(s.GeoLocation) ? TotpHelper.InferGeo(s.IpAddress) : s.GeoLocation,
+            s.MfaVerified,
             s.CreatedAt,
             s.LastActivityAt,
             s.ExpiresAt,
@@ -765,6 +779,149 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         var total = await query.CountAsync();
         var items = await query.OrderByDescending(a => a.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         return Ok(new { items, total, page, pageSize });
+    }
+
+    // ── Multi-Tenant Management & OAuth Scopes ─────────────────────────────────
+    [HttpGet("tenants")]
+    public async Task<IActionResult> Tenants([FromQuery] string? q, [FromQuery] int page = 1, [FromQuery] int pageSize = 15)
+    {
+        page = Math.Max(1, page);
+        pageSize = NormalizePageSize(pageSize);
+        var query = db.Tenants.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLowerInvariant();
+            query = query.Where(t => t.TenantCode.ToLower().Contains(term) || t.Name.ToLower().Contains(term) || (t.TaxCode != null && t.TaxCode.ToLower().Contains(term)));
+        }
+        var total = await query.CountAsync();
+        var items = await query.OrderBy(t => t.TenantCode).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        return Ok(new { items, total, page, pageSize });
+    }
+
+    [HttpPost("tenants")]
+    public async Task<IActionResult> CreateTenant([FromBody] TenantReq r)
+    {
+        if (string.IsNullOrWhiteSpace(r?.TenantCode) || string.IsNullOrWhiteSpace(r.Name))
+            return BadRequest(new { error = "Cần TenantCode và Tên tổ chức." });
+        var code = r.TenantCode.Trim().ToUpperInvariant();
+        if (await db.Tenants.AnyAsync(t => t.TenantCode == code))
+            return BadRequest(new { error = "Mã Tenant đã tồn tại." });
+
+        var t = new TenantRecord
+        {
+            TenantCode = code,
+            Name = r.Name.Trim(),
+            TaxCode = r.TaxCode?.Trim(),
+            TenantType = string.IsNullOrWhiteSpace(r.TenantType) ? "Enterprise" : r.TenantType.Trim(),
+            AllowedDomains = (r.AllowedDomains ?? "").Trim().ToLowerInvariant(),
+            DefaultRole = string.IsNullOrWhiteSpace(r.DefaultRole) ? "User" : r.DefaultRole.Trim(),
+            IsActive = r.IsActive ?? true
+        };
+        db.Tenants.Add(t);
+        audit.Add("TENANT_CREATED", "Tenant", code, "INFO", $"Tạo tổ chức {t.Name} ({code}).");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(t);
+    }
+
+    [HttpPut("tenants/{id:guid}")]
+    public async Task<IActionResult> UpdateTenant(Guid id, [FromBody] TenantReq r)
+    {
+        var t = await db.Tenants.FirstOrDefaultAsync(x => x.Id == id);
+        if (t == null) return NotFound(new { error = "Không tìm thấy tổ chức." });
+        if (!string.IsNullOrWhiteSpace(r.Name)) t.Name = r.Name.Trim();
+        if (r.TaxCode != null) t.TaxCode = r.TaxCode.Trim();
+        if (!string.IsNullOrWhiteSpace(r.TenantType)) t.TenantType = r.TenantType.Trim();
+        if (r.AllowedDomains != null) t.AllowedDomains = r.AllowedDomains.Trim().ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(r.DefaultRole)) t.DefaultRole = r.DefaultRole.Trim();
+        if (r.IsActive.HasValue) t.IsActive = r.IsActive.Value;
+        audit.Add("TENANT_UPDATED", "Tenant", t.TenantCode, "INFO", $"Cập nhật tổ chức {t.Name}.");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(t);
+    }
+
+    [HttpDelete("tenants/{id:guid}")]
+    public async Task<IActionResult> DeleteTenant(Guid id)
+    {
+        var t = await db.Tenants.FirstOrDefaultAsync(x => x.Id == id);
+        if (t == null) return NotFound(new { error = "Không tìm thấy tổ chức." });
+        db.Tenants.Remove(t);
+        audit.Add("TENANT_DELETED", "Tenant", t.TenantCode, "WARN", $"Xóa tổ chức {t.Name}.");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(new { ok = true });
+    }
+
+    [HttpGet("scopes")]
+    public async Task<IActionResult> Scopes([FromQuery] string? q, [FromQuery] int page = 1, [FromQuery] int pageSize = 15)
+    {
+        page = Math.Max(1, page);
+        pageSize = NormalizePageSize(pageSize);
+        var query = db.OAuthScopes.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLowerInvariant();
+            query = query.Where(s => s.ScopeName.ToLower().Contains(term) || s.DisplayNameVi.ToLower().Contains(term) || s.MappedClaims.ToLower().Contains(term));
+        }
+        var total = await query.CountAsync();
+        var items = await query.OrderBy(s => s.ScopeName).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        return Ok(new { items, total, page, pageSize });
+    }
+
+    [HttpPost("scopes")]
+    public async Task<IActionResult> CreateScope([FromBody] ScopeReq r)
+    {
+        if (string.IsNullOrWhiteSpace(r?.ScopeName))
+            return BadRequest(new { error = "Cần ScopeName." });
+        var name = r.ScopeName.Trim().ToLowerInvariant();
+        if (await db.OAuthScopes.AnyAsync(s => s.ScopeName == name))
+            return BadRequest(new { error = "Scope đã tồn tại." });
+
+        var s = new OAuthScopeDef
+        {
+            ScopeName = name,
+            DisplayNameVi = string.IsNullOrWhiteSpace(r.DisplayNameVi) ? name : r.DisplayNameVi.Trim(),
+            DescriptionVi = r.DescriptionVi?.Trim() ?? "",
+            MappedClaims = r.MappedClaims?.Trim() ?? "",
+            SensitivityLevel = string.IsNullOrWhiteSpace(r.SensitivityLevel) ? "Standard" : r.SensitivityLevel.Trim(),
+            IsDefault = r.IsDefault ?? false,
+            IsActive = r.IsActive ?? true
+        };
+        db.OAuthScopes.Add(s);
+        audit.Add("SCOPE_CREATED", "OAuthScope", name, "INFO", $"Thêm OIDC Scope '{name}'.");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(s);
+    }
+
+    [HttpPut("scopes/{id:guid}")]
+    public async Task<IActionResult> UpdateScope(Guid id, [FromBody] ScopeReq r)
+    {
+        var s = await db.OAuthScopes.FirstOrDefaultAsync(x => x.Id == id);
+        if (s == null) return NotFound(new { error = "Không tìm thấy Scope." });
+        if (!string.IsNullOrWhiteSpace(r.DisplayNameVi)) s.DisplayNameVi = r.DisplayNameVi.Trim();
+        if (r.DescriptionVi != null) s.DescriptionVi = r.DescriptionVi.Trim();
+        if (r.MappedClaims != null) s.MappedClaims = r.MappedClaims.Trim();
+        if (!string.IsNullOrWhiteSpace(r.SensitivityLevel)) s.SensitivityLevel = r.SensitivityLevel.Trim();
+        if (r.IsDefault.HasValue) s.IsDefault = r.IsDefault.Value;
+        if (r.IsActive.HasValue) s.IsActive = r.IsActive.Value;
+        audit.Add("SCOPE_UPDATED", "OAuthScope", s.ScopeName, "INFO", $"Cập nhật Scope '{s.ScopeName}'.");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(s);
+    }
+
+    [HttpDelete("scopes/{id:guid}")]
+    public async Task<IActionResult> DeleteScope(Guid id)
+    {
+        var s = await db.OAuthScopes.FirstOrDefaultAsync(x => x.Id == id);
+        if (s == null) return NotFound(new { error = "Không tìm thấy Scope." });
+        db.OAuthScopes.Remove(s);
+        audit.Add("SCOPE_DELETED", "OAuthScope", s.ScopeName, "WARN", $"Xóa Scope '{s.ScopeName}'.");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(new { ok = true });
     }
 
     // ── OIDC Integration Info ──────────────────────────────────────────────────
@@ -867,7 +1024,34 @@ public record DashDto(
     int ActiveLicenses,
     int LicenseChecks24h,
     int SecurityAlerts24h,
-    string Issuer);
+    string Issuer,
+    int ConsentsCount = 0,
+    int MfaUsersCount = 0,
+    int TenantsCount = 0,
+    int ScopesCount = 0,
+    int EcosystemAppsCount = 39);
+
+public class TenantReq
+{
+    public string? TenantCode { get; set; }
+    public string? Name { get; set; }
+    public string? TaxCode { get; set; }
+    public string? TenantType { get; set; }
+    public string? AllowedDomains { get; set; }
+    public string? DefaultRole { get; set; }
+    public bool? IsActive { get; set; }
+}
+
+public class ScopeReq
+{
+    public string? ScopeName { get; set; }
+    public string? DisplayNameVi { get; set; }
+    public string? DescriptionVi { get; set; }
+    public string? MappedClaims { get; set; }
+    public string? SensitivityLevel { get; set; }
+    public bool? IsDefault { get; set; }
+    public bool? IsActive { get; set; }
+}
 
 public class UserReq
 {
@@ -897,6 +1081,8 @@ public class ClientReq
 {
     public string ClientId { get; set; } = "";
     public string? Name { get; set; }
+    public string? OwnerTenantCode { get; set; }
+    public int? AccessTokenTtlMinutes { get; set; }
     public string? AppCategory { get; set; }
     public string? ClientType { get; set; }
     public string? RedirectUris { get; set; }
@@ -910,6 +1096,8 @@ public class ClientReq
 public class ClientUpdateReq
 {
     public string? Name { get; set; }
+    public string? OwnerTenantCode { get; set; }
+    public int? AccessTokenTtlMinutes { get; set; }
     public string? AppCategory { get; set; }
     public string? ClientType { get; set; }
     public string? RedirectUris { get; set; }

@@ -357,4 +357,203 @@ public class SecurityAndOidcIntegrationTests
         Assert.DoesNotContain(rawKey, logsBody);
         Assert.Contains("****", logsBody);
     }
+
+    [Fact]
+    public async Task Register_RequiresTier1Consent_Rejects400_And_Persists_And_Exports_Revokes()
+    {
+        using var factory = new MiniSsoFactory();
+        using var client = CreateNoRedirectClient(factory);
+        using var adminClient = CreateNoRedirectClient(factory);
+        await factory.WaitSeededAsync();
+
+        // 1. Policy endpoint is public & returns v2026.1
+        var policyResp = await client.GetAsync("/api/v1/consent/policy");
+        Assert.Equal(HttpStatusCode.OK, policyResp.StatusCode);
+        var policyJson = await policyResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("2026.1", policyJson.GetProperty("policyVersion").GetString());
+
+        // 2. Unchecked Tier-1 consent MUST be rejected with 400 BadRequest and errorCode CONSENT_TIER1_REQUIRED
+        var rejectResp = await client.PostAsJsonAsync("/api/auth/register", new
+        {
+            email = "noconsent@minisso.dev",
+            password = "Password@123",
+            fullName = "No Consent User",
+            phone = "0901234567",
+            consentProfileAndLogin = false,
+            consentPreferencesAndAiHistory = true
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, rejectResp.StatusCode);
+        var rejectJson = await rejectResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("CONSENT_TIER1_REQUIRED", rejectJson.GetProperty("errorCode").GetString());
+
+        // Verify unconsented user cannot log in (was never persisted)
+        var failLogin = await client.PostAsJsonAsync("/api/auth/login", new { email = "noconsent@minisso.dev", password = "Password@123" });
+        Assert.Equal(HttpStatusCode.Unauthorized, failLogin.StatusCode);
+
+        // 3. Checked Tier-1 (even if caller attempts Role = "Admin") succeeds, forces safe role "User", persists Tier1 & Tier2
+        var okResp = await client.PostAsJsonAsync("/api/auth/register", new
+        {
+            email = "newmember@minisso.dev",
+            password = "Password@123",
+            fullName = "Nguyễn Thanh Minh",
+            phone = "0988776655",
+            role = "Admin",
+            consentProfileAndLogin = true,
+            consentPreferencesAndAiHistory = true
+        });
+        Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
+        var okJson = await okResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(okJson.GetProperty("ok").GetBoolean());
+        var regRoles = okJson.GetProperty("user").GetProperty("roles").EnumerateArray().Select(e => e.GetString()).ToList();
+        Assert.DoesNotContain("Admin", regRoles);
+        Assert.Contains("User", regRoles);
+        Assert.True(okJson.GetProperty("consent").GetProperty("consentProfileAndLogin").GetBoolean());
+        Assert.True(okJson.GetProperty("consent").GetProperty("consentPreferencesAndAiHistory").GetBoolean());
+        Assert.Equal("2026.1", okJson.GetProperty("consent").GetProperty("policyVersion").GetString());
+
+        // 4. Login -> /api/auth/me reflects recorded v2026.1 consent
+        await LoginAsAsync(client, "newmember@minisso.dev", "Password@123");
+        var meJson = await (await client.GetAsync("/api/auth/me")).Content.ReadFromJsonAsync<JsonElement>();
+        var u = meJson.GetProperty("user");
+        Assert.False(u.GetProperty("needsConsentConfirmation").GetBoolean());
+        Assert.True(u.GetProperty("consentTier1").GetBoolean());
+        Assert.True(u.GetProperty("consentTier2").GetBoolean());
+
+        // 5. Export JSON consent package
+        var expResp = await client.GetAsync("/api/v1/consent/export?download=1");
+        Assert.Equal(HttpStatusCode.OK, expResp.StatusCode);
+        var expBody = await expResp.Content.ReadAsStringAsync();
+        Assert.Contains("newmember@minisso.dev", expBody);
+        Assert.Contains("2026.1", expBody);
+
+        // 6. Revoke Tier-2 only -> preserves Tier-1 active, turns Tier-2 off
+        var revT2 = await client.PostAsJsonAsync("/api/v1/consent/revoke", new { revokeTier2Only = true });
+        Assert.Equal(HttpStatusCode.OK, revT2.StatusCode);
+        var revT2Json = await revT2.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(revT2Json.GetProperty("hasAcceptedTier1").GetBoolean());
+        Assert.False(revT2Json.GetProperty("hasAcceptedTier2").GetBoolean());
+        Assert.False(revT2Json.GetProperty("isRevoked").GetBoolean());
+
+        // 7. Full revoke -> marks revoked
+        var revAll = await client.PostAsJsonAsync("/api/v1/consent/revoke", new { revokeTier2Only = false });
+        Assert.Equal(HttpStatusCode.OK, revAll.StatusCode);
+        var revAllJson = await revAll.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(revAllJson.GetProperty("hasAcceptedTier1").GetBoolean());
+        Assert.True(revAllJson.GetProperty("isRevoked").GetBoolean());
+
+        // 8. Admin records endpoint requires Admin role & returns paged list
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/consent/records?page=1&pageSize=15")).StatusCode);
+        await LoginAsAsync(adminClient, "admin@minisso.dev", "Admin@123");
+        var adminRecResp = await adminClient.GetAsync("/api/v1/consent/records?page=1&pageSize=15");
+        Assert.Equal(HttpStatusCode.OK, adminRecResp.StatusCode);
+        var adminRecJson = await adminRecResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(adminRecJson.GetProperty("total").GetInt32() >= 3);
+    }
+
+    [Fact]
+    public async Task Mfa_Totp_Enrollment_LoginChallenge_And_RecoveryCode_Work()
+    {
+        using var factory = new MiniSsoFactory();
+        using var userClient = CreateNoRedirectClient(factory);
+        using var loginClient = CreateNoRedirectClient(factory);
+        await factory.WaitSeededAsync();
+
+        // Register dedicated user so other seeded user tests remain unaffected
+        var regResp = await userClient.PostAsJsonAsync("/api/auth/register", new
+        {
+            email = "mfauser@minisso.dev",
+            password = "MfaUser@123",
+            fullName = "MFA Tester",
+            consentProfileAndLogin = true,
+            consentPreferencesAndAiHistory = false
+        });
+        regResp.EnsureSuccessStatusCode();
+        await LoginAsAsync(userClient, "mfauser@minisso.dev", "MfaUser@123");
+
+        // Setup MFA -> compute valid TOTP -> Verify & enable -> receive 8 recovery codes
+        var setupResp = await userClient.PostAsJsonAsync("/api/v1/identity/mfa/setup", new { friendlyName = "Test Authenticator" });
+        Assert.Equal(HttpStatusCode.OK, setupResp.StatusCode);
+        var setupJson = await setupResp.Content.ReadFromJsonAsync<JsonElement>();
+        var secret = setupJson.GetProperty("secretBase32").GetString()!;
+        Assert.Contains("otpauth://totp/", setupJson.GetProperty("otpAuthUri").GetString());
+
+        var code = TotpHelper.ComputeCode(secret, DateTimeOffset.UtcNow);
+        var enableResp = await userClient.PostAsJsonAsync("/api/v1/identity/mfa/verify-enable", new { code });
+        Assert.Equal(HttpStatusCode.OK, enableResp.StatusCode);
+        var enableJson = await enableResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(enableJson.GetProperty("isEnabled").GetBoolean());
+        var recoveryCodes = enableJson.GetProperty("recoveryCodes").EnumerateArray().Select(x => x.GetString()!).ToList();
+        Assert.Equal(8, recoveryCodes.Count);
+
+        // Fresh login returns MFA challenge instead of immediate token
+        var step1 = await loginClient.PostAsJsonAsync("/api/auth/login", new { email = "mfauser@minisso.dev", password = "MfaUser@123" });
+        Assert.Equal(HttpStatusCode.OK, step1.StatusCode);
+        var step1Json = await step1.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(step1Json.GetProperty("mfaRequired").GetBoolean());
+        var challenge = step1Json.GetProperty("challengeToken").GetString()!;
+
+        // Complete login using one-time recovery code
+        var step2 = await loginClient.PostAsJsonAsync("/api/auth/mfa-verify", new { challengeToken = challenge, code = recoveryCodes[0] });
+        Assert.Equal(HttpStatusCode.OK, step2.StatusCode);
+        var step2Json = await step2.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(step2Json.GetProperty("mfaRequired").GetBoolean());
+        Assert.False(string.IsNullOrEmpty(step2Json.GetProperty("accessToken").GetString()));
+    }
+
+    [Fact]
+    public async Task PersonalTokens_Sessions_Tenants_Scopes_And_39PortalApps_Work()
+    {
+        using var factory = new MiniSsoFactory();
+        using var client = CreateNoRedirectClient(factory);
+        using var adminClient = CreateNoRedirectClient(factory);
+        await factory.WaitSeededAsync();
+
+        // 1. Portal catalog returns all 39 apps including DropshipOpsVN (Public) + MiniVeloca + MiniHCC + MiniDevHub
+        var portalJson = await (await client.GetAsync("/api/v1/portal/apps")).Content.ReadFromJsonAsync<JsonElement>();
+        var slugs = portalJson.EnumerateArray().Select(x => x.GetProperty("slug").GetString()).ToList();
+        Assert.Equal(39, slugs.Count);
+        Assert.Contains("miniveloca", slugs);
+        Assert.Contains("minihcc", slugs);
+        Assert.Contains("minidevhub", slugs);
+
+        // 2. Older seeded user (sales) sees first-login consent confirmation flag until accepting v2026.1
+        await LoginAsAsync(client, "sales@minisso.dev", "Sales@123");
+        var salesMe = await (await client.GetAsync("/api/auth/me")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(salesMe.GetProperty("user").GetProperty("needsConsentConfirmation").GetBoolean());
+
+        var acceptResp = await client.PostAsJsonAsync("/api/v1/consent/accept", new { consentProfileAndLogin = true, consentPreferencesAndAiHistory = true });
+        Assert.Equal(HttpStatusCode.OK, acceptResp.StatusCode);
+        var salesMeAfter = await (await client.GetAsync("/api/auth/me")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(salesMeAfter.GetProperty("user").GetProperty("needsConsentConfirmation").GetBoolean());
+
+        // 3. Self-service PAT Vault + My Sessions
+        var patCreate = await client.PostAsJsonAsync("/api/v1/identity/tokens", new { tokenName = "CI/CD Sync", scopes = "openid profile", expiresDays = 30 });
+        Assert.Equal(HttpStatusCode.OK, patCreate.StatusCode);
+        var patJson = await patCreate.Content.ReadFromJsonAsync<JsonElement>();
+        var rawPat = patJson.GetProperty("plainTextToken").GetString()!;
+        Assert.StartsWith("pat_", rawPat);
+        var patId = patJson.GetProperty("id").GetGuid();
+
+        var patListBody = await (await client.GetAsync("/api/v1/identity/tokens?page=1&pageSize=15")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain(rawPat, patListBody);
+        Assert.Contains("CI/CD Sync", patListBody);
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/identity/tokens/{patId}/revoke", null)).StatusCode);
+
+        var mySessions = await (await client.GetAsync("/api/v1/identity/my-sessions?page=1&pageSize=15")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(mySessions.GetProperty("total").GetInt32() >= 1);
+        Assert.False(string.IsNullOrEmpty(mySessions.GetProperty("items")[0].GetProperty("geoLocation").GetString()));
+
+        // 4. Admin Multi-Tenant + OAuth Scope CRUD & Excel/PDF exports contain NĐ 13/2023 sheet/section
+        await LoginAsAsync(adminClient, "admin@minisso.dev", "Admin@123");
+        var tResp = await adminClient.PostAsJsonAsync("/api/v1/tenants", new { tenantCode = "TESTCORP", name = "Test Tenant Corp", taxCode = "0109998887" });
+        Assert.Equal(HttpStatusCode.OK, tResp.StatusCode);
+        var sResp = await adminClient.PostAsJsonAsync("/api/v1/scopes", new { scopeName = "audit.read", displayNameVi = "Đọc Audit", mappedClaims = "sub,role" });
+        Assert.Equal(HttpStatusCode.OK, sResp.StatusCode);
+
+        var xlsx = await adminClient.GetAsync("/api/v1/export/sso.xlsx");
+        Assert.Equal(HttpStatusCode.OK, xlsx.StatusCode);
+        var pdf = await adminClient.GetAsync("/api/v1/export/sso.pdf");
+        Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
+    }
 }
