@@ -1,6 +1,6 @@
 namespace MiniSSO.Domain;
 
-/// <summary>Người dùng định danh (thay cho iNOS user). Mật khẩu băm PBKDF2.</summary>
+/// <summary>Người dùng định danh. Mật khẩu băm PBKDF2-SHA256.</summary>
 public class AppUser
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -11,8 +11,14 @@ public class AppUser
     public string? Tenant { get; set; }           // tổ chức/đại lý (claim cho app downstream)
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? LastLoginAt { get; set; }
+    public string? LastLoginIp { get; set; }
+    public int FailedLoginCount { get; set; }
+    public DateTime? LockoutEndUtc { get; set; }
 
-    public string[] RoleList => string.IsNullOrWhiteSpace(Roles) ? [] : Roles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    public string[] RoleList => string.IsNullOrWhiteSpace(Roles)
+        ? []
+        : Roles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
 
 /// <summary>Ứng dụng client (relying party) — mỗi app trong fleet là 1 client.</summary>
@@ -28,36 +34,51 @@ public class Client
     public bool RequirePkce { get; set; } = true;
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public string? AppCategory { get; set; }
+    public string ClientType { get; set; } = "SPA_PKCE";
+    public string PostLogoutRedirectUris { get; set; } = "";
+    public DateTime? UpdatedAt { get; set; }
 
     public string[] Redirects => Split(RedirectUris);
+    public string[] PostLogoutRedirects => Split(PostLogoutRedirectUris);
     public string[] Grants => Split(AllowedGrants);
     public string[] Scopes => Split(AllowedScopes);
-    private static string[] Split(string s) => string.IsNullOrWhiteSpace(s) ? [] : s.Split(new[] { ',', ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    private static string[] Split(string s) => string.IsNullOrWhiteSpace(s)
+        ? []
+        : s.Split(new[] { ',', ' ', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
 
-/// <summary>Refresh token (cấp lại access token không cần đăng nhập lại).</summary>
+/// <summary>Refresh token (lưu SHA-256 hash trong Token).</summary>
 public class RefreshToken
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    public string Token { get; set; } = "";
+    public string Token { get; set; } = "";        // SHA-256 hex (64 chars)
+    public string TokenPrefix { get; set; } = "";  // 8 chars đầu để đối soát không lộ token
     public Guid UserId { get; set; }
     public string ClientId { get; set; } = "";
     public string Scope { get; set; } = "";
+    public Guid FamilyId { get; set; } = Guid.NewGuid();
+    public Guid? SessionId { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime ExpiresAt { get; set; }
     public bool Revoked { get; set; }
+    public DateTime? RevokedAt { get; set; }
+    public string? RevokedReason { get; set; }
 }
 
-/// <summary>Authorization code (luồng authorization_code + PKCE) — dùng 1 lần.</summary>
+/// <summary>Authorization code (luồng authorization_code + PKCE S256) — lưu SHA-256 hash, dùng 1 lần.</summary>
 public class AuthCode
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    public string Code { get; set; } = "";
+    public string Code { get; set; } = "";         // SHA-256 hex (64 chars)
     public string ClientId { get; set; } = "";
     public Guid UserId { get; set; }
     public string RedirectUri { get; set; } = "";
     public string Scope { get; set; } = "";
     public string? CodeChallenge { get; set; }
     public string? CodeChallengeMethod { get; set; }
+    public Guid? SessionId { get; set; }
+    public string? Nonce { get; set; }
     public DateTime ExpiresAt { get; set; }
     public bool Consumed { get; set; }
 }
@@ -72,18 +93,25 @@ public class SigningKey
     public bool IsActive { get; set; } = true;
 }
 
-/// <summary>Bản quyền phần mềm cấp cho 1 chủ sở hữu — mỗi app trong fleet tự gọi /api/v1/license/check khi khởi động (công khai trong Program.cs, không ẩn giấu) để xác thực + ghi log ai đang chạy.</summary>
+/// <summary>Bản quyền phần mềm cấp cho 1 chủ sở hữu / tenant — fleet app gọi /api/v1/license/check khi khởi động.</summary>
 public class AppLicense
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string LicenseKey { get; set; } = "";
+    public string KeyPrefix { get; set; } = "";
     public string OwnerName { get; set; } = "";
+    public string PlanName { get; set; } = "Standard";
+    public int MaxSeats { get; set; } = 50;
+    public string AllowedAppSlugs { get; set; } = "";   // csv; rỗng = tất cả app
+    public string AllowedHosts { get; set; } = "";      // csv; rỗng = không khóa host
+    public string? Notes { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? UpdatedAt { get; set; }
     public DateTime? ExpiresAt { get; set; }
 }
 
-/// <summary>Lịch sử mỗi lần 1 instance app gọi về xác thực license — cho biết ai/ở đâu đang chạy source code.</summary>
+/// <summary>Lịch sử mỗi lần 1 instance app gọi về xác thực license.</summary>
 public class LicenseCheckLog
 {
     public long Id { get; set; }
@@ -91,7 +119,60 @@ public class LicenseCheckLog
     public string AppSlug { get; set; } = "";
     public string? InstanceHost { get; set; }
     public string? RemoteIp { get; set; }
+    public int? ReportedSeats { get; set; }
+    public string AlertFlag { get; set; } = "Normal";
     public bool Result { get; set; }
     public string? Message { get; set; }
     public DateTime CheckedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>Phiên đăng nhập SSO — hỗ trợ theo dõi và thu hồi phiên từ xa.</summary>
+public class UserSession
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public string UserEmail { get; set; } = "";
+    public string IpAddress { get; set; } = "";
+    public string UserAgent { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime LastActivityAt { get; set; } = DateTime.UtcNow;
+    public DateTime ExpiresAt { get; set; } = DateTime.UtcNow.AddHours(12);
+    public DateTime? RevokedAt { get; set; }
+    public string? RevokedReason { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+/// <summary>Nhật ký kiểm toán bảo mật (Audit Trail).</summary>
+public class SecurityAuditLog
+{
+    public long Id { get; set; }
+    public string CorrelationId { get; set; } = "";
+    public Guid? ActorUserId { get; set; }
+    public string ActorEmail { get; set; } = "";
+    public string Action { get; set; } = "";
+    public string TargetType { get; set; } = "";
+    public string TargetId { get; set; } = "";
+    public string IpAddress { get; set; } = "";
+    public string Severity { get; set; } = "INFO";    // INFO | WARN | CRITICAL
+    public string Detail { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>Danh mục ứng dụng trong hệ sinh thái phục vụ Cổng Portal &amp; Khách hàng.</summary>
+public class EcosystemApp
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Slug { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Cat { get; set; } = "";
+    public string CatLabel { get; set; } = "";
+    public string Url { get; set; } = "";
+    public string HealthPath { get; set; } = "/healthz";
+    public string Description { get; set; } = "";
+    public string PortalScope { get; set; } = "Internal"; // Internal | Customer | Both
+    public int SortOrder { get; set; }
+    public bool IsActive { get; set; } = true;
+    public string? LastHealthStatus { get; set; }
+    public int? LastLatencyMs { get; set; }
+    public DateTime? LastCheckedAt { get; set; }
 }

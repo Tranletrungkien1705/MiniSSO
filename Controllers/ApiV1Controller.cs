@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MiniSSO.Data;
@@ -7,43 +8,165 @@ using MiniSSO.Services;
 namespace MiniSSO.Controllers;
 
 /// <summary>
-/// API JSON cho SPA React (admin IdP). Quản lý người dùng + client OAuth. Không multi-tenant (IdP toàn cục).
-/// OAuth code flow (login/authorize/consent) + endpoint /.well-known, /oauth/token, /oauth/userinfo giữ nguyên.
+/// API JSON cho SPA React (Admin IdP). Bảo vệ bởi [Authorize(Roles = "Admin")].
+/// Chỉ /api/v1/license/check và /api/v1/portal/* là công khai cho fleet &amp; cổng portal.
 /// </summary>
 [ApiController]
 [Route("api/v1")]
 [Produces("application/json")]
-public class ApiV1Controller(AppDbContext db, ICache cache) : ControllerBase
+[Authorize(Roles = "Admin")]
+public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, AuditService audit, IHttpClientFactory httpFactory) : ControllerBase
 {
+    // ── Dashboard ──────────────────────────────────────────────────────────────
     [HttpGet("dashboard")]
     public async Task<IActionResult> Dashboard()
     {
-        const string key = "sso:dash";
+        const string key = "sso:dash:v2";
         var hit = await cache.GetAsync<DashDto>(key);
         if (hit != null) { Response.Headers["X-Cache"] = "HIT"; return Ok(hit); }
+
+        var now = DateTime.UtcNow;
+        var since24h = now.AddHours(-24);
         var dto = new DashDto(
-            await db.Users.CountAsync(), await db.Users.CountAsync(u => u.IsActive),
-            await db.Clients.CountAsync(), await db.RefreshTokens.CountAsync(t => !t.Revoked),
+            await db.Users.CountAsync(),
+            await db.Users.CountAsync(u => u.IsActive),
+            await db.Clients.CountAsync(),
+            await db.Clients.CountAsync(c => c.IsActive),
+            await db.RefreshTokens.CountAsync(t => !t.Revoked && t.ExpiresAt > now),
+            await db.UserSessions.CountAsync(s => s.IsActive && s.ExpiresAt > now),
+            await db.Licenses.CountAsync(),
+            await db.Licenses.CountAsync(l => l.IsActive && (l.ExpiresAt == null || l.ExpiresAt > now)),
+            await db.LicenseCheckLogs.CountAsync(l => l.CheckedAt >= since24h),
+            await db.SecurityAuditLogs.CountAsync(a => a.CreatedAt >= since24h && a.Severity != "INFO"),
             $"{Request.Scheme}://{Request.Host}");
-        await cache.SetAsync(key, dto, TimeSpan.FromSeconds(20));
+        await cache.SetAsync(key, dto, TimeSpan.FromSeconds(15));
         Response.Headers["X-Cache"] = "MISS";
         return Ok(dto);
     }
 
+    // ── Users CRUD (Tìm kiếm + Lọc + Phân trang 15/25/50) ──────────────────────
     [HttpGet("users")]
-    public async Task<IActionResult> Users()
-        => Ok((await db.Users.OrderBy(u => u.Email).ToListAsync()).Select(u => new { u.Id, u.Email, u.FullName, roles = u.RoleList, u.Tenant, u.IsActive, u.CreatedAt }));
+    public async Task<IActionResult> Users(
+        [FromQuery] string? q,
+        [FromQuery] string? status,
+        [FromQuery] string? tenant,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 15)
+    {
+        page = Math.Max(1, page);
+        pageSize = NormalizePageSize(pageSize);
+
+        var query = db.Users.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLowerInvariant();
+            query = query.Where(u =>
+                u.Email.ToLower().Contains(term) ||
+                u.FullName.ToLower().Contains(term) ||
+                (u.Tenant != null && u.Tenant.ToLower().Contains(term)) ||
+                u.Roles.ToLower().Contains(term));
+        }
+        if (string.Equals(status, "active", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(u => u.IsActive);
+        else if (string.Equals(status, "inactive", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(u => !u.IsActive);
+        else if (string.Equals(status, "locked", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(u => u.LockoutEndUtc != null && u.LockoutEndUtc > DateTime.UtcNow);
+
+        if (!string.IsNullOrWhiteSpace(tenant))
+            query = query.Where(u => u.Tenant == tenant.Trim());
+
+        var total = await query.CountAsync();
+        var list = await query.OrderBy(u => u.Email).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var items = list.Select(u => new
+        {
+            u.Id,
+            u.Email,
+            u.FullName,
+            roles = u.RoleList,
+            rolesCsv = u.Roles,
+            u.Tenant,
+            u.IsActive,
+            u.FailedLoginCount,
+            isLockedOut = u.LockoutEndUtc != null && u.LockoutEndUtc > DateTime.UtcNow,
+            u.LastLoginAt,
+            u.LastLoginIp,
+            u.CreatedAt
+        });
+        return Ok(new { items, total, page, pageSize });
+    }
 
     [HttpPost("users")]
     public async Task<IActionResult> CreateUser([FromBody] UserReq r)
     {
         if (string.IsNullOrWhiteSpace(r.Email) || string.IsNullOrWhiteSpace(r.Password))
             return BadRequest(new { error = "Cần email và mật khẩu." });
+        if (r.Password.Trim().Length < 6)
+            return BadRequest(new { error = "Mật khẩu tối thiểu 6 ký tự." });
+
         var email = r.Email.Trim().ToLowerInvariant();
-        if (await db.Users.AnyAsync(u => u.Email == email)) return BadRequest(new { error = "Email đã tồn tại." });
-        var u = new AppUser { Email = email, FullName = r.FullName ?? "", Roles = r.Roles ?? "", Tenant = r.Tenant, PasswordHash = PasswordHasher.Hash(r.Password) };
-        db.Users.Add(u); await db.SaveChangesAsync();
+        if (await db.Users.AnyAsync(u => u.Email.ToLower() == email))
+            return BadRequest(new { error = "Email đã tồn tại." });
+
+        var u = new AppUser
+        {
+            Email = email,
+            FullName = (r.FullName ?? "").Trim(),
+            Roles = (r.Roles ?? "").Trim(),
+            Tenant = string.IsNullOrWhiteSpace(r.Tenant) ? null : r.Tenant.Trim(),
+            PasswordHash = PasswordHasher.Hash(r.Password),
+            IsActive = r.IsActive ?? true
+        };
+        db.Users.Add(u);
+        audit.Add("USER_CREATED", "AppUser", u.Id.ToString(), "INFO", $"Tạo tài khoản {u.Email} (Roles: {u.Roles}).");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
         return Ok(new { id = u.Id });
+    }
+
+    [HttpPut("users/{id:guid}")]
+    public async Task<IActionResult> UpdateUser(Guid id, [FromBody] UserUpdateReq r)
+    {
+        var u = await db.Users.FirstOrDefaultAsync(x => x.Id == id);
+        if (u == null) return NotFound(new { error = "Không tìm thấy người dùng." });
+
+        if (!string.IsNullOrWhiteSpace(r.Email))
+        {
+            var newEmail = r.Email.Trim().ToLowerInvariant();
+            if (newEmail != u.Email && await db.Users.AnyAsync(x => x.Email.ToLower() == newEmail && x.Id != id))
+                return BadRequest(new { error = "Email đã được sử dụng bởi tài khoản khác." });
+            u.Email = newEmail;
+        }
+        if (r.FullName != null) u.FullName = r.FullName.Trim();
+        if (r.Roles != null) u.Roles = r.Roles.Trim();
+        if (r.Tenant != null) u.Tenant = string.IsNullOrWhiteSpace(r.Tenant) ? null : r.Tenant.Trim();
+        if (r.IsActive.HasValue)
+        {
+            u.IsActive = r.IsActive.Value;
+            if (!u.IsActive) await auth.RevokeAllUserSessionsAsync(u.Id, "UserDeactivated");
+        }
+
+        audit.Add("USER_UPDATED", "AppUser", u.Id.ToString(), "INFO", $"Cập nhật người dùng {u.Email}.");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(new { ok = true });
+    }
+
+    [HttpDelete("users/{id:guid}")]
+    public async Task<IActionResult> DeleteUser(Guid id)
+    {
+        var u = await db.Users.FirstOrDefaultAsync(x => x.Id == id);
+        if (u == null) return NotFound(new { error = "Không tìm thấy người dùng." });
+
+        if (string.Equals(u.Email, User.FindFirst("email")?.Value, StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { error = "Không thể tự xóa tài khoản đang đăng nhập." });
+
+        await auth.RevokeAllUserSessionsAsync(u.Id, "UserDeleted");
+        db.Users.Remove(u);
+        audit.Add("USER_DELETED", "AppUser", id.ToString(), "WARN", $"Xóa tài khoản {u.Email}.");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(new { ok = true });
     }
 
     [HttpPost("users/{id:guid}/toggle")]
@@ -51,32 +174,165 @@ public class ApiV1Controller(AppDbContext db, ICache cache) : ControllerBase
     {
         var u = await db.Users.FirstOrDefaultAsync(x => x.Id == id);
         if (u == null) return NotFound(new { error = "Không tìm thấy." });
-        u.IsActive = !u.IsActive; await db.SaveChangesAsync();
+        u.IsActive = !u.IsActive;
+        if (!u.IsActive)
+        {
+            await auth.RevokeAllUserSessionsAsync(u.Id, "AdminLockedUser");
+            audit.Add("USER_LOCKED", "AppUser", u.Id.ToString(), "WARN", $"Khóa tài khoản {u.Email} và thu hồi toàn bộ phiên.");
+        }
+        else
+        {
+            u.FailedLoginCount = 0;
+            u.LockoutEndUtc = null;
+            audit.Add("USER_UNLOCKED", "AppUser", u.Id.ToString(), "INFO", $"Mở khóa tài khoản {u.Email}.");
+        }
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
         return Ok(new { ok = true, isActive = u.IsActive });
     }
 
+    [HttpPost("users/{id:guid}/reset-password")]
+    public async Task<IActionResult> ResetPassword(Guid id, [FromBody] ResetPwdReq r)
+    {
+        if (string.IsNullOrWhiteSpace(r.NewPassword) || r.NewPassword.Trim().Length < 6)
+            return BadRequest(new { error = "Mật khẩu mới tối thiểu 6 ký tự." });
+
+        var u = await db.Users.FirstOrDefaultAsync(x => x.Id == id);
+        if (u == null) return NotFound(new { error = "Không tìm thấy người dùng." });
+
+        u.PasswordHash = PasswordHasher.Hash(r.NewPassword);
+        u.FailedLoginCount = 0;
+        u.LockoutEndUtc = null;
+        await auth.RevokeAllUserSessionsAsync(u.Id, "PasswordReset");
+        audit.Add("USER_PASSWORD_RESET", "AppUser", u.Id.ToString(), "WARN", $"Đặt lại mật khẩu và thu hồi phiên cho {u.Email}.");
+        await db.SaveChangesAsync();
+        return Ok(new { ok = true });
+    }
+
+    [HttpPost("users/{id:guid}/unlock")]
+    public async Task<IActionResult> UnlockUser(Guid id)
+    {
+        var u = await db.Users.FirstOrDefaultAsync(x => x.Id == id);
+        if (u == null) return NotFound(new { error = "Không tìm thấy người dùng." });
+        u.FailedLoginCount = 0;
+        u.LockoutEndUtc = null;
+        u.IsActive = true;
+        audit.Add("USER_BRUTEFORCE_UNLOCKED", "AppUser", u.Id.ToString(), "INFO", $"Mở khóa brute-force cho {u.Email}.");
+        await db.SaveChangesAsync();
+        return Ok(new { ok = true });
+    }
+
+    // ── Clients CRUD (Tìm kiếm + Lọc + Phân trang + Rotate Secret) ─────────────
     [HttpGet("clients")]
-    public async Task<IActionResult> Clients()
-        => Ok((await db.Clients.OrderBy(c => c.ClientId).ToListAsync()).Select(c => new
+    public async Task<IActionResult> Clients(
+        [FromQuery] string? q,
+        [FromQuery] string? status,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 15)
+    {
+        page = Math.Max(1, page);
+        pageSize = NormalizePageSize(pageSize);
+
+        var query = db.Clients.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(q))
         {
-            c.Id, c.ClientId, c.Name, redirects = c.Redirects, grants = c.Grants, scopes = c.Scopes,
-            c.RequirePkce, isPublic = c.ClientSecretHash == null, c.IsActive
-        }));
+            var term = q.Trim().ToLowerInvariant();
+            query = query.Where(c =>
+                c.ClientId.ToLower().Contains(term) ||
+                c.Name.ToLower().Contains(term) ||
+                c.AllowedGrants.ToLower().Contains(term) ||
+                c.AllowedScopes.ToLower().Contains(term));
+        }
+        if (string.Equals(status, "active", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(c => c.IsActive);
+        else if (string.Equals(status, "inactive", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(c => !c.IsActive);
+
+        var total = await query.CountAsync();
+        var list = await query.OrderBy(c => c.ClientId).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var items = list.Select(c => new
+        {
+            c.Id,
+            c.ClientId,
+            c.Name,
+            c.AppCategory,
+            c.ClientType,
+            redirectUris = c.RedirectUris,
+            redirects = c.Redirects,
+            postLogoutRedirectUris = c.PostLogoutRedirectUris,
+            allowedGrants = c.AllowedGrants,
+            grants = c.Grants,
+            allowedScopes = c.AllowedScopes,
+            scopes = c.Scopes,
+            c.RequirePkce,
+            isPublic = c.ClientSecretHash == null,
+            c.IsActive,
+            c.CreatedAt,
+            c.UpdatedAt
+        });
+        return Ok(new { items, total, page, pageSize });
+    }
 
     [HttpPost("clients")]
     public async Task<IActionResult> CreateClient([FromBody] ClientReq r)
     {
         if (string.IsNullOrWhiteSpace(r.ClientId)) return BadRequest(new { error = "Cần Client ID." });
-        if (await db.Clients.AnyAsync(c => c.ClientId == r.ClientId)) return BadRequest(new { error = "Client ID đã tồn tại." });
+        var cid = r.ClientId.Trim();
+        if (await db.Clients.AnyAsync(c => c.ClientId == cid)) return BadRequest(new { error = "Client ID đã tồn tại." });
+
         var c = new Client
         {
-            ClientId = r.ClientId.Trim(), Name = r.Name ?? r.ClientId, RedirectUris = r.RedirectUris ?? "",
+            ClientId = cid,
+            Name = string.IsNullOrWhiteSpace(r.Name) ? cid : r.Name.Trim(),
+            AppCategory = r.AppCategory,
+            ClientType = string.IsNullOrWhiteSpace(r.ClientType) ? (string.IsNullOrWhiteSpace(r.Secret) ? "SPA_PKCE" : "Confidential_Web") : r.ClientType,
+            RedirectUris = r.RedirectUris ?? "",
+            PostLogoutRedirectUris = r.PostLogoutRedirectUris ?? "",
             AllowedGrants = string.IsNullOrWhiteSpace(r.Grants) ? "authorization_code,refresh_token" : r.Grants!,
             AllowedScopes = string.IsNullOrWhiteSpace(r.Scopes) ? "openid,profile,email" : r.Scopes!,
-            RequirePkce = r.RequirePkce, ClientSecretHash = string.IsNullOrWhiteSpace(r.Secret) ? null : PasswordHasher.Hash(r.Secret!)
+            RequirePkce = r.RequirePkce,
+            ClientSecretHash = string.IsNullOrWhiteSpace(r.Secret) ? null : PasswordHasher.Hash(r.Secret!)
         };
-        db.Clients.Add(c); await db.SaveChangesAsync();
+        db.Clients.Add(c);
+        audit.Add("CLIENT_CREATED", "Client", c.ClientId, "INFO", $"Đăng ký client {c.ClientId} ({c.Name}).");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
         return Ok(new { id = c.Id });
+    }
+
+    [HttpPut("clients/{id:guid}")]
+    public async Task<IActionResult> UpdateClient(Guid id, [FromBody] ClientUpdateReq r)
+    {
+        var c = await db.Clients.FirstOrDefaultAsync(x => x.Id == id);
+        if (c == null) return NotFound(new { error = "Không tìm thấy client." });
+
+        if (!string.IsNullOrWhiteSpace(r.Name)) c.Name = r.Name.Trim();
+        if (r.AppCategory != null) c.AppCategory = r.AppCategory;
+        if (!string.IsNullOrWhiteSpace(r.ClientType)) c.ClientType = r.ClientType;
+        if (r.RedirectUris != null) c.RedirectUris = r.RedirectUris;
+        if (r.PostLogoutRedirectUris != null) c.PostLogoutRedirectUris = r.PostLogoutRedirectUris;
+        if (!string.IsNullOrWhiteSpace(r.Grants)) c.AllowedGrants = r.Grants;
+        if (!string.IsNullOrWhiteSpace(r.Scopes)) c.AllowedScopes = r.Scopes;
+        if (r.RequirePkce.HasValue) c.RequirePkce = r.RequirePkce.Value;
+        if (r.IsActive.HasValue) c.IsActive = r.IsActive.Value;
+        c.UpdatedAt = DateTime.UtcNow;
+
+        audit.Add("CLIENT_UPDATED", "Client", c.ClientId, "INFO", $"Cập nhật cấu hình client {c.ClientId}.");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(new { ok = true });
+    }
+
+    [HttpDelete("clients/{id:guid}")]
+    public async Task<IActionResult> DeleteClient(Guid id)
+    {
+        var c = await db.Clients.FirstOrDefaultAsync(x => x.Id == id);
+        if (c == null) return NotFound(new { error = "Không tìm thấy client." });
+        db.Clients.Remove(c);
+        audit.Add("CLIENT_DELETED", "Client", c.ClientId, "WARN", $"Xóa client {c.ClientId}.");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(new { ok = true });
     }
 
     [HttpPost("clients/{id:guid}/toggle")]
@@ -84,56 +340,608 @@ public class ApiV1Controller(AppDbContext db, ICache cache) : ControllerBase
     {
         var c = await db.Clients.FirstOrDefaultAsync(x => x.Id == id);
         if (c == null) return NotFound(new { error = "Không tìm thấy." });
-        c.IsActive = !c.IsActive; await db.SaveChangesAsync();
+        c.IsActive = !c.IsActive;
+        c.UpdatedAt = DateTime.UtcNow;
+        audit.Add("CLIENT_TOGGLED", "Client", c.ClientId, "INFO", $"Đổi trạng thái client {c.ClientId} -> {(c.IsActive ? "Bật" : "Tắt")}.");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
         return Ok(new { ok = true, isActive = c.IsActive });
     }
 
-    // Bản quyền: mỗi app fleet tự gọi endpoint này khi khởi động (công khai trong Program.cs) để xác thực license
-    // key + tự ghi log lại "ai/ở đâu" đang chạy source code. Không xác thực JWT (app còn chưa có user đăng nhập lúc startup).
+    [HttpPost("clients/{id:guid}/rotate-secret")]
+    public async Task<IActionResult> RotateClientSecret(Guid id)
+    {
+        var c = await db.Clients.FirstOrDefaultAsync(x => x.Id == id);
+        if (c == null) return NotFound(new { error = "Không tìm thấy client." });
+
+        var newSecret = $"sec_{TokenService.NewOpaque()[..28]}";
+        c.ClientSecretHash = PasswordHasher.Hash(newSecret);
+        c.ClientType = "Confidential_Web";
+        c.UpdatedAt = DateTime.UtcNow;
+        audit.Add("CLIENT_SECRET_ROTATED", "Client", c.ClientId, "WARN", $"Xoay Client Secret cho {c.ClientId}.");
+        await db.SaveChangesAsync();
+        return Ok(new { ok = true, clientId = c.ClientId, newSecret });
+    }
+
+    // ── App Licenses & License Check Audit Logs ────────────────────────────────
+    [HttpGet("licenses")]
+    public async Task<IActionResult> Licenses(
+        [FromQuery] string? q,
+        [FromQuery] string? status,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 15)
+    {
+        page = Math.Max(1, page);
+        pageSize = NormalizePageSize(pageSize);
+
+        var now = DateTime.UtcNow;
+        var query = db.Licenses.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLowerInvariant();
+            query = query.Where(l =>
+                l.OwnerName.ToLower().Contains(term) ||
+                l.PlanName.ToLower().Contains(term) ||
+                l.KeyPrefix.ToLower().Contains(term) ||
+                l.AllowedAppSlugs.ToLower().Contains(term));
+        }
+        if (string.Equals(status, "active", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(l => l.IsActive && (l.ExpiresAt == null || l.ExpiresAt > now));
+        else if (string.Equals(status, "expired", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(l => l.IsActive && l.ExpiresAt != null && l.ExpiresAt <= now);
+        else if (string.Equals(status, "revoked", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(l => !l.IsActive);
+
+        var total = await query.CountAsync();
+        var list = await query.OrderByDescending(l => l.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var items = list.Select(l =>
+        {
+            var expired = l.ExpiresAt.HasValue && l.ExpiresAt.Value <= now;
+            return new
+            {
+                l.Id,
+                licenseKeyMasked = SsoExportService.MaskKey(l.LicenseKey),
+                l.KeyPrefix,
+                l.OwnerName,
+                l.PlanName,
+                l.MaxSeats,
+                l.AllowedAppSlugs,
+                l.AllowedHosts,
+                l.Notes,
+                l.IsActive,
+                isExpired = expired,
+                statusLabel = !l.IsActive ? "Đã thu hồi" : expired ? "Hết hạn" : "Hợp lệ",
+                l.CreatedAt,
+                l.UpdatedAt,
+                l.ExpiresAt
+            };
+        });
+        return Ok(new { items, total, page, pageSize });
+    }
+
+    [HttpPost("licenses")]
+    public async Task<IActionResult> IssueLicense([FromBody] LicenseReq r)
+    {
+        if (string.IsNullOrWhiteSpace(r.OwnerName))
+            return BadRequest(new { error = "Cần tên chủ sở hữu / tổ chức." });
+
+        var rawKey = string.IsNullOrWhiteSpace(r.LicenseKey)
+            ? $"MINI-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}-{DateTime.UtcNow:yyyy}"
+            : r.LicenseKey.Trim().ToUpperInvariant();
+
+        if (await db.Licenses.AnyAsync(l => l.LicenseKey == rawKey))
+            return BadRequest(new { error = "License key đã tồn tại." });
+
+        var lic = new AppLicense
+        {
+            LicenseKey = rawKey,
+            KeyPrefix = rawKey.Length >= 4 ? rawKey[..4] : rawKey,
+            OwnerName = r.OwnerName.Trim(),
+            PlanName = string.IsNullOrWhiteSpace(r.PlanName) ? "Standard" : r.PlanName.Trim(),
+            MaxSeats = Math.Max(1, r.MaxSeats ?? 50),
+            AllowedAppSlugs = (r.AllowedAppSlugs ?? "").Trim().ToLowerInvariant(),
+            AllowedHosts = (r.AllowedHosts ?? "").Trim().ToLowerInvariant(),
+            Notes = r.Notes,
+            IsActive = true,
+            ExpiresAt = r.ExpiresAt
+        };
+        db.Licenses.Add(lic);
+        audit.Add("LICENSE_ISSUED", "AppLicense", lic.Id.ToString(), "INFO",
+            $"Cấp bản quyền {SsoExportService.MaskKey(rawKey)} cho {lic.OwnerName} ({lic.PlanName}, {lic.MaxSeats} seats).");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(new { id = lic.Id, licenseKey = rawKey, licenseKeyMasked = SsoExportService.MaskKey(rawKey) });
+    }
+
+    [HttpPut("licenses/{id:guid}")]
+    public async Task<IActionResult> UpdateLicense(Guid id, [FromBody] LicenseReq r)
+    {
+        var lic = await db.Licenses.FirstOrDefaultAsync(l => l.Id == id);
+        if (lic == null) return NotFound(new { error = "Không tìm thấy license." });
+
+        if (!string.IsNullOrWhiteSpace(r.OwnerName)) lic.OwnerName = r.OwnerName.Trim();
+        if (!string.IsNullOrWhiteSpace(r.PlanName)) lic.PlanName = r.PlanName.Trim();
+        if (r.MaxSeats.HasValue) lic.MaxSeats = Math.Max(1, r.MaxSeats.Value);
+        if (r.AllowedAppSlugs != null) lic.AllowedAppSlugs = r.AllowedAppSlugs.Trim().ToLowerInvariant();
+        if (r.AllowedHosts != null) lic.AllowedHosts = r.AllowedHosts.Trim().ToLowerInvariant();
+        if (r.Notes != null) lic.Notes = r.Notes;
+        if (r.ExpiresAt.HasValue || r.ClearExpiry == true) lic.ExpiresAt = r.ClearExpiry == true ? null : r.ExpiresAt;
+        lic.UpdatedAt = DateTime.UtcNow;
+
+        audit.Add("LICENSE_UPDATED", "AppLicense", lic.Id.ToString(), "INFO", $"Cập nhật bản quyền {SsoExportService.MaskKey(lic.LicenseKey)}.");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(new { ok = true });
+    }
+
+    [HttpPost("licenses/{id:guid}/renew")]
+    public async Task<IActionResult> RenewLicense(Guid id, [FromBody] RenewLicenseReq r)
+    {
+        var lic = await db.Licenses.FirstOrDefaultAsync(l => l.Id == id);
+        if (lic == null) return NotFound(new { error = "Không tìm thấy license." });
+
+        var days = Math.Clamp(r.Days ?? 365, 1, 3650);
+        var baseDate = lic.ExpiresAt.HasValue && lic.ExpiresAt.Value > DateTime.UtcNow ? lic.ExpiresAt.Value : DateTime.UtcNow;
+        lic.ExpiresAt = baseDate.AddDays(days);
+        lic.IsActive = true;
+        lic.UpdatedAt = DateTime.UtcNow;
+
+        audit.Add("LICENSE_RENEWED", "AppLicense", lic.Id.ToString(), "INFO",
+            $"Gia hạn bản quyền {SsoExportService.MaskKey(lic.LicenseKey)} thêm {days} ngày tới {lic.ExpiresAt:yyyy-MM-dd}.");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(new { ok = true, expiresAt = lic.ExpiresAt });
+    }
+
+    [HttpPost("licenses/{id:guid}/revoke")]
+    public async Task<IActionResult> RevokeLicense(Guid id)
+    {
+        var lic = await db.Licenses.FirstOrDefaultAsync(l => l.Id == id);
+        if (lic == null) return NotFound(new { error = "Không tìm thấy license." });
+
+        lic.IsActive = !lic.IsActive;
+        lic.UpdatedAt = DateTime.UtcNow;
+        audit.Add(lic.IsActive ? "LICENSE_RESTORED" : "LICENSE_REVOKED", "AppLicense", lic.Id.ToString(),
+            lic.IsActive ? "INFO" : "WARN",
+            $"{(lic.IsActive ? "Khôi phục" : "Thu hồi")} bản quyền {SsoExportService.MaskKey(lic.LicenseKey)}.");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(new { ok = true, isActive = lic.IsActive });
+    }
+
+    [HttpDelete("licenses/{id:guid}")]
+    public async Task<IActionResult> DeleteLicense(Guid id)
+    {
+        var lic = await db.Licenses.FirstOrDefaultAsync(l => l.Id == id);
+        if (lic == null) return NotFound(new { error = "Không tìm thấy license." });
+
+        db.Licenses.Remove(lic);
+        audit.Add("LICENSE_DELETED", "AppLicense", id.ToString(), "WARN", $"Xóa bản quyền {SsoExportService.MaskKey(lic.LicenseKey)}.");
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(new { ok = true });
+    }
+
+    // Public: fleet apps call this on startup
     [HttpPost("license/check")]
+    [AllowAnonymous]
     public async Task<IActionResult> LicenseCheck([FromBody] LicenseCheckReq request)
     {
         var licenseKey = (request.LicenseKey ?? "").Trim();
         var appSlug = (request.AppSlug ?? "").Trim().ToLowerInvariant();
-        var license = string.IsNullOrWhiteSpace(licenseKey) ? null : await db.Licenses.FirstOrDefaultAsync(lic => lic.LicenseKey == licenseKey);
-        bool isValid = license != null && license.IsActive && (license.ExpiresAt == null || license.ExpiresAt > DateTime.UtcNow);
-        var resultMessage = license == null ? "License key không tồn tại."
-            : !license.IsActive ? "License đã bị khoá."
-            : license.ExpiresAt <= DateTime.UtcNow ? "License đã hết hạn."
-            : "OK.";
+        var host = (request.InstanceHost ?? "").Trim().ToLowerInvariant();
+        var license = string.IsNullOrWhiteSpace(licenseKey)
+            ? null
+            : await db.Licenses.FirstOrDefaultAsync(lic => lic.LicenseKey == licenseKey);
+
+        var alertFlag = "Normal";
+        string resultMessage;
+        bool isValid;
+
+        if (license == null)
+        {
+            isValid = false;
+            resultMessage = "License key không tồn tại.";
+            alertFlag = "InvalidKey";
+        }
+        else if (!license.IsActive)
+        {
+            isValid = false;
+            resultMessage = "License đã bị khoá.";
+            alertFlag = "Revoked";
+        }
+        else if (license.ExpiresAt.HasValue && license.ExpiresAt <= DateTime.UtcNow)
+        {
+            isValid = false;
+            resultMessage = "License đã hết hạn.";
+            alertFlag = "Expired";
+        }
+        else if (!string.IsNullOrWhiteSpace(license.AllowedAppSlugs) &&
+                 !license.AllowedAppSlugs.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                     .Contains(appSlug, StringComparer.OrdinalIgnoreCase))
+        {
+            isValid = false;
+            resultMessage = $"License không cấp phép cho ứng dụng '{appSlug}'.";
+            alertFlag = "AppNotAllowed";
+        }
+        else if (!string.IsNullOrWhiteSpace(license.AllowedHosts) &&
+                 !string.IsNullOrWhiteSpace(host) &&
+                 !license.AllowedHosts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                     .Contains(host, StringComparer.OrdinalIgnoreCase))
+        {
+            isValid = false;
+            resultMessage = $"Host '{host}' không nằm trong danh sách được cấp phép.";
+            alertFlag = "ShadowHost";
+        }
+        else if (request.ReportedSeats.HasValue && request.ReportedSeats.Value > license.MaxSeats)
+        {
+            isValid = true;
+            resultMessage = $"OK (Cảnh báo vượt Seat: {request.ReportedSeats}/{license.MaxSeats}).";
+            alertFlag = "OverSeat";
+        }
+        else
+        {
+            isValid = true;
+            resultMessage = "OK.";
+        }
+
         db.LicenseCheckLogs.Add(new LicenseCheckLog
         {
-            LicenseKey = licenseKey, AppSlug = appSlug, InstanceHost = request.InstanceHost,
-            RemoteIp = HttpContext.Connection.RemoteIpAddress?.ToString(), Result = isValid, Message = resultMessage
+            LicenseKey = licenseKey,
+            AppSlug = appSlug,
+            InstanceHost = request.InstanceHost,
+            RemoteIp = HttpContext.Connection.RemoteIpAddress?.ToString(),
+            ReportedSeats = request.ReportedSeats,
+            AlertFlag = alertFlag,
+            Result = isValid,
+            Message = resultMessage
         });
         await db.SaveChangesAsync();
-        return Ok(new { valid = isValid, message = resultMessage, owner = isValid ? license!.OwnerName : null });
+
+        return Ok(new
+        {
+            valid = isValid,
+            message = resultMessage,
+            owner = isValid ? license!.OwnerName : null,
+            plan = isValid ? license!.PlanName : null,
+            maxSeats = isValid ? license!.MaxSeats : (int?)null,
+            alertFlag
+        });
     }
 
     [HttpGet("license/logs")]
-    public async Task<IActionResult> LicenseLogs([FromQuery] string? appSlug, [FromQuery] int take = 100)
+    public async Task<IActionResult> LicenseLogs(
+        [FromQuery] string? appSlug,
+        [FromQuery] string? result,
+        [FromQuery] string? q,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 15)
     {
-        var logsQuery = db.LicenseCheckLogs.OrderByDescending(log => log.CheckedAt).AsQueryable();
-        if (!string.IsNullOrWhiteSpace(appSlug)) logsQuery = logsQuery.Where(log => log.AppSlug == appSlug.Trim().ToLowerInvariant());
-        var logs = await logsQuery.Take(Math.Clamp(take, 1, 500)).ToListAsync();
-        return Ok(logs.Select(log => new { log.AppSlug, log.InstanceHost, log.RemoteIp, log.Result, log.Message, log.CheckedAt }));
+        page = Math.Max(1, page);
+        pageSize = NormalizePageSize(pageSize);
+
+        var query = db.LicenseCheckLogs.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(appSlug))
+            query = query.Where(log => log.AppSlug == appSlug.Trim().ToLowerInvariant());
+        if (string.Equals(result, "valid", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(log => log.Result);
+        else if (string.Equals(result, "invalid", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(log => !log.Result);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLowerInvariant();
+            query = query.Where(log =>
+                log.AppSlug.ToLower().Contains(term) ||
+                (log.InstanceHost != null && log.InstanceHost.ToLower().Contains(term)) ||
+                (log.RemoteIp != null && log.RemoteIp.ToLower().Contains(term)) ||
+                (log.Message != null && log.Message.ToLower().Contains(term)));
+        }
+
+        var total = await query.CountAsync();
+        var logs = await query.OrderByDescending(log => log.CheckedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var items = logs.Select(log => new
+        {
+            log.Id,
+            log.AppSlug,
+            licenseKeyMasked = SsoExportService.MaskKey(log.LicenseKey),
+            log.InstanceHost,
+            log.RemoteIp,
+            log.ReportedSeats,
+            log.AlertFlag,
+            log.Result,
+            log.Message,
+            log.CheckedAt
+        });
+        return Ok(new { items, total, page, pageSize });
     }
 
-    // Thông tin OIDC discovery (để SPA hiển thị hướng dẫn tích hợp).
+    // ── Active Sessions & Security Audit Trail ─────────────────────────────────
+    [HttpGet("sessions")]
+    public async Task<IActionResult> Sessions(
+        [FromQuery] string? q,
+        [FromQuery] bool activeOnly = false,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 15)
+    {
+        page = Math.Max(1, page);
+        pageSize = NormalizePageSize(pageSize);
+
+        var now = DateTime.UtcNow;
+        var query = db.UserSessions.AsNoTracking().AsQueryable();
+        if (activeOnly) query = query.Where(s => s.IsActive && s.ExpiresAt > now);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLowerInvariant();
+            query = query.Where(s =>
+                s.UserEmail.ToLower().Contains(term) ||
+                s.IpAddress.ToLower().Contains(term) ||
+                s.UserAgent.ToLower().Contains(term));
+        }
+
+        var total = await query.CountAsync();
+        var sessions = await query.OrderByDescending(s => s.LastActivityAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var sids = sessions.Select(s => s.Id).ToList();
+        var tokenCounts = await db.RefreshTokens.AsNoTracking()
+            .Where(t => t.SessionId != null && sids.Contains(t.SessionId.Value) && !t.Revoked && t.ExpiresAt > now)
+            .GroupBy(t => t.SessionId!.Value)
+            .Select(g => new { SessionId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.SessionId, x => x.Count);
+
+        var items = sessions.Select(s => new
+        {
+            s.Id,
+            s.UserId,
+            s.UserEmail,
+            s.IpAddress,
+            s.UserAgent,
+            s.CreatedAt,
+            s.LastActivityAt,
+            s.ExpiresAt,
+            s.RevokedAt,
+            s.RevokedReason,
+            s.IsActive,
+            isExpired = s.ExpiresAt <= now,
+            activeRefreshTokens = tokenCounts.TryGetValue(s.Id, out var c) ? c : 0
+        });
+        return Ok(new { items, total, page, pageSize });
+    }
+
+    [HttpPost("sessions/{id:guid}/revoke")]
+    public async Task<IActionResult> RevokeSession(Guid id)
+    {
+        var session = await db.UserSessions.FirstOrDefaultAsync(s => s.Id == id);
+        if (session == null) return NotFound(new { error = "Không tìm thấy phiên." });
+
+        await auth.RevokeSessionAndTokensAsync(id, "AdminRevokedSession");
+        audit.Add("SESSION_REVOKED", "UserSession", id.ToString(), "WARN",
+            $"Admin thu hồi phiên của {session.UserEmail} (IP: {session.IpAddress}).", session.UserId, session.UserEmail);
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(new { ok = true });
+    }
+
+    [HttpPost("sessions/user/{userId:guid}/revoke-all")]
+    public async Task<IActionResult> RevokeAllUserSessions(Guid userId)
+    {
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+        if (user == null) return NotFound(new { error = "Không tìm thấy người dùng." });
+
+        await auth.RevokeAllUserSessionsAsync(userId, "AdminRevokedAllUserSessions");
+        audit.Add("USER_ALL_SESSIONS_REVOKED", "AppUser", userId.ToString(), "WARN",
+            $"Admin thu hồi toàn bộ phiên & refresh token của {user.Email}.", userId, user.Email);
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(new { ok = true });
+    }
+
+    [HttpGet("audit-logs")]
+    public async Task<IActionResult> AuditLogs(
+        [FromQuery] string? q,
+        [FromQuery] string? severity,
+        [FromQuery] string? action,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 15)
+    {
+        page = Math.Max(1, page);
+        pageSize = NormalizePageSize(pageSize);
+
+        var query = db.SecurityAuditLogs.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(severity))
+            query = query.Where(a => a.Severity == severity.Trim().ToUpperInvariant());
+        if (!string.IsNullOrWhiteSpace(action))
+            query = query.Where(a => a.Action.Contains(action.Trim().ToUpperInvariant()));
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLowerInvariant();
+            query = query.Where(a =>
+                a.ActorEmail.ToLower().Contains(term) ||
+                a.Action.ToLower().Contains(term) ||
+                a.TargetType.ToLower().Contains(term) ||
+                a.TargetId.ToLower().Contains(term) ||
+                a.Detail.ToLower().Contains(term) ||
+                a.IpAddress.ToLower().Contains(term));
+        }
+
+        var total = await query.CountAsync();
+        var items = await query.OrderByDescending(a => a.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        return Ok(new { items, total, page, pageSize });
+    }
+
+    // ── OIDC Integration Info ──────────────────────────────────────────────────
     [HttpGet("oidc-info")]
     public IActionResult OidcInfo()
     {
         var iss = $"{Request.Scheme}://{Request.Host}";
         return Ok(new
         {
-            issuer = iss, discovery = $"{iss}/.well-known/openid-configuration", jwks = $"{iss}/.well-known/jwks.json",
-            token = $"{iss}/oauth/token", authorize = $"{iss}/oauth/authorize", userinfo = $"{iss}/oauth/userinfo"
+            issuer = iss,
+            discovery = $"{iss}/.well-known/openid-configuration",
+            jwks = $"{iss}/.well-known/jwks.json",
+            token = $"{iss}/oauth/token",
+            authorize = $"{iss}/oauth/authorize",
+            userinfo = $"{iss}/oauth/userinfo",
+            revoke = $"{iss}/oauth/revoke",
+            logout = $"{iss}/oauth/logout"
         });
     }
+
+    // ── Public Portal Apps (KHÔNG lộ mật khẩu mẫu) ────────────────────────────
+    [HttpGet("portal/apps")]
+    [AllowAnonymous]
+    public async Task<IActionResult> PortalApps([FromQuery] string? scope)
+    {
+        var query = db.EcosystemApps.AsNoTracking().Where(a => a.IsActive);
+        if (string.Equals(scope, "customer", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(a => a.PortalScope == "Customer" || a.PortalScope == "Both");
+
+        var apps = await query.OrderBy(a => a.SortOrder).ThenBy(a => a.Name).ToListAsync();
+        var currentOrigin = $"{Request.Scheme}://{Request.Host}";
+        return Ok(apps.Select(a => new
+        {
+            a.Id,
+            a.Slug,
+            a.Name,
+            a.Cat,
+            a.CatLabel,
+            url = a.Slug == "minisso" ? currentOrigin : a.Url,
+            a.HealthPath,
+            a.Description,
+            a.PortalScope,
+            a.LastHealthStatus,
+            a.LastLatencyMs,
+            a.LastCheckedAt
+        }));
+    }
+
+    [HttpPost("portal/apps/{id:guid}/ping")]
+    [AllowAnonymous]
+    public async Task<IActionResult> PingPortalApp(Guid id, CancellationToken ct)
+    {
+        var app = await db.EcosystemApps.FirstOrDefaultAsync(a => a.Id == id && a.IsActive, ct);
+        if (app == null) return NotFound(new { error = "Không tìm thấy ứng dụng." });
+
+        var targetBase = app.Slug == "minisso" ? $"{Request.Scheme}://{Request.Host}" : app.Url.TrimEnd('/');
+        var healthPath = string.IsNullOrWhiteSpace(app.HealthPath) ? "/healthz" : app.HealthPath;
+        var targetUrl = $"{targetBase}{healthPath}";
+
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var client = httpFactory.CreateClient("PortalHealth");
+            using var resp = await client.GetAsync(targetUrl, ct);
+            started.Stop();
+            var ok = (int)resp.StatusCode is >= 200 and < 400;
+            app.LastHealthStatus = ok ? "Healthy" : $"HTTP {(int)resp.StatusCode}";
+            app.LastLatencyMs = (int)started.ElapsedMilliseconds;
+            app.LastCheckedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+            return Ok(new { ok, status = app.LastHealthStatus, statusCode = (int)resp.StatusCode, ms = app.LastLatencyMs });
+        }
+        catch (Exception ex)
+        {
+            started.Stop();
+            app.LastHealthStatus = "Offline";
+            app.LastLatencyMs = (int)started.ElapsedMilliseconds;
+            app.LastCheckedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+            return Ok(new { ok = false, status = "Offline", note = ex.GetType().Name, ms = app.LastLatencyMs });
+        }
+    }
+
+    private static int NormalizePageSize(int pageSize) => pageSize switch
+    {
+        25 => 25,
+        50 => 50,
+        _ => 15
+    };
 }
 
-public record DashDto(int Users, int ActiveUsers, int Clients, int ActiveTokens, string Issuer);
+public record DashDto(
+    int Users,
+    int ActiveUsers,
+    int Clients,
+    int ActiveClients,
+    int ActiveTokens,
+    int ActiveSessions,
+    int TotalLicenses,
+    int ActiveLicenses,
+    int LicenseChecks24h,
+    int SecurityAlerts24h,
+    string Issuer);
 
-public class UserReq { public string Email { get; set; } = ""; public string Password { get; set; } = ""; public string? FullName { get; set; } public string? Roles { get; set; } public string? Tenant { get; set; } }
-public class ClientReq { public string ClientId { get; set; } = ""; public string? Name { get; set; } public string? RedirectUris { get; set; } public string? Grants { get; set; } public string? Scopes { get; set; } public string? Secret { get; set; } public bool RequirePkce { get; set; } = true; }
-public class LicenseCheckReq { public string? LicenseKey { get; set; } public string? AppSlug { get; set; } public string? InstanceHost { get; set; } }
+public class UserReq
+{
+    public string Email { get; set; } = "";
+    public string Password { get; set; } = "";
+    public string? FullName { get; set; }
+    public string? Roles { get; set; }
+    public string? Tenant { get; set; }
+    public bool? IsActive { get; set; }
+}
+
+public class UserUpdateReq
+{
+    public string? Email { get; set; }
+    public string? FullName { get; set; }
+    public string? Roles { get; set; }
+    public string? Tenant { get; set; }
+    public bool? IsActive { get; set; }
+}
+
+public class ResetPwdReq
+{
+    public string NewPassword { get; set; } = "";
+}
+
+public class ClientReq
+{
+    public string ClientId { get; set; } = "";
+    public string? Name { get; set; }
+    public string? AppCategory { get; set; }
+    public string? ClientType { get; set; }
+    public string? RedirectUris { get; set; }
+    public string? PostLogoutRedirectUris { get; set; }
+    public string? Grants { get; set; }
+    public string? Scopes { get; set; }
+    public string? Secret { get; set; }
+    public bool RequirePkce { get; set; } = true;
+}
+
+public class ClientUpdateReq
+{
+    public string? Name { get; set; }
+    public string? AppCategory { get; set; }
+    public string? ClientType { get; set; }
+    public string? RedirectUris { get; set; }
+    public string? PostLogoutRedirectUris { get; set; }
+    public string? Grants { get; set; }
+    public string? Scopes { get; set; }
+    public bool? RequirePkce { get; set; }
+    public bool? IsActive { get; set; }
+}
+
+public class LicenseReq
+{
+    public string? LicenseKey { get; set; }
+    public string OwnerName { get; set; } = "";
+    public string? PlanName { get; set; }
+    public int? MaxSeats { get; set; }
+    public string? AllowedAppSlugs { get; set; }
+    public string? AllowedHosts { get; set; }
+    public string? Notes { get; set; }
+    public DateTime? ExpiresAt { get; set; }
+    public bool? ClearExpiry { get; set; }
+}
+
+public class RenewLicenseReq
+{
+    public int? Days { get; set; }
+}
+
+public class LicenseCheckReq
+{
+    public string? LicenseKey { get; set; }
+    public string? AppSlug { get; set; }
+    public string? InstanceHost { get; set; }
+    public int? ReportedSeats { get; set; }
+}

@@ -1,7 +1,9 @@
 using System.IdentityModel.Tokens.Jwt;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using MiniSSO.Data;
 using MiniSSO.Services;
@@ -20,12 +22,60 @@ builder.Services.AddDbContext<AppDbContext>(o =>
     if (DbUtil.IsPostgres(conn)) o.UseNpgsql(DbUtil.ToNpgsql(conn));
     else o.UseSqlite(conn);
 });
+
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddHttpClient("PortalHealth", c => { c.Timeout = TimeSpan.FromSeconds(8); });
 builder.Services.AddSingleton<SigningKeyStore>();
+builder.Services.AddSingleton<SeedHostedService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SeedHostedService>());
 builder.Services.AddScoped<TokenService>();
+builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<ISsoExportService, SsoExportService>();
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddCookie(o => { o.LoginPath = "/Account/Login"; o.Cookie.Name = "minisso.sid"; });
+
+builder.Services.AddAuthentication(options =>
+{
+    options.DefaultScheme = "SmartAuth";
+    options.DefaultChallengeScheme = "SmartAuth";
+})
+.AddPolicyScheme("SmartAuth", "Cookie or Bearer JWT", options =>
+{
+    options.ForwardDefaultSelector = ctx =>
+    {
+        var authHeader = ctx.Request.Headers.Authorization.ToString();
+        return authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+            ? JwtBearerDefaults.AuthenticationScheme
+            : CookieAuthenticationDefaults.AuthenticationScheme;
+    };
+})
+.AddCookie(o =>
+{
+    o.LoginPath = "/login";
+    o.Cookie.Name = "minisso.sid";
+    o.Cookie.HttpOnly = true;
+    o.Cookie.SameSite = SameSiteMode.Lax;
+    o.Events = new CookieAuthenticationEvents
+    {
+        OnRedirectToLogin = ctx =>
+        {
+            if (ctx.Request.Path.StartsWithSegments("/api"))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return Task.CompletedTask;
+            }
+            ctx.Response.Redirect(ctx.RedirectUri);
+            return Task.CompletedTask;
+        },
+        OnRedirectToAccessDenied = ctx =>
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        }
+    };
+})
+.AddJwtBearer();
+
+builder.Services.AddSingleton<IConfigureOptions<JwtBearerOptions>, ConfigureJwtBearerOptions>();
 builder.Services.AddAuthorization();
 builder.Services.AddFleetObs();
 builder.Services.AddCors(o => o.AddPolicy("RenderFleet", p => p
@@ -47,24 +97,20 @@ builder.Services.AddCors(o => o.AddPolicy("RenderFleet", p => p
     .AllowAnyHeader()
     .AllowAnyMethod()
     .AllowCredentials()));
-builder.Services.AddControllersWithViews();
-// Sau reverse-proxy (Render terminate TLS): tin X-Forwarded-Proto/Host để Request.Scheme=https → issuer đúng.
+
+builder.Services.AddControllers();
+
+// Sau reverse-proxy (Render terminate TLS): tin X-Forwarded-Proto/Host/For để Request.Scheme=https & IP đúng.
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
-    o.ForwardedHeaders = ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
-    o.KnownNetworks.Clear(); o.KnownProxies.Clear();
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost | ForwardedHeaders.XForwardedFor;
+    o.KnownNetworks.Clear();
+    o.KnownProxies.Clear();
 });
 
 var app = builder.Build();
 app.UseForwardedHeaders();
-using (var scope = app.Services.CreateScope())
-{
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await Seeder.SeedAsync(db);
-
 app.UseFleetObs();
-    await scope.ServiceProvider.GetRequiredService<SigningKeyStore>().EnsureLoadedAsync(db);
-}
 
 app.Use(async (ctx, next) =>
 {
@@ -85,6 +131,7 @@ app.Use(async (ctx, next) =>
     }
     await next();
 });
+
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseCors("RenderFleet");
@@ -93,9 +140,19 @@ app.UseAuthorization();
 
 string Issuer(HttpRequest r) => $"{r.Scheme}://{r.Host}";
 
+IResult ServeSpa(IWebHostEnvironment env)
+{
+    var file = Path.Combine(env.WebRootPath, "index.html");
+    return File.Exists(file)
+        ? Results.File(file, "text/html; charset=utf-8")
+        : Results.NotFound("SPA bundle not built.");
+}
+
 app.MapGet("/healthz", () => "ok");
-app.MapGet("/portal", (IWebHostEnvironment env) => Results.File(Path.Combine(env.WebRootPath, "index.html"), "text/html; charset=utf-8"));
-app.MapGet("/customer", (IWebHostEnvironment env) => Results.File(Path.Combine(env.WebRootPath, "index.html"), "text/html; charset=utf-8"));
+app.MapGet("/portal", ServeSpa);
+app.MapGet("/customer", ServeSpa);
+app.MapGet("/login", ServeSpa);
+app.MapGet("/oauth/consent", ServeSpa);
 
 // ── OIDC discovery ───────────────────────────────────────────────────
 app.MapGet("/.well-known/openid-configuration", (HttpRequest r) =>
@@ -107,18 +164,24 @@ app.MapGet("/.well-known/openid-configuration", (HttpRequest r) =>
         authorization_endpoint = $"{iss}/oauth/authorize",
         token_endpoint = $"{iss}/oauth/token",
         userinfo_endpoint = $"{iss}/oauth/userinfo",
+        revocation_endpoint = $"{iss}/oauth/revoke",
+        end_session_endpoint = $"{iss}/oauth/logout",
         jwks_uri = $"{iss}/.well-known/jwks.json",
         response_types_supported = new[] { "code" },
         grant_types_supported = new[] { "authorization_code", "refresh_token", "password", "client_credentials" },
         scopes_supported = new[] { "openid", "profile", "email", "roles", "api" },
         token_endpoint_auth_methods_supported = new[] { "client_secret_post", "none" },
-        code_challenge_methods_supported = new[] { "S256", "plain" },
+        code_challenge_methods_supported = new[] { "S256" },
         subject_types_supported = new[] { "public" },
         id_token_signing_alg_values_supported = new[] { "RS256" }
     });
 });
 
-app.MapGet("/.well-known/jwks.json", (SigningKeyStore keys) => Results.Ok(new { keys = new[] { keys.Jwk() } }));
+app.MapGet("/.well-known/jwks.json", async (AppDbContext db, SigningKeyStore keys) =>
+{
+    await keys.EnsureLoadedAsync(db);
+    return Results.Ok(new { keys = new[] { keys.Jwk() } });
+});
 
 // ── Token endpoint ───────────────────────────────────────────────────
 app.MapPost("/oauth/token", async (HttpRequest r, AuthService auth) =>
@@ -139,29 +202,84 @@ app.MapPost("/oauth/token", async (HttpRequest r, AuthService auth) =>
 // ── UserInfo (Bearer JWT) ────────────────────────────────────────────
 app.MapGet("/oauth/userinfo", async (HttpRequest r, AppDbContext db, SigningKeyStore keys) =>
 {
-    var auth = r.Headers.Authorization.ToString();
-    if (!auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return Results.Unauthorized();
-    var token = auth["Bearer ".Length..].Trim();
+    await keys.EnsureLoadedAsync(db);
+    var authHeader = r.Headers.Authorization.ToString();
+    if (!authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return Results.Unauthorized();
+    var token = authHeader["Bearer ".Length..].Trim();
     try
     {
-        var handler = new JwtSecurityTokenHandler();
+        var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
         var result = handler.ValidateToken(token, new TokenValidationParameters
         {
-            ValidateIssuer = true, ValidIssuer = Issuer(r),
+            ValidateIssuer = true,
+            ValidIssuer = Issuer(r),
             ValidateAudience = false,
             ValidateLifetime = true,
-            IssuerSigningKey = new RsaSecurityKey(keys.Rsa) { KeyId = keys.Kid },
+            IssuerSigningKey = keys.GetSecurityKey(),
             ValidateIssuerSigningKey = true
         }, out _);
         var sub = result.FindFirst("sub")?.Value;
-        if (!Guid.TryParse(sub, out var uid)) return Results.Ok(new { sub, name = result.FindFirst("name")?.Value });
-        var u = await db.Users.FirstOrDefaultAsync(x => x.Id == uid);
+        if (!Guid.TryParse(sub, out var uid))
+            return Results.Ok(new { sub, name = result.FindFirst("name")?.Value });
+        var u = await db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == uid && x.IsActive);
         if (u == null) return Results.Unauthorized();
         return Results.Ok(new { sub = u.Id, email = u.Email, name = u.FullName, roles = u.RoleList, tenant = u.Tenant });
     }
-    catch { return Results.Unauthorized(); }
+    catch
+    {
+        return Results.Unauthorized();
+    }
 });
 
-app.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Index}/{id?}");
+app.MapControllers();
 app.MapFallbackToFile("index.html");
 app.Run();
+
+internal sealed class ConfigureJwtBearerOptions(SigningKeyStore keyStore) : IConfigureNamedOptions<JwtBearerOptions>
+{
+    public void Configure(string? name, JwtBearerOptions options) => Configure(options);
+
+    public void Configure(JwtBearerOptions options)
+    {
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = false,
+            ValidateAudience = false,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ClockSkew = TimeSpan.FromSeconds(60),
+            NameClaimType = "email",
+            RoleClaimType = "role",
+            IssuerSigningKeyResolver = (_, _, _, _) => new[] { keyStore.GetSecurityKey() }
+        };
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = async ctx =>
+            {
+                var db = ctx.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                await keyStore.EnsureLoadedAsync(db);
+            },
+            OnTokenValidated = async ctx =>
+            {
+                var expectedIssuer = $"{ctx.HttpContext.Request.Scheme}://{ctx.HttpContext.Request.Host}";
+                var iss = ctx.Principal?.FindFirst("iss")?.Value;
+                if (!string.Equals(iss, expectedIssuer, StringComparison.OrdinalIgnoreCase))
+                {
+                    ctx.Fail("invalid_issuer");
+                    return;
+                }
+
+                var sub = ctx.Principal?.FindFirst("sub")?.Value;
+                if (Guid.TryParse(sub, out var uid) && uid != Guid.Empty)
+                {
+                    var db = ctx.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                    var active = await db.Users.AsNoTracking().AnyAsync(u => u.Id == uid && u.IsActive);
+                    if (!active) ctx.Fail("user_inactive");
+                }
+            }
+        };
+    }
+}
+
+public partial class Program { }

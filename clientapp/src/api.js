@@ -1,27 +1,86 @@
 const base = '/api/v1'
-async function req(path, opts = {}) {
-  const res = await fetch(base + path, {
-    headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-    ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined
+
+async function req(url, opts = {}) {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    ...opts,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
   })
-  const text = await res.text(); const data = text ? JSON.parse(text) : null
-  if (!res.ok) throw new Error(data?.error || `Lỗi ${res.status}`)
+  const text = await res.text()
+  let data = null
+  try {
+    data = text ? JSON.parse(text) : null
+  } catch {
+    data = { error: text }
+  }
+  if (!res.ok) {
+    const err = new Error(data?.error || `Lỗi ${res.status}`)
+    err.status = res.status
+    throw err
+  }
   return { data, cache: res.headers.get('X-Cache') }
 }
-export const api = {
-  dashboard: () => req('/dashboard'),
-  users: () => req('/users'),
-  createUser: (b) => req('/users', { method: 'POST', body: b }),
-  toggleUser: (id) => req(`/users/${id}/toggle`, { method: 'POST' }),
-  clients: () => req('/clients'),
-  createClient: (b) => req('/clients', { method: 'POST', body: b }),
-  toggleClient: (id) => req(`/clients/${id}/toggle`, { method: 'POST' }),
-  oidc: () => req('/oidc-info')
+
+function qs(params) {
+  const sp = new URLSearchParams()
+  Object.entries(params || {}).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') sp.set(k, String(v))
+  })
+  const s = sp.toString()
+  return s ? `?${s}` : ''
 }
-export const fmtDate = (s) => s ? new Date(s).toLocaleDateString('vi-VN') : '—'
+
+export const authApi = {
+  me: () => req('/api/auth/me'),
+  login: (b) => req('/api/auth/login', { method: 'POST', body: b }),
+  logout: () => req('/api/auth/logout', { method: 'POST' }),
+  consentInfo: (params) => req(`/api/oauth/consent-info${qs(params)}`),
+  submitConsent: (b) => req('/api/oauth/consent', { method: 'POST', body: b })
+}
+
+export const api = {
+  dashboard: () => req(`${base}/dashboard`),
+
+  users: (params) => req(`${base}/users${qs(params)}`),
+  createUser: (b) => req(`${base}/users`, { method: 'POST', body: b }),
+  updateUser: (id, b) => req(`${base}/users/${id}`, { method: 'PUT', body: b }),
+  deleteUser: (id) => req(`${base}/users/${id}`, { method: 'DELETE' }),
+  toggleUser: (id) => req(`${base}/users/${id}/toggle`, { method: 'POST' }),
+  resetUserPassword: (id, newPassword) => req(`${base}/users/${id}/reset-password`, { method: 'POST', body: { newPassword } }),
+  unlockUser: (id) => req(`${base}/users/${id}/unlock`, { method: 'POST' }),
+
+  clients: (params) => req(`${base}/clients${qs(params)}`),
+  createClient: (b) => req(`${base}/clients`, { method: 'POST', body: b }),
+  updateClient: (id, b) => req(`${base}/clients/${id}`, { method: 'PUT', body: b }),
+  deleteClient: (id) => req(`${base}/clients/${id}`, { method: 'DELETE' }),
+  toggleClient: (id) => req(`${base}/clients/${id}/toggle`, { method: 'POST' }),
+  rotateClientSecret: (id) => req(`${base}/clients/${id}/rotate-secret`, { method: 'POST' }),
+
+  licenses: (params) => req(`${base}/licenses${qs(params)}`),
+  issueLicense: (b) => req(`${base}/licenses`, { method: 'POST', body: b }),
+  updateLicense: (id, b) => req(`${base}/licenses/${id}`, { method: 'PUT', body: b }),
+  renewLicense: (id, days) => req(`${base}/licenses/${id}/renew`, { method: 'POST', body: { days } }),
+  revokeLicense: (id) => req(`${base}/licenses/${id}/revoke`, { method: 'POST' }),
+  deleteLicense: (id) => req(`${base}/licenses/${id}`, { method: 'DELETE' }),
+  licenseLogs: (params) => req(`${base}/license/logs${qs(params)}`),
+
+  sessions: (params) => req(`${base}/sessions${qs(params)}`),
+  revokeSession: (id) => req(`${base}/sessions/${id}/revoke`, { method: 'POST' }),
+  revokeAllUserSessions: (userId) => req(`${base}/sessions/user/${userId}/revoke-all`, { method: 'POST' }),
+  auditLogs: (params) => req(`${base}/audit-logs${qs(params)}`),
+
+  oidc: () => req(`${base}/oidc-info`),
+
+  portalApps: (scope) => req(`${base}/portal/apps${qs({ scope })}`),
+  pingPortalApp: (id) => req(`${base}/portal/apps/${id}/ping`, { method: 'POST' })
+}
 
 export async function downloadExportFile(endpoint, fallbackName) {
   const res = await fetch(`${base}/export/${endpoint}`, { credentials: 'same-origin' })
+  if (res.status === 401 || res.status === 403) {
+    throw new Error('Vui lòng đăng nhập tài khoản Quản trị (Admin) để xuất báo cáo.')
+  }
   if (!res.ok) throw new Error(`Xuất file thất bại (${res.status})`)
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)

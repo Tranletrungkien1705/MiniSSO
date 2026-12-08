@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniSSO.Services;
 
@@ -8,6 +9,7 @@ namespace MiniSSO.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/v1/export")]
+[Authorize(Roles = "Admin")]
 public class ExportController(ISsoExportService exportService) : ControllerBase
 {
     [HttpGet("sso.xlsx")]
