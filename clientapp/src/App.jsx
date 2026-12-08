@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react'
-import { Routes, Route, NavLink, Outlet } from 'react-router-dom'
+import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api, downloadExportFile, fmtDate } from './api'
+import PortalPage from './pages/PortalPage.jsx'
+import CustomerPortalPage from './pages/CustomerPortalPage.jsx'
 
 function Badge({ text, css }) { return <span className={`badge ${css || 'secondary'}`}>{text}</span> }
 function Flash({ msg }) { return msg ? <div className={`flash ${msg.ok ? 'ok' : 'err'}`}>{msg.text}</div> : null }
@@ -18,6 +20,8 @@ function Field({ label, children }) { return <div style={{ flex: 1 }}><label>{la
 
 function Layout() {
   const [exporting, setExporting] = useState('')
+  const { pathname } = useLocation()
+  const isPortal = pathname === '/portal'
   const handleExport = async (type) => {
     if (exporting) return
     setExporting(type)
@@ -35,6 +39,7 @@ function Layout() {
       <nav className="nav"><span className="brand">🔐 MiniSSO</span>
         <NavLink to="/" end>Tổng quan</NavLink><NavLink to="/users">Người dùng</NavLink>
         <NavLink to="/clients">Client OAuth</NavLink><NavLink to="/oidc">Tích hợp OIDC</NavLink>
+        <NavLink to="/portal">Cổng Ứng dụng (Portal)</NavLink>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
           <button
             type="button"
@@ -52,7 +57,7 @@ function Layout() {
           >{exporting === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}</button>
         </div>
       </nav>
-      <div className="wrap"><Outlet /></div>
+      <div className={`wrap ${isPortal ? 'wide' : ''}`}><Outlet /></div>
     </>
   )
 }
@@ -176,13 +181,22 @@ grant_type=password&client_id=...&client_secret=...&username=...&password=...&sc
 }
 
 export default function App() {
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (window.location.hash && window.location.hash.startsWith('#/')) {
+      navigate(window.location.hash.slice(1), { replace: true })
+    }
+  }, [navigate])
+
   return (
     <Routes>
+      <Route path="/customer" element={<CustomerPortalPage />} />
       <Route path="/" element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="users" element={<Users />} />
         <Route path="clients" element={<Clients />} />
         <Route path="oidc" element={<Oidc />} />
+        <Route path="portal" element={<PortalPage />} />
       </Route>
     </Routes>
   )

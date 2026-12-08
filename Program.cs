@@ -94,8 +94,8 @@ app.UseAuthorization();
 string Issuer(HttpRequest r) => $"{r.Scheme}://{r.Host}";
 
 app.MapGet("/healthz", () => "ok");
-app.MapGet("/portal", (IWebHostEnvironment env) => Results.File(Path.Combine(env.WebRootPath, "portal.html"), "text/html; charset=utf-8"));
-app.MapGet("/customer", (IWebHostEnvironment env) => Results.File(Path.Combine(env.WebRootPath, "customer.html"), "text/html; charset=utf-8"));
+app.MapGet("/portal", (IWebHostEnvironment env) => Results.File(Path.Combine(env.WebRootPath, "index.html"), "text/html; charset=utf-8"));
+app.MapGet("/customer", (IWebHostEnvironment env) => Results.File(Path.Combine(env.WebRootPath, "index.html"), "text/html; charset=utf-8"));
 
 // ── OIDC discovery ───────────────────────────────────────────────────
 app.MapGet("/.well-known/openid-configuration", (HttpRequest r) =>
