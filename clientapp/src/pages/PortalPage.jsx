@@ -195,21 +195,42 @@ export default function PortalPage({ authUser = null }) {
     [apps, stateMap]
   )
 
-  const wakeApp = async (id) => {
-    setStateMap((prev) => ({ ...prev, [id]: { status: 'waking' } }))
+  const wakeApp = async (id, allowAutoRecheck = true) => {
+    setStateMap((prev) => ({ ...prev, [id]: { status: 'waking', note: 'Đang ping qua Cloudflare Edge...' } }))
     try {
       const r = await api.pingPortalApp(id)
-      const ok = r.data?.ok
+      const ok = Boolean(r.data?.ok)
       const pending = r.data?.pendingDeploy || r.data?.status === 'Chờ deploy Render'
-      const sleeping = r.data?.sleeping || String(r.data?.status || '').includes('Đang ngủ')
+      const waking = !ok && !pending && (r.data?.waking || r.data?.sleeping || String(r.data?.status || '').includes('Đang'))
       setStateMap((prev) => ({
         ...prev,
-        [id]: { status: ok ? 'ready' : (pending || sleeping ? 'pending' : 'fail'), ms: r.data?.ms, note: r.data?.status }
+        [id]: {
+          status: ok ? 'ready' : (waking ? 'waking' : (pending ? 'pending' : 'fail')),
+          ms: r.data?.ms,
+          note: r.data?.status
+        }
       }))
-      return ok
+      if (waking && allowAutoRecheck) {
+        setTimeout(async () => {
+          try {
+            const r2 = await api.pingPortalApp(id)
+            const ok2 = Boolean(r2.data?.ok)
+            const stillWaking = !ok2 && (r2.data?.waking || r2.data?.sleeping)
+            setStateMap((prev) => ({
+              ...prev,
+              [id]: {
+                status: ok2 ? 'ready' : (stillWaking ? 'pending' : 'fail'),
+                ms: r2.data?.ms,
+                note: ok2 ? 'Healthy' : (stillWaking ? 'Đang khởi động (bấm Kiểm tra lại)' : r2.data?.status)
+              }
+            }))
+          } catch {}
+        }, 14000)
+      }
+      return { ok, waking }
     } catch {
-      setStateMap((prev) => ({ ...prev, [id]: { status: 'pending', note: 'Đang ngủ (Render Free)' } }))
-      return false
+      setStateMap((prev) => ({ ...prev, [id]: { status: 'pending', note: 'Đang đánh thức qua Cloudflare...' } }))
+      return { ok: false, waking: true }
     }
   }
 
@@ -221,26 +242,51 @@ export default function PortalPage({ authUser = null }) {
     apps.forEach((a) => {
       resetMap[a.id] = pendingSlugs.has(a.slug)
         ? { status: 'pending', note: 'Chờ deploy Render' }
-        : { status: 'idle', note: 'Đang chờ kiểm tra...' }
+        : { status: 'idle', note: 'Đang chờ Cloudflare Edge ping...' }
     })
     setStateMap(resetMap)
 
     const liveApps = apps.filter((a) => !pendingSlugs.has(a.slug))
-    showToast(`Đang kiểm tra theo nhóm (chống giới hạn 429) cho ${liveApps.length} dịch vụ đã deploy...`)
+    showToast(`MiniSSO → Cloudflare Edge → kiểm tra & đánh thức ${liveApps.length} container Render...`)
     const queue = [...liveApps]
     let okCount = 0
+    const wakingIds = []
     const workerCount = Math.min(5, queue.length)
     const workers = Array.from({ length: workerCount }, async () => {
       while (queue.length > 0) {
         const nextApp = queue.shift()
         if (!nextApp) break
-        const ok = await wakeApp(nextApp.id)
-        if (ok) okCount++
-        await new Promise((r) => setTimeout(r, 200))
+        const res = await wakeApp(nextApp.id, false)
+        if (res.ok) okCount++
+        else if (res.waking) wakingIds.push(nextApp.id)
+        await new Promise((r) => setTimeout(r, 150))
       }
     })
     await Promise.all(workers)
-    showToast(`Hoàn tất kiểm tra: ${okCount}/${liveApps.length} dịch vụ live phản hồi Healthy (3 app mới chờ deploy Render).`)
+
+    if (wakingIds.length > 0) {
+      showToast(`Đợt 1: ${okCount}/${liveApps.length} sẵn sàng · Cloudflare đang đánh thức ${wakingIds.length} container ngủ, tự kiểm tra lại sau 15s...`)
+      await new Promise((r) => setTimeout(r, 15000))
+      const recheckQueue = [...wakingIds]
+      const recheckWorkers = Array.from({ length: Math.min(5, recheckQueue.length) }, async () => {
+        while (recheckQueue.length > 0) {
+          const id = recheckQueue.shift()
+          if (!id) break
+          const res2 = await wakeApp(id, false)
+          if (res2.ok) okCount++
+          else {
+            setStateMap((prev) => ({
+              ...prev,
+              [id]: { status: 'pending', ms: prev[id]?.ms, note: 'Đang khởi động (Render Free)' }
+            }))
+          }
+          await new Promise((r) => setTimeout(r, 150))
+        }
+      })
+      await Promise.all(recheckWorkers)
+    }
+
+    showToast(`Hoàn tất kiểm tra qua Cloudflare Edge: ${okCount}/${liveApps.length} dịch vụ live phản hồi Healthy (3 app mới chờ deploy Render).`)
   }
 
   const checkSso = async () => {

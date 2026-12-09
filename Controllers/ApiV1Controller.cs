@@ -1026,16 +1026,18 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
                     var root = doc.RootElement;
                     var ok = root.TryGetProperty("ok", out var okEl) && okEl.GetBoolean();
                     var sleeping = root.TryGetProperty("sleeping", out var slEl) && slEl.GetBoolean();
+                    var waking = root.TryGetProperty("waking", out var wkEl) && wkEl.GetBoolean();
                     var statusCode = root.TryGetProperty("statusCode", out var scEl) ? scEl.GetInt32() : 0;
                     var ms = root.TryGetProperty("ms", out var msEl) ? msEl.GetInt32() : (int)started.ElapsedMilliseconds;
+                    var via = root.TryGetProperty("via", out var viaEl) ? viaEl.GetString() : "cloudflare-edge";
                     var statusText = root.TryGetProperty("status", out var stEl) && !string.IsNullOrWhiteSpace(stEl.GetString())
                         ? stEl.GetString()!
-                        : (ok ? "Healthy" : (sleeping ? "Đang ngủ (Render Free)" : $"HTTP {statusCode}"));
+                        : (ok ? "Healthy" : (sleeping || waking ? "Đang đánh thức qua Cloudflare..." : $"HTTP {statusCode}"));
                     app.LastHealthStatus = statusText;
                     app.LastLatencyMs = ms;
                     app.LastCheckedAt = DateTime.UtcNow;
                     await db.SaveChangesAsync(ct);
-                    return Ok(new { ok, status = statusText, statusCode, ms, pendingDeploy = false, sleeping });
+                    return Ok(new { ok, status = statusText, statusCode, ms, pendingDeploy = false, sleeping, waking = waking || sleeping, via });
                 }
             }
 
