@@ -68,55 +68,20 @@ function FirstLoginConsentBanner({ user, onConfirmed }) {
   )
 }
 
-function AdminLayout({ authState, onLogout, onRefreshMe, exportErr }) {
-  const [exporting, setExporting] = useState('')
-  const [localErr, setLocalErr] = useState('')
+function AdminLayout({ authState, onLogout, exportErr }) {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [navFilter, setNavFilter] = useState('')
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const navigate = useNavigate()
 
   const isPortal = pathname === '/portal'
   const isUserSelfRoute = pathname === '/privacy-consent' || pathname === '/identity-hub'
   const isAdmin = !!authState.user?.roles?.includes('Admin')
 
-  useEffect(() => {
-    setMobileNavOpen(false)
-  }, [pathname])
-
-  const resolveRouteExport = (path) => {
-    if (path.startsWith('/portal')) return { scope: 'portal', file: 'vinacore-portal-39-apps', label: 'Cổng 39 Ứng dụng' }
-    if (path.startsWith('/users')) return { scope: 'users', file: 'minisso-nguoi-dung', label: 'Danh sách Người dùng' }
-    if (path.startsWith('/clients')) return { scope: 'clients', file: 'minisso-oidc-clients', label: 'Tenant & Clients OIDC' }
-    if (path.startsWith('/licenses')) return { scope: 'licenses', file: 'minisso-ban-quyen-saas', label: 'Bản quyền SaaS' }
-    if (path.startsWith('/security')) return { scope: 'security', file: 'minisso-nhat-ky-an-ninh', label: 'Phiên & Nhật ký An ninh' }
-    if (path.startsWith('/consents')) return { scope: 'consents', file: 'minisso-dong-thuan-nd13', label: 'Nhật ký NĐ 13/2023' }
-    return { scope: 'sso', file: 'minisso-tong-quan-idp', label: 'Tổng quan MiniSSO' }
-  }
-
-  const handleExport = async (type) => {
-    if (exporting) return
-    setLocalErr('')
-    setExporting(type)
-    const exp = resolveRouteExport(pathname)
-    try {
-      if (type === 'xlsx') await downloadExportFile(`${exp.scope}.xlsx`, `${exp.file}.xlsx`)
-      else await downloadExportFile(`${exp.scope}.pdf`, `${exp.file}.pdf`)
-    } catch (err) {
-      setLocalErr(err?.message || 'Không thể xuất báo cáo')
-    } finally {
-      setExporting('')
-    }
-  }
-
-  const doLogout = async () => {
-    await authApi.logout().catch(() => {})
-    onLogout()
-    navigate('/login', { replace: true })
-  }
-
   const navGroups = [
     {
+      key: 'tier1',
       label: 'Tầng 1 · Tổ chức & Định danh (Input)',
       items: [
         { to: '/', label: 'Tổng quan IdP', end: true },
@@ -126,6 +91,7 @@ function AdminLayout({ authState, onLogout, onRefreshMe, exportErr }) {
       ]
     },
     {
+      key: 'tier2',
       label: 'Tầng 2 · SSO, MFA & Cổng 39 App (Process)',
       items: [
         { to: '/identity-hub', label: 'Xác thực SSO, MFA TOTP & PAT' },
@@ -135,12 +101,14 @@ function AdminLayout({ authState, onLogout, onRefreshMe, exportErr }) {
       ]
     },
     {
+      key: 'tier3',
       label: 'Tầng 3 · Giám sát Phiên & An ninh (Approve)',
       items: [
         { to: '/security', label: 'Phiên, Thu hồi Token & Bảo mật' }
       ]
     },
     {
+      key: 'tier4',
       label: 'Tầng 4 · Bản quyền SaaS & OIDC BI (Finance)',
       items: [
         { to: '/licenses', label: 'Bản quyền SaaS & Seat Overage' },
@@ -148,6 +116,39 @@ function AdminLayout({ authState, onLogout, onRefreshMe, exportErr }) {
       ]
     }
   ]
+
+  const activeGroupKey = navGroups.find((g) => g.items.some((i) => (i.end ? pathname === i.to : pathname.startsWith(i.to))))?.key || 'tier1'
+  const [openGroups, setOpenGroups] = useState(() => ({ [activeGroupKey]: true }))
+
+  useEffect(() => {
+    setMobileNavOpen(false)
+    setOpenGroups((prev) => ({ ...prev, [activeGroupKey]: true }))
+  }, [pathname, activeGroupKey])
+
+  // Direct full-page login redirect when unauthenticated (NEVER show sidebar/menu or login popup)
+  if (authState.loading) {
+    return (
+      <div className="auth-page">
+        <div className="auth-box" style={{ textAlign: 'center' }}>
+          <div className="auth-brand">🔐 Mini<span>SSO</span></div>
+          <p className="muted" style={{ margin: 0 }}>Đang kiểm tra phiên đăng nhập tập trung...</p>
+        </div>
+      </div>
+    )
+  }
+  if (!authState.user) {
+    return <Navigate to={`/login?returnUrl=${encodeURIComponent(pathname + search)}`} replace />
+  }
+
+  const doLogout = async () => {
+    await authApi.logout().catch(() => {})
+    onLogout()
+    navigate('/login', { replace: true })
+  }
+
+  const toggleGroup = (key) => {
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }))
+  }
 
   const q = navFilter.trim().toLowerCase()
   const visibleGroups = q
@@ -164,7 +165,7 @@ function AdminLayout({ authState, onLogout, onRefreshMe, exportErr }) {
         />
       )}
 
-      <aside className={`sidebar${mobileNavOpen ? ' mobile-open' : ''}`} aria-label="Điều hướng MiniSSO">
+      <aside className={`sidebar${sidebarCollapsed ? ' collapsed' : ''}${mobileNavOpen ? ' mobile-open' : ''}`} aria-label="Điều hướng MiniSSO">
         <div className="sidebar-head">
           <div className="brand-block">
             <div className="brand-badge">SSO</div>
@@ -193,22 +194,33 @@ function AdminLayout({ authState, onLogout, onRefreshMe, exportErr }) {
         </div>
 
         <nav className="sidebar-nav">
-          {visibleGroups.map((g) => (
-            <div key={g.label} className="sidebar-group">
-              <div className="sidebar-group-title">{g.label}</div>
-              {g.items.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.end}
-                  onClick={() => setMobileNavOpen(false)}
-                  className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}
+          {visibleGroups.map((g) => {
+            const expanded = Boolean(q) || Boolean(openGroups[g.key])
+            return (
+              <div key={g.key} className="sidebar-group">
+                <button
+                  type="button"
+                  className="sidebar-group-title"
+                  aria-expanded={expanded}
+                  onClick={() => toggleGroup(g.key)}
                 >
-                  <span>{item.label}</span>
-                </NavLink>
-              ))}
-            </div>
-          ))}
+                  <span>{g.label}</span>
+                  <span className="sidebar-group-chev">{expanded ? '▾' : '▸'}</span>
+                </button>
+                {expanded && g.items.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    onClick={() => setMobileNavOpen(false)}
+                    className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}
+                  >
+                    <span>{item.label}</span>
+                  </NavLink>
+                ))}
+              </div>
+            )
+          })}
         </nav>
       </aside>
 
@@ -224,38 +236,35 @@ function AdminLayout({ authState, onLogout, onRefreshMe, exportErr }) {
             >
               ☰
             </button>
+            <button
+              type="button"
+              className="vc-sidebar-toggle-btn"
+              title={sidebarCollapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
+              aria-label={sidebarCollapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
+              onClick={() => setSidebarCollapsed((v) => !v)}
+            >
+              {sidebarCollapsed ? '☰' : '⇄'}
+            </button>
             <div className="vc-topbar-title">
               MiniSSO · Identity Provider &amp; NĐ 13/2023
             </div>
           </div>
 
           <div className="vc-topbar-actions">
-            <ExportToolbarButtons exporting={exporting} onExport={handleExport} />
-            {authState.user ? (
-              <>
-                <Link to="/privacy-consent" className="nav-user" style={{ color: '#0f766e', background: '#f0fdfa', border: '1px solid #99f6e4' }}>
-                  {authState.user.email}
-                </Link>
-                <button type="button" className="btn sm gray" onClick={doLogout}>Đăng xuất</button>
-              </>
-            ) : (
-              <>
-                <Link className="btn sm" to="/login">Đăng nhập</Link>
-                <Link className="btn sm ghost" to="/register">Đăng ký</Link>
-              </>
-            )}
+            <Link to="/privacy-consent" className="nav-user" style={{ color: '#0f766e', background: '#f0fdfa', border: '1px solid #99f6e4' }}>
+              {authState.user.tenant ? `[${authState.user.tenant}] ` : ''}{authState.user.email}
+            </Link>
+            <button type="button" className="btn sm gray" onClick={doLogout}>Đăng xuất</button>
           </div>
         </header>
 
         <main className={`wrap ${isPortal ? 'wide' : ''}`}>
-          {(localErr || exportErr) && <Flash msg={{ ok: false, text: localErr || exportErr }} />}
+          {exportErr && <Flash msg={{ ok: false, text: exportErr }} />}
 
-          {!authState.loading && !isPortal && !isUserSelfRoute && (!authState.user || !isAdmin) ? (
+          {!isPortal && !isUserSelfRoute && !isAdmin ? (
             <AdminGate user={authState.user} onLogout={doLogout} />
-          ) : !authState.loading && isUserSelfRoute && !authState.user ? (
-            <Navigate to={`/login?returnUrl=${encodeURIComponent(pathname)}`} replace />
           ) : (
-            <Outlet context={{ handleExport, exporting }} />
+            <Outlet />
           )}
         </main>
       </div>
@@ -547,13 +556,13 @@ export default function App() {
     refreshMe()
   }, [])
 
-  const triggerExport = async (type) => {
+  const triggerExport = async (type, scope = 'sso', fileBase = 'minisso-report') => {
     if (exporting) return
     setExportErr('')
     setExporting(type)
     try {
-      if (type === 'xlsx') await downloadExportFile('sso.xlsx', 'minisso-report.xlsx')
-      else await downloadExportFile('sso.pdf', 'minisso-report.pdf')
+      if (type === 'xlsx') await downloadExportFile(`${scope}.xlsx`, `${fileBase}.xlsx`)
+      else await downloadExportFile(`${scope}.pdf`, `${fileBase}.pdf`)
     } catch (err) {
       setExportErr(err?.message || 'Không thể xuất báo cáo')
     } finally {
@@ -568,15 +577,15 @@ export default function App() {
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/oauth/consent" element={<ConsentPage />} />
         <Route path="/customer" element={<CustomerPortalPage />} />
-        <Route path="/" element={<AdminLayout authState={authState} exportErr={exportErr} onRefreshMe={refreshMe} onLogout={() => setAuthState({ loading: false, user: null })} />}>
-          <Route index element={<Dashboard authState={authState} onExport={triggerExport} exporting={exporting} />} />
-          <Route path="users" element={<UsersPage onExport={triggerExport} exporting={exporting} />} />
-          <Route path="clients" element={<ClientsPage onExport={triggerExport} exporting={exporting} />} />
-          <Route path="licenses" element={<LicensesPage onExport={triggerExport} exporting={exporting} />} />
-          <Route path="security" element={<SecurityPage onExport={triggerExport} exporting={exporting} />} />
-          <Route path="consents" element={<AdminConsentsPage onExport={triggerExport} exporting={exporting} />} />
+        <Route path="/" element={<AdminLayout authState={authState} exportErr={exportErr} onLogout={() => setAuthState({ loading: false, user: null })} />}>
+          <Route index element={<Dashboard authState={authState} onExport={(t) => triggerExport(t, 'sso', 'minisso-tong-quan-idp')} exporting={exporting} />} />
+          <Route path="users" element={<UsersPage onExport={(t) => triggerExport(t, 'users', 'minisso-nguoi-dung')} exporting={exporting} />} />
+          <Route path="clients" element={<ClientsPage onExport={(t) => triggerExport(t, 'clients', 'minisso-oidc-clients')} exporting={exporting} />} />
+          <Route path="licenses" element={<LicensesPage onExport={(t) => triggerExport(t, 'licenses', 'minisso-ban-quyen-saas')} exporting={exporting} />} />
+          <Route path="security" element={<SecurityPage onExport={(t) => triggerExport(t, 'security', 'minisso-nhat-ky-an-ninh')} exporting={exporting} />} />
+          <Route path="consents" element={<AdminConsentsPage onExport={(t) => triggerExport(t, 'consents', 'minisso-dong-thuan-nd13')} exporting={exporting} />} />
           <Route path="oidc" element={<OidcPage />} />
-          <Route path="portal" element={<PortalPage />} />
+          <Route path="portal" element={<PortalPage authUser={authState.user} />} />
           <Route path="privacy-consent" element={<PrivacyConsentPage authUser={authState.user} initialTab="consent" onConsentUpdated={refreshMe} />} />
           <Route path="identity-hub" element={<PrivacyConsentPage authUser={authState.user} initialTab="mfa" onConsentUpdated={refreshMe} />} />
         </Route>

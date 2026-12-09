@@ -36,8 +36,8 @@ a { color: var(--brand); text-decoration: none; }
   overflow-x: clip;
 }
 .sidebar {
-  width: 256px;
-  flex: 0 0 256px;
+  width: 260px;
+  flex: 0 0 260px;
   background: #0f172a;
   color: #e2e8f0;
   border-right: 1px solid #1e293b;
@@ -47,6 +47,13 @@ a { color: var(--brand); text-decoration: none; }
   position: sticky;
   top: 0;
   overflow-y: auto;
+  transition: width .18s ease, flex-basis .18s ease;
+}
+.sidebar.collapsed {
+  width: 0;
+  flex: 0 0 0;
+  border-right: none;
+  overflow: hidden;
 }
 .sidebar-head {
   display: flex;
@@ -74,11 +81,23 @@ a { color: var(--brand); text-decoration: none; }
   background: #1e293b; border-color: #334155; color: #f8fafc; font-size: 13px; padding: 7px 10px;
 }
 .sidebar-nav { padding: 6px 10px 20px; }
-.sidebar-group { margin-top: 10px; }
+.sidebar-group { margin-top: 8px; }
 .sidebar-group-title {
-  font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
-  color: #64748b; padding: 4px 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  width: 100%; border: none; background: transparent; cursor: pointer; text-align: left;
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
+  color: #94a3b8; padding: 6px 8px; border-radius: 6px; font-family: inherit;
+  transition: background .12s, color .12s;
 }
+.sidebar-group-title:hover { background: rgba(148,163,184,0.12); color: #e2e8f0; }
+.sidebar-group-chev { font-size: 11px; flex-shrink: 0; opacity: 0.75; }
+.vc-sidebar-toggle-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; flex: 0 0 36px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: #fff; color: var(--ink); font-size: 16px; cursor: pointer;
+}
+.vc-sidebar-toggle-btn:hover { background: #f8fafc; border-color: #cbd5e1; }
 .sidebar-link {
   display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px;
   color: #cbd5e1; font-size: 13.5px; font-weight: 500; margin-bottom: 2px;

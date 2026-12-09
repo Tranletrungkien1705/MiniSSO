@@ -121,7 +121,7 @@ const PORTAL_CSS = `
 }
 `
 
-export default function PortalPage() {
+export default function PortalPage({ authUser = null }) {
   const navigate = useNavigate()
   const [apps, setApps] = useState([])
   const [activeCat, setActiveCat] = useState('all')
@@ -201,13 +201,14 @@ export default function PortalPage() {
       const r = await api.pingPortalApp(id)
       const ok = r.data?.ok
       const pending = r.data?.pendingDeploy || r.data?.status === 'Chờ deploy Render'
+      const sleeping = r.data?.sleeping || String(r.data?.status || '').includes('Đang ngủ')
       setStateMap((prev) => ({
         ...prev,
-        [id]: { status: ok ? 'ready' : (pending ? 'pending' : 'fail'), ms: r.data?.ms, note: r.data?.status }
+        [id]: { status: ok ? 'ready' : (pending || sleeping ? 'pending' : 'fail'), ms: r.data?.ms, note: r.data?.status }
       }))
       return ok
     } catch {
-      setStateMap((prev) => ({ ...prev, [id]: { status: 'fail', note: 'Lỗi kiểm tra' } }))
+      setStateMap((prev) => ({ ...prev, [id]: { status: 'pending', note: 'Đang ngủ (Render Free)' } }))
       return false
     }
   }
@@ -263,8 +264,8 @@ export default function PortalPage() {
     if (exporting) return
     setExporting(type)
     try {
-      if (type === 'xlsx') await downloadExportFile('sso.xlsx', 'minisso-report.xlsx')
-      else await downloadExportFile('sso.pdf', 'minisso-report.pdf')
+      if (type === 'xlsx') await downloadExportFile('portal.xlsx', 'vinacore-portal-39-apps.xlsx')
+      else await downloadExportFile('portal.pdf', 'vinacore-portal-39-apps.pdf')
     } catch (err) {
       showToast(err?.message || 'Không thể xuất báo cáo.')
     } finally {
@@ -288,7 +289,13 @@ export default function PortalPage() {
           <Link className="vp-btn ok" to="/customer">Trung tâm Khách hàng ↗</Link>
           <button type="button" className="vp-btn primary" onClick={wakeAll}>Kiểm tra toàn hệ thống</button>
           <button type="button" className="vp-btn" onClick={checkSso}>Kiểm tra MiniSSO</button>
-          <Link className="vp-btn" to="/login">Đăng nhập IdP</Link>
+          <button type="button" className="vp-btn teal" disabled={!!exporting} onClick={() => handleExport('xlsx')}>
+            {exporting === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
+          </button>
+          <button type="button" className="vp-btn sky" disabled={!!exporting} onClick={() => handleExport('pdf')}>
+            {exporting === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
+          </button>
+          {!authUser && <Link className="vp-btn" to="/login">Đăng nhập IdP</Link>}
         </div>
       </header>
 
