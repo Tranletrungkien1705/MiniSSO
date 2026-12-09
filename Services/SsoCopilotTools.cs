@@ -55,10 +55,10 @@ public sealed class ListPortalServices39Tool(IServiceScopeFactory scopeFactory) 
 {
     private static readonly HashSet<string> StopWords = new(StringComparer.OrdinalIgnoreCase)
     {
-        "liet", "ke", "39", "app", "apps", "ung", "dung", "portal", "vinacore",
+        "liet", "ke", "39", "app", "apps", "ung", "dung", "portal", "vinacore", "minisso", "mini", "cloud",
         "he", "sinh", "thai", "danh", "sach", "muc", "dich", "vu", "cong", "hien", "thi", "xem", "tat", "ca",
         "tren", "trong", "cac", "cho", "toi", "biet", "kiem", "tra", "suc", "khoe", "thong", "tin",
-        "toan", "bo", "cua", "nay", "nao", "dang", "hoat", "dong", "xin", "chao", "hay", "giup"
+        "toan", "bo", "cua", "nay", "nao", "dang", "hoat", "dong", "xin", "chao", "hay", "giup", "nhom"
     };
 
     public string Name => "list_portal_services_39";

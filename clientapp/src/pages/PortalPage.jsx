@@ -152,10 +152,11 @@ export default function PortalPage() {
         const initial = {}
         list.forEach((a) => {
           if (a.lastHealthStatus) {
+            const isPending = a.lastHealthStatus === 'Chờ deploy Render' || a.slug === 'miniveloca' || a.slug === 'minihcc' || a.slug === 'minidevhub'
             initial[a.id] = {
-              status: a.lastHealthStatus === 'Healthy' ? 'ready' : 'fail',
+              status: a.lastHealthStatus === 'Healthy' ? 'ready' : (isPending ? 'pending' : 'fail'),
               ms: a.lastLatencyMs,
-              note: a.lastHealthStatus
+              note: isPending ? 'Chờ deploy Render' : a.lastHealthStatus
             }
           }
         })
@@ -213,22 +214,32 @@ export default function PortalPage() {
 
   const wakeAll = async () => {
     if (!apps.length) return
-    showToast(`Đang kiểm tra theo nhóm (tối ưu chống giới hạn 429) cho ${apps.length} dịch vụ...`)
-    // Run concurrency-limited batches (3 concurrent + 300ms spacing) to avoid Render WAF HTTP 429 bursts
-    const queue = [...apps]
+    const pendingSlugs = new Set(['miniveloca', 'minihcc', 'minidevhub'])
+    // Immediately clear stale status badges before probing
+    const resetMap = {}
+    apps.forEach((a) => {
+      resetMap[a.id] = pendingSlugs.has(a.slug)
+        ? { status: 'pending', note: 'Chờ deploy Render' }
+        : { status: 'idle', note: 'Đang chờ kiểm tra...' }
+    })
+    setStateMap(resetMap)
+
+    const liveApps = apps.filter((a) => !pendingSlugs.has(a.slug))
+    showToast(`Đang kiểm tra theo nhóm (chống giới hạn 429) cho ${liveApps.length} dịch vụ đã deploy...`)
+    const queue = [...liveApps]
     let okCount = 0
-    const workerCount = Math.min(3, queue.length)
+    const workerCount = Math.min(5, queue.length)
     const workers = Array.from({ length: workerCount }, async () => {
       while (queue.length > 0) {
         const nextApp = queue.shift()
         if (!nextApp) break
         const ok = await wakeApp(nextApp.id)
         if (ok) okCount++
-        await new Promise((r) => setTimeout(r, 300))
+        await new Promise((r) => setTimeout(r, 200))
       }
     })
     await Promise.all(workers)
-    showToast(`Hoàn tất kiểm tra: ${okCount}/${apps.length} dịch vụ phản hồi Healthy.`)
+    showToast(`Hoàn tất kiểm tra: ${okCount}/${liveApps.length} dịch vụ live phản hồi Healthy (3 app mới chờ deploy Render).`)
   }
 
   const checkSso = async () => {

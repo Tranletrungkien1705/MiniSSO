@@ -205,13 +205,28 @@ public static class Seeder
                 db.EcosystemApps.Add(def);
                 appsChanged = true;
             }
-            else if (def.Slug is "miniveloca" or "minihcc" or "minidevhub"
-                     && (cur.Description != def.Description || cur.CatLabel != def.CatLabel || cur.Cat != def.Cat))
+            else
             {
-                cur.Description = def.Description;
-                cur.Cat = def.Cat;
-                cur.CatLabel = def.CatLabel;
-                appsChanged = true;
+                if (def.Slug is "miniveloca" or "minihcc" or "minidevhub")
+                {
+                    if (cur.Description != def.Description || cur.CatLabel != def.CatLabel || cur.Cat != def.Cat)
+                    {
+                        cur.Description = def.Description;
+                        cur.Cat = def.Cat;
+                        cur.CatLabel = def.CatLabel;
+                        appsChanged = true;
+                    }
+                    if (cur.LastHealthStatus is "HTTP 404" or "Offline" or null)
+                    {
+                        cur.LastHealthStatus = "Chờ deploy Render";
+                        appsChanged = true;
+                    }
+                }
+                else if (cur.LastHealthStatus == "HTTP 429")
+                {
+                    cur.LastHealthStatus = null;
+                    appsChanged = true;
+                }
             }
         }
         if (appsChanged)

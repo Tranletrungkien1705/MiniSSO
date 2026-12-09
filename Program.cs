@@ -32,7 +32,7 @@ builder.Services.AddDbContext<AppDbContext>((sp, o) =>
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddHttpClient("PortalHealth", c =>
 {
-    c.Timeout = TimeSpan.FromSeconds(12);
+    c.Timeout = TimeSpan.FromSeconds(6);
     c.DefaultRequestHeaders.UserAgent.ParseAdd("VinaCore-PortalHealth/1.3");
 });
 builder.Services.AddSingleton<SigningKeyStore>();
