@@ -977,6 +977,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         var app = await db.EcosystemApps.FirstOrDefaultAsync(a => a.Id == id && a.IsActive, ct);
         if (app == null) return NotFound(new { error = "Không tìm thấy ứng dụng." });
 
+        var isPendingDeploy = app.Slug is "miniveloca" or "minihcc" or "minidevhub";
         var targetBase = app.Slug == "minisso" ? $"{Request.Scheme}://{Request.Host}" : app.Url.TrimEnd('/');
         var healthPath = string.IsNullOrWhiteSpace(app.HealthPath) ? "/healthz" : app.HealthPath;
         var targetUrl = $"{targetBase}{healthPath}";
@@ -985,23 +986,35 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         try
         {
             var client = httpFactory.CreateClient("PortalHealth");
-            using var resp = await client.GetAsync(targetUrl, ct);
+            HttpResponseMessage? resp = null;
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                resp?.Dispose();
+                resp = await client.GetAsync(targetUrl, ct);
+                var code = (int)resp.StatusCode;
+                if (code != 429 && code != 502 && code != 503) break;
+                if (attempt == 0) await Task.Delay(1200, ct);
+            }
+            using var finalResp = resp!;
             started.Stop();
-            var ok = (int)resp.StatusCode is >= 200 and < 400;
-            app.LastHealthStatus = ok ? "Healthy" : $"HTTP {(int)resp.StatusCode}";
+            var statusCode = (int)finalResp.StatusCode;
+            var ok = statusCode is >= 200 and < 400;
+            app.LastHealthStatus = ok
+                ? "Healthy"
+                : (isPendingDeploy && statusCode == 404 ? "Chờ deploy Render" : $"HTTP {statusCode}");
             app.LastLatencyMs = (int)started.ElapsedMilliseconds;
             app.LastCheckedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
-            return Ok(new { ok, status = app.LastHealthStatus, statusCode = (int)resp.StatusCode, ms = app.LastLatencyMs });
+            return Ok(new { ok, status = app.LastHealthStatus, statusCode, ms = app.LastLatencyMs, pendingDeploy = isPendingDeploy && statusCode == 404 });
         }
         catch (Exception ex)
         {
             started.Stop();
-            app.LastHealthStatus = "Offline";
+            app.LastHealthStatus = isPendingDeploy ? "Chờ deploy Render" : "Offline";
             app.LastLatencyMs = (int)started.ElapsedMilliseconds;
             app.LastCheckedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
-            return Ok(new { ok = false, status = "Offline", note = ex.GetType().Name, ms = app.LastLatencyMs });
+            return Ok(new { ok = false, status = app.LastHealthStatus, note = ex.GetType().Name, ms = app.LastLatencyMs, pendingDeploy = isPendingDeploy });
         }
     }
 

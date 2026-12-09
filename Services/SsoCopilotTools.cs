@@ -56,7 +56,9 @@ public sealed class ListPortalServices39Tool(IServiceScopeFactory scopeFactory) 
     private static readonly HashSet<string> StopWords = new(StringComparer.OrdinalIgnoreCase)
     {
         "liet", "ke", "39", "app", "apps", "ung", "dung", "portal", "vinacore",
-        "he", "sinh", "thai", "danh", "sach", "muc", "dich", "vu", "cong", "hien", "thi", "xem", "tat", "ca"
+        "he", "sinh", "thai", "danh", "sach", "muc", "dich", "vu", "cong", "hien", "thi", "xem", "tat", "ca",
+        "tren", "trong", "cac", "cho", "toi", "biet", "kiem", "tra", "suc", "khoe", "thong", "tin",
+        "toan", "bo", "cua", "nay", "nao", "dang", "hoat", "dong", "xin", "chao", "hay", "giup"
     };
 
     public string Name => "list_portal_services_39";
@@ -120,7 +122,7 @@ public sealed class ListPortalServices39Tool(IServiceScopeFactory scopeFactory) 
             .Take(5);
 
         string[] columns = ["Slug", "Tên ứng dụng", "Nhóm nghiệp vụ", "Phạm vi Portal", "Health Status"];
-        var rows = filtered.Take(20).Select(a => (IReadOnlyList<string>)new[]
+        var rows = filtered.Take(40).Select(a => (IReadOnlyList<string>)new[]
         {
             a.Slug,
             a.Name,
@@ -139,8 +141,8 @@ public sealed class ListPortalServices39Tool(IServiceScopeFactory scopeFactory) 
                 Rows: rows),
             ExportLinks:
             [
-                new CopilotExportLink("Xuất Excel (.xlsx)", "xlsx", "/api/v1/export/sso.xlsx"),
-                new CopilotExportLink("In PDF (.pdf)", "pdf", "/api/v1/export/sso.pdf")
+                new CopilotExportLink("Xuất Excel Portal (.xlsx)", "xlsx", "/api/v1/export/portal.xlsx"),
+                new CopilotExportLink("In PDF Portal (.pdf)", "pdf", "/api/v1/export/portal.pdf")
             ]);
     }
 }

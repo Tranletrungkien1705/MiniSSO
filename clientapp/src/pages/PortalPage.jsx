@@ -199,9 +199,10 @@ export default function PortalPage() {
     try {
       const r = await api.pingPortalApp(id)
       const ok = r.data?.ok
+      const pending = r.data?.pendingDeploy || r.data?.status === 'Chờ deploy Render'
       setStateMap((prev) => ({
         ...prev,
-        [id]: { status: ok ? 'ready' : 'fail', ms: r.data?.ms, note: r.data?.status }
+        [id]: { status: ok ? 'ready' : (pending ? 'pending' : 'fail'), ms: r.data?.ms, note: r.data?.status }
       }))
       return ok
     } catch {
@@ -211,9 +212,22 @@ export default function PortalPage() {
   }
 
   const wakeAll = async () => {
-    showToast(`Đang kiểm tra trạng thái thực tế ${apps.length} dịch vụ...`)
-    const results = await Promise.allSettled(apps.map((a) => wakeApp(a.id)))
-    const okCount = results.filter((r) => r.status === 'fulfilled' && r.value).length
+    if (!apps.length) return
+    showToast(`Đang kiểm tra theo nhóm (tối ưu chống giới hạn 429) cho ${apps.length} dịch vụ...`)
+    // Run concurrency-limited batches (3 concurrent + 300ms spacing) to avoid Render WAF HTTP 429 bursts
+    const queue = [...apps]
+    let okCount = 0
+    const workerCount = Math.min(3, queue.length)
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (queue.length > 0) {
+        const nextApp = queue.shift()
+        if (!nextApp) break
+        const ok = await wakeApp(nextApp.id)
+        if (ok) okCount++
+        await new Promise((r) => setTimeout(r, 300))
+      }
+    })
+    await Promise.all(workers)
     showToast(`Hoàn tất kiểm tra: ${okCount}/${apps.length} dịch vụ phản hồi Healthy.`)
   }
 
@@ -263,12 +277,6 @@ export default function PortalPage() {
           <Link className="vp-btn ok" to="/customer">Trung tâm Khách hàng ↗</Link>
           <button type="button" className="vp-btn primary" onClick={wakeAll}>Kiểm tra toàn hệ thống</button>
           <button type="button" className="vp-btn" onClick={checkSso}>Kiểm tra MiniSSO</button>
-          <button type="button" className="vp-btn teal" disabled={!!exporting} onClick={() => handleExport('xlsx')}>
-            {exporting === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
-          </button>
-          <button type="button" className="vp-btn sky" disabled={!!exporting} onClick={() => handleExport('pdf')}>
-            {exporting === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
-          </button>
           <Link className="vp-btn" to="/login">Đăng nhập IdP</Link>
         </div>
       </header>
@@ -363,9 +371,9 @@ export default function PortalPage() {
                     <div className="vp-app-name">
                       <span>{a.name}</span>
                       <span className="vp-cat-tag">{a.catLabel}</span>
-                      {a.description?.includes('[Sắp triển khai') && (
+                      {(a.description?.includes('[Sắp triển khai') || a.description?.includes('[Nội bộ / Sẵn sàng GitHub]')) && (
                         <span className="vp-cat-tag" style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#fcd34d' }}>
-                          Sắp triển khai / Nội bộ
+                          Sẵn sàng GitHub / Nội bộ
                         </span>
                       )}
                     </div>
@@ -373,6 +381,8 @@ export default function PortalPage() {
                       <span className="vp-status waking"><span className="dot" />Đang kiểm tra...</span>
                     ) : st.status === 'ready' ? (
                       <span className="vp-status ready"><span className="dot" />Sẵn sàng ({st.ms ?? 0}ms)</span>
+                    ) : st.status === 'pending' ? (
+                      <span className="vp-status waking"><span className="dot" />{st.note || 'Chờ deploy Render'}</span>
                     ) : st.status === 'fail' ? (
                       <span className="vp-status fail"><span className="dot" />{st.note || 'Offline'}</span>
                     ) : (

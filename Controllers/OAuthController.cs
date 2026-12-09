@@ -25,6 +25,30 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
         ["api"] = "Gọi API hệ sinh thái thay mặt bạn"
     };
 
+    public static bool IsAllowedRedirectUri(Client client, string? redirectUri)
+    {
+        if (string.IsNullOrWhiteSpace(redirectUri)) return false;
+        if (client.Redirects.Contains(redirectUri)) return true;
+        if (!string.Equals(client.ClientId, "vinacore-fleet-sso", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (!Uri.TryCreate(redirectUri, UriKind.Absolute, out var uri)) return false;
+        var host = uri.Host.ToLowerInvariant();
+        var pathOk = uri.AbsolutePath.Equals("/auth/callback", StringComparison.OrdinalIgnoreCase);
+        if (!pathOk) return false;
+        if (uri.Scheme == "https" && (host.EndsWith(".onrender.com") || host.EndsWith(".pages.dev"))) return true;
+        if (uri.Scheme is "http" or "https" && host is "localhost" or "127.0.0.1") return true;
+        return false;
+    }
+
+    public static bool IsAllowedPostLogoutUri(string? uriStr)
+    {
+        if (string.IsNullOrWhiteSpace(uriStr) || !Uri.TryCreate(uriStr, UriKind.Absolute, out var uri)) return false;
+        var host = uri.Host.ToLowerInvariant();
+        if (uri.Scheme == "https" && (host.EndsWith(".onrender.com") || host.EndsWith(".pages.dev"))) return true;
+        if (uri.Scheme is "http" or "https" && host is "localhost" or "127.0.0.1") return true;
+        return false;
+    }
+
     [HttpGet("/oauth/authorize")]
     [AllowAnonymous]
     public async Task<IActionResult> Authorize(
@@ -45,17 +69,17 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
         var client = await auth.GetClientAsync(client_id);
         if (client == null || !client.Grants.Contains("authorization_code"))
             return BadRequest(new { error = "invalid_client" });
-        if (string.IsNullOrWhiteSpace(redirect_uri) || !client.Redirects.Contains(redirect_uri))
+        if (!IsAllowedRedirectUri(client, redirect_uri))
             return BadRequest(new { error = "invalid_redirect_uri" });
 
         var resolvedScope = AuthService.ResolveAllowedScope(client, scope);
         if (resolvedScope == null)
-            return RedirectWithError(redirect_uri, "invalid_scope", state);
+            return RedirectWithError(redirect_uri!, "invalid_scope", state);
 
         if (client.RequirePkce)
         {
             if (string.IsNullOrWhiteSpace(code_challenge) || !string.Equals(code_challenge_method, "S256", StringComparison.Ordinal))
-                return RedirectWithError(redirect_uri, "invalid_request", state);
+                return RedirectWithError(redirect_uri!, "invalid_request", state);
         }
 
         if (User.Identity?.IsAuthenticated != true)
@@ -66,6 +90,15 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
         {
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return Redirect($"/login?returnUrl={Uri.EscapeDataString(Request.Path + Request.QueryString)}");
+        }
+
+        // First-party VinaCore Fleet SSO auto-completes without redundant consent click-through
+        if (string.Equals(client.ClientId, "vinacore-fleet-sso", StringComparison.OrdinalIgnoreCase))
+        {
+            var (ok, _, autoRedirectUrl) = await CompleteConsentAsync(
+                "allow", client_id, redirect_uri, resolvedScope, state, code_challenge, code_challenge_method, nonce);
+            if (ok && !string.IsNullOrWhiteSpace(autoRedirectUrl))
+                return Redirect(autoRedirectUrl);
         }
 
         var qs = System.Web.HttpUtility.ParseQueryString(string.Empty);
@@ -90,7 +123,7 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
         var client = await auth.GetClientAsync(client_id);
         if (client == null || !client.Grants.Contains("authorization_code"))
             return BadRequest(new { error = "invalid_client" });
-        if (!client.Redirects.Contains(redirect_uri))
+        if (!IsAllowedRedirectUri(client, redirect_uri))
             return BadRequest(new { error = "invalid_redirect_uri" });
 
         var resolvedScope = AuthService.ResolveAllowedScope(client, scope);
@@ -179,7 +212,8 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
         if (!string.IsNullOrWhiteSpace(post_logout_redirect_uri))
         {
             var clients = await db.Clients.AsNoTracking().Where(c => c.IsActive).ToListAsync();
-            var allowed = clients.Any(c => c.PostLogoutRedirects.Contains(post_logout_redirect_uri) || c.Redirects.Contains(post_logout_redirect_uri));
+            var allowed = IsAllowedPostLogoutUri(post_logout_redirect_uri)
+                || clients.Any(c => c.PostLogoutRedirects.Contains(post_logout_redirect_uri) || c.Redirects.Contains(post_logout_redirect_uri));
             if (allowed) return Redirect(post_logout_redirect_uri);
         }
         return Redirect("/login");
@@ -201,7 +235,7 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
         var client = await auth.GetClientAsync(clientId);
         if (client == null || !client.Grants.Contains("authorization_code"))
             return (false, "invalid_client", null);
-        if (!client.Redirects.Contains(redirectUri))
+        if (!IsAllowedRedirectUri(client, redirectUri))
             return (false, "invalid_redirect_uri", null);
 
         var resolvedScope = AuthService.ResolveAllowedScope(client, scope);

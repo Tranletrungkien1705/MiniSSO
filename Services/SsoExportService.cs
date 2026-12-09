@@ -13,6 +13,8 @@ public interface ISsoExportService
 {
     Task<byte[]> ExportExcelAsync(CancellationToken ct = default);
     Task<byte[]> ExportPdfAsync(CancellationToken ct = default);
+    Task<byte[]> ExportScopedExcelAsync(string scope, CancellationToken ct = default);
+    Task<byte[]> ExportScopedPdfAsync(string scope, CancellationToken ct = default);
 }
 
 internal sealed class DejaVuFontResolver : IFontResolver
@@ -63,8 +65,251 @@ public sealed class SsoExportService(AppDbContext db) : ISsoExportService
 
     static SsoExportService()
     {
-        if (GlobalFontSettings.FontResolver == null)
+        try
+        {
             GlobalFontSettings.FontResolver = new DejaVuFontResolver();
+        }
+        catch (InvalidOperationException)
+        {
+            // Font resolver already locked by host/platform.
+        }
+    }
+
+    public async Task<byte[]> ExportScopedExcelAsync(string scope, CancellationToken ct = default)
+    {
+        var key = (scope ?? "sso").Trim().ToLowerInvariant();
+        if (key is "sso" or "all" or "") return await ExportExcelAsync(ct);
+
+        using var wb = new XLWorkbook();
+        if (key == "portal")
+        {
+            var apps = await db.EcosystemApps.AsNoTracking().Where(a => a.IsActive).OrderBy(a => a.SortOrder).ThenBy(a => a.Name).ToListAsync(ct);
+            var ws = wb.Worksheets.Add("Cổng 39 Ứng dụng");
+            WriteHeaderRow(ws,
+                new[] { "STT", "Tên ứng dụng", "Nhóm nghiệp vụ", "Phạm vi", "URL Dịch vụ", "Trạng thái Health", "Mô tả nghiệp vụ" },
+                new double[] { 6, 22, 22, 12, 36, 18, 56 });
+            for (var i = 0; i < apps.Count; i++)
+            {
+                var a = apps[i];
+                var r = i + 2;
+                ws.Cell(r, 1).Value = i + 1;
+                ws.Cell(r, 2).Value = a.Name;
+                ws.Cell(r, 3).Value = a.CatLabel;
+                ws.Cell(r, 4).Value = a.PortalScope;
+                ws.Cell(r, 5).Value = a.Url;
+                ws.Cell(r, 6).Value = string.IsNullOrWhiteSpace(a.LastHealthStatus) ? "Chưa kiểm tra" : a.LastHealthStatus;
+                ws.Cell(r, 7).Value = a.Description;
+            }
+            StyleDataRows(ws, apps.Count, 7);
+        }
+        else
+        {
+            var data = await LoadSnapshotAsync(ct);
+            switch (key)
+            {
+                case "users":
+                {
+                    var ws = wb.Worksheets.Add("Người dùng SSO");
+                    WriteHeaderRow(ws,
+                        new[] { "Email (Đã che)", "Họ tên", "Vai trò", "Tenant", "Trạng thái", "Đăng nhập cuối (UTC)", "Ngày tạo (UTC)" },
+                        new double[] { 28, 26, 20, 16, 14, 20, 20 });
+                    for (var i = 0; i < data.Users.Count; i++)
+                    {
+                        var u = data.Users[i];
+                        var r = i + 2;
+                        ws.Cell(r, 1).Value = MaskEmail(u.Email);
+                        ws.Cell(r, 2).Value = u.FullName;
+                        ws.Cell(r, 3).Value = string.IsNullOrWhiteSpace(u.Roles) ? "—" : u.Roles;
+                        ws.Cell(r, 4).Value = string.IsNullOrWhiteSpace(u.Tenant) ? "—" : u.Tenant;
+                        ws.Cell(r, 5).Value = u.IsActive ? "Hoạt động" : "Đã khóa";
+                        ws.Cell(r, 6).Value = u.LastLoginAt?.ToString("yyyy-MM-dd HH:mm") ?? "Chưa đăng nhập";
+                        ws.Cell(r, 7).Value = u.CreatedAt.ToString("yyyy-MM-dd HH:mm");
+                    }
+                    StyleDataRows(ws, data.Users.Count, 7);
+                    break;
+                }
+                case "clients":
+                {
+                    var ws = wb.Worksheets.Add("Ứng dụng OIDC");
+                    WriteHeaderRow(ws,
+                        new[] { "Client ID", "Tên ứng dụng", "Loại Client", "Allowed Grants", "Allowed Scopes", "PKCE", "Trạng thái" },
+                        new double[] { 22, 30, 24, 34, 30, 12, 14 });
+                    for (var i = 0; i < data.Clients.Count; i++)
+                    {
+                        var c = data.Clients[i];
+                        var r = i + 2;
+                        ws.Cell(r, 1).Value = c.ClientId;
+                        ws.Cell(r, 2).Value = c.Name;
+                        ws.Cell(r, 3).Value = c.IsPublic ? "Public (PKCE)" : "Confidential";
+                        ws.Cell(r, 4).Value = c.AllowedGrants;
+                        ws.Cell(r, 5).Value = c.AllowedScopes;
+                        ws.Cell(r, 6).Value = c.RequirePkce ? "Bắt buộc" : "Tùy chọn";
+                        ws.Cell(r, 7).Value = c.IsActive ? "Hoạt động" : "Tạm tắt";
+                    }
+                    StyleDataRows(ws, data.Clients.Count, 7);
+                    break;
+                }
+                case "licenses":
+                {
+                    var ws = wb.Worksheets.Add("Bản quyền SaaS");
+                    WriteHeaderRow(ws,
+                        new[] { "License Key (Đã che)", "Chủ sở hữu", "Gói cước", "Seats tối đa", "Trạng thái", "Ngày hết hạn" },
+                        new double[] { 24, 32, 18, 14, 16, 20 });
+                    for (var i = 0; i < data.Licenses.Count; i++)
+                    {
+                        var lic = data.Licenses[i];
+                        var r = i + 2;
+                        var expired = lic.ExpiresAt.HasValue && lic.ExpiresAt.Value <= DateTime.UtcNow;
+                        ws.Cell(r, 1).Value = MaskKey(lic.LicenseKey);
+                        ws.Cell(r, 2).Value = lic.OwnerName;
+                        ws.Cell(r, 3).Value = lic.PlanName;
+                        ws.Cell(r, 4).Value = lic.MaxSeats;
+                        ws.Cell(r, 5).Value = !lic.IsActive ? "Đã khóa" : expired ? "Hết hạn" : "Hợp lệ";
+                        ws.Cell(r, 6).Value = lic.ExpiresAt?.ToString("yyyy-MM-dd HH:mm") ?? "Vĩnh viễn";
+                    }
+                    StyleDataRows(ws, data.Licenses.Count, 6);
+                    break;
+                }
+                case "security":
+                {
+                    var ws = wb.Worksheets.Add("Nhật ký An ninh");
+                    WriteHeaderRow(ws,
+                        new[] { "Thời gian (UTC)", "Mức độ", "Hành động", "Tác nhân (Đã che)", "Đối tượng", "IP", "Chi tiết" },
+                        new double[] { 20, 12, 28, 26, 20, 18, 42 });
+                    for (var i = 0; i < data.SecurityLogs.Count; i++)
+                    {
+                        var s = data.SecurityLogs[i];
+                        var r = i + 2;
+                        ws.Cell(r, 1).Value = s.CreatedAt.ToString("yyyy-MM-dd HH:mm");
+                        ws.Cell(r, 2).Value = s.Severity;
+                        ws.Cell(r, 3).Value = s.Action;
+                        ws.Cell(r, 4).Value = string.IsNullOrWhiteSpace(s.ActorEmail) ? "—" : MaskEmail(s.ActorEmail);
+                        ws.Cell(r, 5).Value = $"{s.TargetType}: {s.TargetId}";
+                        ws.Cell(r, 6).Value = string.IsNullOrWhiteSpace(s.IpAddress) ? "—" : s.IpAddress;
+                        ws.Cell(r, 7).Value = s.Detail;
+                    }
+                    StyleDataRows(ws, data.SecurityLogs.Count, 7);
+                    break;
+                }
+                case "consents":
+                {
+                    var ws = wb.Worksheets.Add("Đồng thuận NĐ 13-2023");
+                    WriteHeaderRow(ws,
+                        new[] { "Email (Đã che)", "Họ tên", "Mức 1 (Bắt buộc)", "Mức 2 (AI/UI)", "Phiên bản", "Trạng thái", "Thời gian (UTC)" },
+                        new double[] { 26, 24, 18, 16, 12, 16, 20 });
+                    for (var i = 0; i < data.Consents.Count; i++)
+                    {
+                        var c = data.Consents[i];
+                        var r = i + 2;
+                        ws.Cell(r, 1).Value = MaskEmail(c.Email);
+                        ws.Cell(r, 2).Value = c.FullName;
+                        ws.Cell(r, 3).Value = c.ConsentProfileAndLogin ? "Đồng ý" : "Chưa";
+                        ws.Cell(r, 4).Value = c.ConsentPreferencesAndAiHistory ? "Có" : "Không";
+                        ws.Cell(r, 5).Value = c.PolicyVersion;
+                        ws.Cell(r, 6).Value = c.RevokedAtUtc.HasValue ? "Đã thu hồi" : "Hiệu lực";
+                        ws.Cell(r, 7).Value = c.AcceptedAtUtc.ToString("yyyy-MM-dd HH:mm");
+                    }
+                    StyleDataRows(ws, data.Consents.Count, 7);
+                    break;
+                }
+                default:
+                    return await ExportExcelAsync(ct);
+            }
+        }
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public async Task<byte[]> ExportScopedPdfAsync(string scope, CancellationToken ct = default)
+    {
+        var key = (scope ?? "sso").Trim().ToLowerInvariant();
+        if (key is "sso" or "all" or "") return await ExportPdfAsync(ct);
+
+        using var doc = new PdfDocument();
+        doc.Info.Author = "MiniSSO Identity Provider";
+        var writer = new PdfReportWriter(doc);
+        var now = DateTime.UtcNow;
+
+        if (key == "portal")
+        {
+            var apps = await db.EcosystemApps.AsNoTracking().Where(a => a.IsActive).OrderBy(a => a.SortOrder).ThenBy(a => a.Name).ToListAsync(ct);
+            doc.Info.Title = "VinaCore Cloud - Danh mục 39 Ứng dụng Portal";
+            writer.DrawHeaderBanner("DANH MỤC 39 ỨNG DỤNG HỆ SINH THÁI VINACORE CLOUD", "Cổng Ứng dụng Tập trung · MiniSSO Identity Provider", now);
+            writer.DrawSectionTitle($"Toàn bộ dịch vụ đang công bố ({apps.Count} ứng dụng)");
+            writer.DrawTable(
+                new[] { "STT", "Tên ứng dụng", "Nhóm nghiệp vụ", "URL Dịch vụ", "Trạng thái" },
+                new[] { 30d, 100d, 115d, 200d, 90d },
+                apps.Select((a, idx) => new[]
+                {
+                    (idx + 1).ToString(),
+                    a.Name,
+                    a.CatLabel,
+                    a.Url,
+                    string.IsNullOrWhiteSpace(a.LastHealthStatus) ? "Chưa kiểm tra" : a.LastHealthStatus
+                }).ToList());
+            writer.DrawFooters();
+            using var msP = new MemoryStream();
+            doc.Save(msP, false);
+            return msP.ToArray();
+        }
+
+        var data = await LoadSnapshotAsync(ct);
+        switch (key)
+        {
+            case "users":
+                doc.Info.Title = "MiniSSO - Danh sách Người dùng Định danh";
+                writer.DrawHeaderBanner("DANH SÁCH NGƯỜI DÙNG & TỔ CHỨC ĐỊNH DANH (SSO)", "MiniSSO Identity Provider · Email đã che, không xuất PasswordHash", now);
+                writer.DrawTable(
+                    new[] { "Email (Đã che)", "Họ tên", "Vai trò", "Tenant", "Trạng thái" },
+                    new[] { 150d, 130d, 95d, 80d, 80d },
+                    data.Users.Select(u => new[] { MaskEmail(u.Email), u.FullName, string.IsNullOrWhiteSpace(u.Roles) ? "—" : u.Roles, string.IsNullOrWhiteSpace(u.Tenant) ? "—" : u.Tenant, u.IsActive ? "Hoạt động" : "Đã khóa" }).ToList());
+                break;
+            case "clients":
+                doc.Info.Title = "MiniSSO - Danh sách Ứng dụng OAuth2/OIDC";
+                writer.DrawHeaderBanner("DANH SÁCH ỨNG DỤNG LIÊN KẾT OAUTH2 / OIDC", "MiniSSO Identity Provider · RS256 & PKCE S256", now);
+                writer.DrawTable(
+                    new[] { "Client ID", "Tên ứng dụng", "Loại", "Grants", "PKCE", "Trạng thái" },
+                    new[] { 90d, 115d, 72d, 150d, 48d, 60d },
+                    data.Clients.Select(c => new[] { c.ClientId, c.Name, c.IsPublic ? "Public" : "Confidential", c.AllowedGrants, c.RequirePkce ? "Bắt buộc" : "Tùy chọn", c.IsActive ? "Bật" : "Tắt" }).ToList());
+                break;
+            case "licenses":
+                doc.Info.Title = "MiniSSO - Báo cáo Bản quyền SaaS";
+                writer.DrawHeaderBanner("BÁO CÁO BẢN QUYỀN SAAS & GIỚI HẠN SEATS", "MiniSSO License Server", now);
+                writer.DrawTable(
+                    new[] { "License (Đã che)", "Chủ sở hữu", "Gói cước", "Seats", "Trạng thái", "Hết hạn" },
+                    new[] { 95d, 145d, 85d, 45d, 70d, 95d },
+                    data.Licenses.Select(lic =>
+                    {
+                        var expired = lic.ExpiresAt.HasValue && lic.ExpiresAt.Value <= DateTime.UtcNow;
+                        return new[] { MaskKey(lic.LicenseKey), lic.OwnerName, lic.PlanName, lic.MaxSeats.ToString(), !lic.IsActive ? "Đã khóa" : expired ? "Hết hạn" : "Hợp lệ", lic.ExpiresAt?.ToString("yyyy-MM-dd HH:mm") ?? "Vĩnh viễn" };
+                    }).ToList());
+                break;
+            case "security":
+                doc.Info.Title = "MiniSSO - Nhật ký An ninh & Phiên SSO";
+                writer.DrawHeaderBanner("NHẬT KÝ AN NINH & GIÁM SÁT PHIÊN ĐĂNG NHẬP", "MiniSSO Security Audit Trail", now);
+                writer.DrawTable(
+                    new[] { "Thời gian (UTC)", "Mức độ", "Hành động", "Tác nhân", "Chi tiết" },
+                    new[] { 82d, 52d, 115d, 110d, 176d },
+                    data.SecurityLogs.Take(40).Select(s => new[] { s.CreatedAt.ToString("yyyy-MM-dd HH:mm"), s.Severity, s.Action, string.IsNullOrWhiteSpace(s.ActorEmail) ? "—" : MaskEmail(s.ActorEmail), s.Detail }).ToList());
+                break;
+            case "consents":
+                doc.Info.Title = "MiniSSO - Sổ cái Đồng thuận NĐ 13/2023";
+                writer.DrawHeaderBanner("SỔ CÁI ĐỒNG THUẬN DỮ LIỆU CÁ NHÂN (NĐ 13/2023/NĐ-CP)", "Chính sách v2026.1 · Email đã che PII", now);
+                writer.DrawTable(
+                    new[] { "Email (Đã che)", "Họ tên", "Mức 1", "Mức 2 AI", "Phiên bản", "Trạng thái", "Thời gian (UTC)" },
+                    new[] { 125d, 115d, 48d, 55d, 52d, 60d, 80d },
+                    data.Consents.Take(40).Select(c => new[] { MaskEmail(c.Email), c.FullName, c.ConsentProfileAndLogin ? "Có" : "Không", c.ConsentPreferencesAndAiHistory ? "Có" : "Không", c.PolicyVersion, c.RevokedAtUtc.HasValue ? "Thu hồi" : "Hiệu lực", c.AcceptedAtUtc.ToString("yyyy-MM-dd HH:mm") }).ToList());
+                break;
+            default:
+                return await ExportPdfAsync(ct);
+        }
+
+        writer.DrawFooters();
+        using var ms = new MemoryStream();
+        doc.Save(ms, false);
+        return ms.ToArray();
     }
 
     public async Task<byte[]> ExportExcelAsync(CancellationToken ct = default)

@@ -171,12 +171,51 @@ public static class Seeder
             await db.SaveChangesAsync(ct);
         }
 
-        var existingSlugs = (await db.EcosystemApps.Select(a => a.Slug).ToListAsync(ct))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var missingApps = DefaultEcosystemApps().Where(a => !existingSlugs.Contains(a.Slug)).ToList();
-        if (missingApps.Count > 0)
+        // Ensure first-party centralized Fleet SSO client exists for all VinaCore apps
+        if (!await db.Clients.AnyAsync(c => c.ClientId == "vinacore-fleet-sso", ct))
         {
-            db.EcosystemApps.AddRange(missingApps);
+            db.Clients.Add(new Client
+            {
+                ClientId = "vinacore-fleet-sso",
+                Name = "Hệ sinh thái VinaCore Cloud (SSO Tập trung)",
+                OwnerTenantCode = "VINACORE",
+                AppCategory = "Hạ tầng & SSO",
+                ClientType = "FirstParty_Fleet_PKCE",
+                RequirePkce = true,
+                ClientSecretHash = null,
+                RedirectUris = "https://*.onrender.com/auth/callback,https://vinacore-portal.pages.dev/auth/callback,http://localhost/auth/callback",
+                PostLogoutRedirectUris = "https://*.onrender.com/,https://vinacore-portal.pages.dev/,http://localhost/",
+                AllowedGrants = "authorization_code,refresh_token",
+                AllowedScopes = "openid,profile,email,roles,tenant,api",
+                AccessTokenTtlMinutes = 480,
+                IsActive = true
+            });
+            await db.SaveChangesAsync(ct);
+        }
+
+        // Seed or synchronize ecosystem app catalog descriptions (auto-heals outdated descriptions on Neon DB)
+        var defaults = DefaultEcosystemApps();
+        var existingApps = await db.EcosystemApps.ToListAsync(ct);
+        var bySlug = existingApps.ToDictionary(a => a.Slug, StringComparer.OrdinalIgnoreCase);
+        var appsChanged = false;
+        foreach (var def in defaults)
+        {
+            if (!bySlug.TryGetValue(def.Slug, out var cur))
+            {
+                db.EcosystemApps.Add(def);
+                appsChanged = true;
+            }
+            else if (def.Slug is "miniveloca" or "minihcc" or "minidevhub"
+                     && (cur.Description != def.Description || cur.CatLabel != def.CatLabel || cur.Cat != def.Cat))
+            {
+                cur.Description = def.Description;
+                cur.Cat = def.Cat;
+                cur.CatLabel = def.CatLabel;
+                appsChanged = true;
+            }
+        }
+        if (appsChanged)
+        {
             await db.SaveChangesAsync(ct);
         }
     }
@@ -243,6 +282,41 @@ public static class Seeder
         }
 
         if (dirty) await db.SaveChangesAsync(ct);
+
+        // Pre-seed NĐ 13/2023 v2026.1 consent for Global Admins so they are never nagged on subsequent logins
+        var adminEmails = globalAdmins.Select(a => a.Email.ToLowerInvariant()).ToArray();
+        var adminUsers = await db.Users.AsNoTracking()
+            .Where(u => adminEmails.Contains(u.Email.ToLower()))
+            .ToListAsync(ct);
+        var consentedEmails = (await db.UserConsents.AsNoTracking()
+            .Where(c => c.RevokedAtUtc == null && c.ConsentProfileAndLogin && c.PolicyVersion == "2026.1")
+            .Select(c => c.Email.ToLower())
+            .ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var consentDirty = false;
+        foreach (var u in adminUsers)
+        {
+            if (!consentedEmails.Contains(u.Email))
+            {
+                db.UserConsents.Add(new UserConsentRecord
+                {
+                    UserId = u.Id,
+                    Email = u.Email,
+                    FullName = u.FullName,
+                    Phone = u.Phone,
+                    Role = u.Roles,
+                    SystemCode = "MiniSSO",
+                    ConsentProfileAndLogin = true,
+                    ConsentPreferencesAndAiHistory = true,
+                    PolicyVersion = "2026.1",
+                    AcceptedAtUtc = DateTime.UtcNow,
+                    IpAddress = "127.0.0.1",
+                    UserAgent = "MiniSSO Global Admin Provisioning"
+                });
+                consentDirty = true;
+            }
+        }
+        if (consentDirty) await db.SaveChangesAsync(ct);
     }
 
     private static async Task ExecuteDdlStatementsAsync(AppDbContext db, IEnumerable<string> statements, CancellationToken ct)
@@ -653,21 +727,21 @@ public static class Seeder
         {
             Slug = "miniveloca", Name = "MiniVeloca", Cat = "auto", CatLabel = "Ô tô & Đại lý",
             Url = "https://miniveloca.onrender.com", HealthPath = "/healthz",
-            Description = "[Sắp triển khai / Nội bộ] Nền tảng Quản trị Xe điện & Đội xe Kết nối (Telemetry hành trình, Quản lý trạm sạc, Định giá pin & Dịch vụ sau bán hàng).",
+            Description = "[Nội bộ / Sẵn sàng GitHub] Nền tảng Skycic.Veloca · Veloca.iDealer · VelocaPortal (Xe trưng bày, Đặt cọc, Cứu hộ 24/7, Đổi điểm, Thanh toán & Phản hồi Đại lý).",
             PortalScope = "Internal", SortOrder = 37
         },
         new EcosystemApp
         {
-            Slug = "minihcc", Name = "MiniHCC", Cat = "infra", CatLabel = "Quản trị & Nhân sự",
+            Slug = "minihcc", Name = "MiniHCC", Cat = "crm", CatLabel = "CSKH & Loyalty",
             Url = "https://minihcc.onrender.com", HealthPath = "/healthz",
-            Description = "[Sắp triển khai / Nội bộ] Trung tâm Điều hành Hành chính Công & Một cửa Điện tử (Tiếp nhận hồ sơ liên thông, Quy trình SLA & Số hóa ký số).",
+            Description = "[Nội bộ / Sẵn sàng GitHub] Hyundai Care Center (HCC 72h) — Điều phối CSKH 72h, Khảo sát CSI, Ticket Khiếu nại, Zalo MiniApp & Bảo dưỡng Định kỳ.",
             PortalScope = "Both", SortOrder = 38
         },
         new EcosystemApp
         {
             Slug = "minidevhub", Name = "MiniDevHub", Cat = "infra", CatLabel = "Hạ tầng & SSO",
             Url = "https://minidevhub.onrender.com", HealthPath = "/healthz",
-            Description = "[Sắp triển khai / Nội bộ] Cổng Tài liệu Kiến trúc & Lịch sử Dev VinaCore (39 Blueprint nghiệp vụ, Thư viện chuẩn VinaCore.Core & @vinacore/ui-kit).",
+            Description = "[Nội bộ / Sẵn sàng GitHub] Cổng Tài liệu Kiến trúc & Lịch sử Dev VinaCore (39 Blueprint nghiệp vụ, Thư viện chuẩn VinaCore.Core & @vinacore/ui-kit).",
             PortalScope = "Internal", SortOrder = 39
         }
     ];

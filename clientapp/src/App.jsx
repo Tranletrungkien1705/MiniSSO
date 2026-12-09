@@ -84,13 +84,24 @@ function AdminLayout({ authState, onLogout, onRefreshMe, exportErr }) {
     setMobileNavOpen(false)
   }, [pathname])
 
+  const resolveRouteExport = (path) => {
+    if (path.startsWith('/portal')) return { scope: 'portal', file: 'vinacore-portal-39-apps', label: 'Cổng 39 Ứng dụng' }
+    if (path.startsWith('/users')) return { scope: 'users', file: 'minisso-nguoi-dung', label: 'Danh sách Người dùng' }
+    if (path.startsWith('/clients')) return { scope: 'clients', file: 'minisso-oidc-clients', label: 'Tenant & Clients OIDC' }
+    if (path.startsWith('/licenses')) return { scope: 'licenses', file: 'minisso-ban-quyen-saas', label: 'Bản quyền SaaS' }
+    if (path.startsWith('/security')) return { scope: 'security', file: 'minisso-nhat-ky-an-ninh', label: 'Phiên & Nhật ký An ninh' }
+    if (path.startsWith('/consents')) return { scope: 'consents', file: 'minisso-dong-thuan-nd13', label: 'Nhật ký NĐ 13/2023' }
+    return { scope: 'sso', file: 'minisso-tong-quan-idp', label: 'Tổng quan MiniSSO' }
+  }
+
   const handleExport = async (type) => {
     if (exporting) return
     setLocalErr('')
     setExporting(type)
+    const exp = resolveRouteExport(pathname)
     try {
-      if (type === 'xlsx') await downloadExportFile('sso.xlsx', 'minisso-report.xlsx')
-      else await downloadExportFile('sso.pdf', 'minisso-report.pdf')
+      if (type === 'xlsx') await downloadExportFile(`${exp.scope}.xlsx`, `${exp.file}.xlsx`)
+      else await downloadExportFile(`${exp.scope}.pdf`, `${exp.file}.pdf`)
     } catch (err) {
       setLocalErr(err?.message || 'Không thể xuất báo cáo')
     } finally {
@@ -238,10 +249,6 @@ function AdminLayout({ authState, onLogout, onRefreshMe, exportErr }) {
 
         <main className={`wrap ${isPortal ? 'wide' : ''}`}>
           {(localErr || exportErr) && <Flash msg={{ ok: false, text: localErr || exportErr }} />}
-
-          {authState.user?.needsConsentConfirmation && (
-            <FirstLoginConsentBanner user={authState.user} onConfirmed={onRefreshMe} />
-          )}
 
           {!authState.loading && !isPortal && !isUserSelfRoute && (!authState.user || !isAdmin) ? (
             <AdminGate user={authState.user} onLogout={doLogout} />
@@ -577,14 +584,24 @@ export default function App() {
       <VinaCopilotDrawer
         key={authState.user?.id || authState.user?.email || 'guest'}
         botName="SsoAdminCopilot"
+        ssoLoginUrl="/login"
         roleLabel={authState.user?.roles?.join(', ') || 'Khách Portal'}
-        welcomeMessage="Xin chào! Tôi là SsoAdminCopilot. Tôi hỗ trợ tra cứu 39 dịch vụ cổng Portal, rà soát tài khoản/phiên SSO, kiểm tra tuân thủ NĐ 13/2023 và chuẩn bị thu hồi phiên (qua Thẻ Xác Nhận)."
-        suggestedPrompts={[
-          'Liệt kê 39 ứng dụng trên Portal VinaCore',
-          'Tra cứu tài khoản và phiên đăng nhập SSO hiện tại',
-          'Báo cáo tuân thủ đồng thuận NĐ 13/2023 v2026.1',
-          'Thu hồi toàn bộ phiên của sales@minisso.dev lý do kiểm tra an ninh'
-        ]}
+        welcomeMessage={authState.user?.roles?.includes('Admin')
+          ? 'Xin chào Quản trị viên! Tôi là SsoAdminCopilot — hỗ trợ tra cứu 39 dịch vụ Portal, rà soát tài khoản/phiên SSO, kiểm tra tuân thủ NĐ 13/2023 và thu hồi phiên (qua Thẻ Xác Nhận).'
+          : 'Xin chào! Tôi là SsoAdminCopilot — hỗ trợ tra cứu danh mục 39 ứng dụng VinaCore Cloud. Đăng nhập tài khoản Quản trị MiniSSO để sử dụng thêm lệnh giám sát phiên & bảo mật.'}
+        suggestedPrompts={authState.user?.roles?.includes('Admin')
+          ? [
+              'Liệt kê 39 ứng dụng trên Portal VinaCore',
+              'Tra cứu tài khoản và phiên đăng nhập SSO hiện tại',
+              'Báo cáo tuân thủ đồng thuận NĐ 13/2023 v2026.1',
+              'Thu hồi toàn bộ phiên của sales@minisso.dev lý do kiểm tra an ninh'
+            ]
+          : [
+              'Liệt kê 39 ứng dụng trên Portal VinaCore',
+              'Các ứng dụng Ô tô & Đại lý trong hệ sinh thái',
+              'Các ứng dụng Kho & Chuỗi cung ứng',
+              'Các ứng dụng Hóa đơn điện tử & Hợp đồng'
+            ]}
         onActionConfirmed={() => refreshMe()}
       />
     </>

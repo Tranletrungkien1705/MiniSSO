@@ -67,7 +67,7 @@ public sealed class SigningKeyStore
 
 public sealed class TokenService(SigningKeyStore keys)
 {
-    public const int AccessMinutes = 15, RefreshDays = 30;
+    public const int AccessMinutes = 480, RefreshDays = 30;
 
     private SigningCredentials Creds() =>
         new(keys.GetSecurityKey(), SecurityAlgorithms.RsaSha256);
