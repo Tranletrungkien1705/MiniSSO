@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { Flash, Modal } from '../components/Ui'
 import { VinaAvatar, VinaImageUploader } from '../vinacore-ui/index.js'
+import OrgDetailModal from './OrgDetailModal.jsx'
 
 const today = () => new Date().toISOString().slice(0, 10)
 const addDays = (iso, n) => { const d = new Date(iso); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10) }
@@ -17,7 +18,7 @@ function OrgCard({ node, isAdmin, zoomed, hl, onMenu, menuId, setMenuId }) {
   const shown = node.members.slice(0, 5)
   return (
     <div className="oc-node">
-      <div id={`oc-${node.id}`} className={`oc-card tier-${tier}${dissolved ? ' dissolved' : ''}${node.classification === 'FTE_PLAN' ? ' plan' : ''}${hl === node.id ? ' hl' : ''}`}>
+      <div id={`oc-${node.id}`} onDoubleClick={() => onMenu('detail', node)} title="Nhấp đúp để xem chi tiết" className={`oc-card tier-${tier}${dissolved ? ' dissolved' : ''}${node.classification === 'FTE_PLAN' ? ' plan' : ''}${hl === node.id ? ' hl' : ''}`}>
         <div className="oc-card-head">
           {node.logoUrl && <VinaAvatar src={node.logoUrl} name={node.name} size={30} shape="rounded" />}
           <div style={{ minWidth: 0, flex: 1 }}>
@@ -28,6 +29,7 @@ function OrgCard({ node, isAdmin, zoomed, hl, onMenu, menuId, setMenuId }) {
             <button type="button" className="oc-dots" aria-label="Thao tác đơn vị" onClick={() => setMenuId(menuId === node.id ? null : node.id)}>⋮</button>
             {menuId === node.id && (
               <div className="oc-menu" onMouseLeave={() => setMenuId(null)}>
+                <button type="button" onClick={() => onMenu('detail', node)}>Xem chi tiết tổ chức</button>
                 <button type="button" onClick={() => onMenu('copy', node)}>Sao chép mã</button>
                 <button type="button" onClick={() => onMenu('history', node)}>Xem lịch sử thay đổi</button>
                 <button type="button" onClick={() => onMenu('users', node)}>Quản lý User đơn vị</button>
@@ -83,7 +85,7 @@ function Drawer({ title, onClose, children }) {
 }
 
 export default function OrgChartFlexPage({ authUser }) {
-  const isAdmin = !!authUser?.roles?.includes('Admin')
+  const isAdmin = !!authUser?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
   const [asOf, setAsOf] = useState(today())
   const [planned, setPlanned] = useState(true)
   const [dissolvedOn, setDissolvedOn] = useState(true)
@@ -101,6 +103,7 @@ export default function OrgChartFlexPage({ authUser }) {
   const [usersFor, setUsersFor] = useState(null)
   const [pick, setPick] = useState('')
   const [busy, setBusy] = useState(false)
+  const [detailId, setDetailId] = useState(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -138,7 +141,8 @@ export default function OrgChartFlexPage({ authUser }) {
 
   const onMenu = async (act, node) => {
     setMenuId(null)
-    if (act === 'copy') { navigator.clipboard?.writeText(node.code); setMsg({ ok: true, text: `Đã sao chép mã ${node.code}` }) }
+    if (act === 'detail') setDetailId(node.id)
+    else if (act === 'copy') { navigator.clipboard?.writeText(node.code); setMsg({ ok: true, text: `Đã sao chép mã ${node.code}` }) }
     else if (act === 'history') { const { data: rows } = await api.orgHistory(node.id); setHist({ unit: node, rows }) }
     else if (act === 'users') { setPick(''); setUsersFor(node.id) }
     else if (act === 'edit') setForm({ mode: 'edit', unit: node, v: { ...EMPTY, ...node, parentId: node.parentId || '', effectiveDate: today(), decisionNo: '', reason: '' } })
@@ -199,7 +203,7 @@ export default function OrgChartFlexPage({ authUser }) {
           <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tên hoặc mã đơn vị..." />
           <div className="oc-tree">
             {matches.map((u) => (
-              <button type="button" key={u.id} className={`oc-tree-item${hl === u.id ? ' on' : ''}`} style={{ paddingLeft: 8 + (u.orgLevel - 1) * 14 }} onClick={() => focus(u.id)}>
+              <button type="button" key={u.id} className={`oc-tree-item${hl === u.id ? ' on' : ''}`} style={{ paddingLeft: 8 + (u.orgLevel - 1) * 14 }} onClick={() => focus(u.id)} onDoubleClick={() => setDetailId(u.id)}>
                 {u.name} <span className="oc-muted">{u.code}</span>
               </button>
             ))}
@@ -223,6 +227,8 @@ export default function OrgChartFlexPage({ authUser }) {
           </div>
         </section>
       </div>
+
+      {detailId && <OrgDetailModal unitId={detailId} isAdmin={isAdmin} onClose={() => setDetailId(null)} onChanged={load} />}
 
       {form && (
         <Modal title={form.mode === 'add' ? 'Thêm đơn vị tổ chức' : `Quyết định thay đổi cơ cấu: ${form.unit.name}`} wide onClose={() => setForm(null)}>

@@ -49,7 +49,7 @@ public class OrgChartController(AppDbContext db, AuditService audit) : Controlle
     public async Task<IActionResult> List() =>
         Ok(await db.OrgUnits.AsNoTracking().OrderBy(o => o.OrgLevel).ThenBy(o => o.Code).ToListAsync());
 
-    [HttpPost, Authorize(Roles = "Admin")]
+    [HttpPost, Authorize(Roles = "Admin,SuperAdmin")]
     public async Task<IActionResult> Create([FromBody] OrgUnitReq r)
     {
         var code = (r.Code ?? "").Trim().ToUpperInvariant();
@@ -73,7 +73,7 @@ public class OrgChartController(AppDbContext db, AuditService audit) : Controlle
         return Ok(u);
     }
 
-    [HttpPut("{id:guid}"), Authorize(Roles = "Admin")]
+    [HttpPut("{id:guid}"), Authorize(Roles = "Admin,SuperAdmin")]
     public async Task<IActionResult> Update(Guid id, [FromBody] OrgUnitReq r)
     {
         var u = await db.OrgUnits.FindAsync(id);
@@ -106,7 +106,7 @@ public class OrgChartController(AppDbContext db, AuditService audit) : Controlle
         return Ok(u);
     }
 
-    [HttpPost("{id:guid}/dissolve"), Authorize(Roles = "Admin")]
+    [HttpPost("{id:guid}/dissolve"), Authorize(Roles = "Admin,SuperAdmin")]
     public async Task<IActionResult> Dissolve(Guid id, [FromBody] DissolveReq r)
     {
         var u = await db.OrgUnits.FindAsync(id);
@@ -134,7 +134,7 @@ public class OrgChartController(AppDbContext db, AuditService audit) : Controlle
     public async Task<IActionResult> History(Guid id) =>
         Ok(await db.OrgUnitHistories.AsNoTracking().Where(h => h.OrgUnitId == id).OrderByDescending(h => h.VersionNo).ToListAsync());
 
-    [HttpPut("{id:guid}/users"), Authorize(Roles = "Admin")]
+    [HttpPut("{id:guid}/users"), Authorize(Roles = "Admin,SuperAdmin")]
     public async Task<IActionResult> AssignUsers(Guid id, [FromBody] AssignReq r)
     {
         var u = await db.OrgUnits.FindAsync(id);
@@ -142,7 +142,7 @@ public class OrgChartController(AppDbContext db, AuditService audit) : Controlle
         if (u.LifecycleState == "Dissolved") return BadRequest(new { error = "Không thể gán user vào đơn vị đã giải thể." });
         var add = r.Add ?? [];
         var rem = r.Remove ?? [];
-        foreach (var x in await db.Users.Where(x => add.Contains(x.Id)).ToListAsync()) x.OrgUnitId = id;
+        foreach (var x in await db.Users.Where(x => add.Contains(x.Id)).ToListAsync()) { x.OrgUnitId = id; x.NetworkId = u.NetworkId ?? x.NetworkId; }
         foreach (var x in await db.Users.Where(x => rem.Contains(x.Id) && x.OrgUnitId == id).ToListAsync()) x.OrgUnitId = null;
         audit.Add("ORG_UNIT_USERS", "OrgUnit", id.ToString(), "INFO", $"{u.Code}: gán {add.Length}, gỡ {rem.Length} user.");
         await db.SaveChangesAsync();

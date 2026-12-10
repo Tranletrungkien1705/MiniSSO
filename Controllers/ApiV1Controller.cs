@@ -14,7 +14,7 @@ namespace MiniSSO.Controllers;
 [ApiController]
 [Route("api/v1")]
 [Produces("application/json")]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = "Admin,SuperAdmin")]
 public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, AuditService audit, IHttpClientFactory httpFactory) : ControllerBase
 {
     // ── Dashboard ──────────────────────────────────────────────────────────────
@@ -146,6 +146,13 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         if (r.FullName != null) u.FullName = r.FullName.Trim();
         if (r.Roles != null) u.Roles = r.Roles.Trim();
         if (r.Tenant != null) u.Tenant = string.IsNullOrWhiteSpace(r.Tenant) ? null : r.Tenant.Trim();
+        if (r.JobTitle != null) u.JobTitle = string.IsNullOrWhiteSpace(r.JobTitle) ? null : r.JobTitle.Trim();
+        if (r.NetworkId.HasValue) u.NetworkId = r.NetworkId == Guid.Empty ? null : r.NetworkId;
+        if (r.OrgUnitId.HasValue)
+        {
+            u.OrgUnitId = r.OrgUnitId == Guid.Empty ? null : r.OrgUnitId;
+            if (u.OrgUnitId != null && !r.NetworkId.HasValue) u.NetworkId = (await db.OrgUnits.FindAsync(u.OrgUnitId))?.NetworkId ?? u.NetworkId;
+        }
         if (r.IsActive.HasValue)
         {
             u.IsActive = r.IsActive.Value;
@@ -1129,6 +1136,9 @@ public class UserUpdateReq
     public string? Roles { get; set; }
     public string? Tenant { get; set; }
     public bool? IsActive { get; set; }
+    public string? JobTitle { get; set; }
+    public Guid? NetworkId { get; set; }   // Guid.Empty = gỡ
+    public Guid? OrgUnitId { get; set; }   // Guid.Empty = gỡ
 }
 
 public class ResetPwdReq

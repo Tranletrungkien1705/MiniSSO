@@ -20,6 +20,7 @@ public class AppUser
     public string? JobTitle { get; set; }
     public string? EmployeeCode { get; set; }
     public string? AvatarUrl { get; set; }
+    public Guid? NetworkId { get; set; }
 
     public string[] RoleList => string.IsNullOrWhiteSpace(Roles)
         ? []
@@ -312,6 +313,8 @@ public class OrgUnit
     public DateTime EffectiveDate { get; set; } = DateTime.UtcNow.Date;
     public DateTime? DissolvedDate { get; set; }
     public string? LogoUrl { get; set; }
+    public Guid? NetworkId { get; set; }
+    public string? LegalName { get; set; }
 }
 
 /// <summary>Lịch sử đơn vị theo thời điểm (effective dating) – lưu full snapshot mỗi phiên bản.</summary>
@@ -341,4 +344,39 @@ public class OrgUnitHistory
     public string? DiffSummary { get; set; }
     public string? ChangedBy { get; set; }
     public DateTime ChangedAt { get; set; } = DateTime.UtcNow;
+}
+
+
+/// <summary>Mạng lưới tổ chức (tập đoàn, mạng đại lý liên kết...).</summary>
+public class OrgNetwork
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+    public string Status { get; set; } = "Active";
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>Quan hệ giữa hai tổ chức trong một network: PARENT_SUBSIDIARY | DISTRIBUTOR | JOINT_VENTURE.</summary>
+public class OrgRelationship
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid NetworkId { get; set; }
+    public Guid SourceOrgId { get; set; }
+    public Guid TargetOrgId { get; set; }
+    public string RelationType { get; set; } = "PARENT_SUBSIDIARY";
+    public decimal? OwnershipPercent { get; set; }
+    public DateTime EffectiveDate { get; set; } = DateTime.UtcNow.Date;
+    public DateTime? ExpireDate { get; set; }
+    public string? Note { get; set; }
+}
+
+/// <summary>Ma trận phân quyền: vai trò × quyền → phạm vi (SELF | ORG | NETWORK | ALL).</summary>
+public class RoleGrant
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Role { get; set; } = "";
+    public string Permission { get; set; } = "";
+    public string Scope { get; set; } = "SELF";
 }

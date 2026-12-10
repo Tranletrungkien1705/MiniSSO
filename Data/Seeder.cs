@@ -95,6 +95,7 @@ public static class Seeder
 
         await UpsertGlobalAdminsAsync(db, ct);
         await SeedMediaAsync(db, ct);
+        await SeedNetworksAsync(db, ct);
 
         // Seed 2 initial NĐ 13/2023 consent records for Admin & Dealer (leaving sales@minisso.dev without v2026.1 to demo first-login confirmation banner)
         if (!await db.UserConsents.AnyAsync(ct))
@@ -299,6 +300,71 @@ public static class Seeder
             u.AvatarUrl = Put("seed-avatar-" + u.Id.ToString("N"), "user", u.Id.ToString(), svg);
         }
         await db.SaveChangesAsync(ct);
+    }
+
+
+    /// <summary>Seed 2 Network + tổ chức/quan hệ mẫu + ma trận phân quyền mặc định. Chỉ chạy khi bảng tương ứng trống.</summary>
+    private static async Task SeedNetworksAsync(AppDbContext db, CancellationToken ct)
+    {
+        if (!await db.OrgNetworks.AnyAsync(ct))
+        {
+            var vc = new OrgNetwork { Code = "NET-VINACORE", Name = "Tập đoàn VinaCore", Description = "Công ty mẹ, các công ty con và chi nhánh thuộc Tập đoàn VinaCore." };
+            var pn = new OrgNetwork { Code = "NET-PARTNER", Name = "Mạng lưới Đại lý Liên kết", Description = "Đại lý phân phối và đối tác liên doanh của VinaCore." };
+            db.OrgNetworks.AddRange(vc, pn);
+
+            var t0 = new DateTime(2025, 1, 1);
+            var all = await db.OrgUnits.ToListAsync(ct);
+            foreach (var o in all.Where(o => o.NetworkId == null)) o.NetworkId = vc.Id;
+            var root = all.FirstOrDefault(o => o.Code == "VINACORE");
+
+            OrgUnit Add(string code, string name, string legal, string tax, string addr, string head, OrgUnit? parent, OrgNetwork net)
+            {
+                var u = all.FirstOrDefault(x => x.Code == code);
+                if (u != null) return u;
+                u = new OrgUnit
+                {
+                    Code = code, Name = name, ShortName = code, LegalName = legal, TaxCode = tax, Address = addr, HeadName = head, HeadJobTitle = "Giám đốc", HeadState = "Stable",
+                    ParentId = parent?.Id, OrgLevel = (parent?.OrgLevel ?? 0) + 1, NetworkId = net.Id, EffectiveDate = t0, SeatCount = 10, CostCenterCode = "CC-" + code
+                };
+                all.Add(u);
+                db.OrgUnits.Add(u);
+                db.OrgUnitHistories.Add(Snap(u, 1, "ESTABLISH", "QĐ-2025/001", t0, "Thành lập đơn vị", null, "Hệ thống"));
+                return u;
+            }
+            if (root != null) { root.LegalName ??= "Tổng Công ty Cổ phần VinaCore"; root.TaxCode ??= "0108991234"; root.Address ??= "Tòa nhà VinaCore, Cầu Giấy, Hà Nội"; }
+            var soft = Add("VC-SOFT", "Công ty Phần mềm VinaCore", "Công ty CP Phần mềm VinaCore", "0108991001", "Quận 1, TP.HCM", "Lê Quang Vinh", root, vc);
+            var logi = Add("VC-LOG", "Công ty Logistics VinaCore", "Công ty TNHH Logistics VinaCore", "0108991002", "Hải Phòng", "Trần Đức Long", root, vc);
+            var hcm = Add("VC-HCM", "Chi nhánh TP.HCM", "Chi nhánh TP.HCM - Tổng Công ty VinaCore", "0108991234-001", "Quận 3, TP.HCM", "Phạm Minh Tuấn", root, vc);
+            var dd = Add("DL-DONGDO", "Đại lý Ô tô Đông Đô", "Công ty TNHH Ô tô Đông Đô", "0108995588", "Đống Đa, Hà Nội", "Nguyễn Hữu Đông", null, pn);
+            var sm = Add("DL-SAOMAI", "Đại lý Sao Mai", "Công ty CP Thương mại Sao Mai", "0108995599", "Đà Nẵng", "Võ Thị Mai", null, pn);
+            var lv = Add("LD-VINAGREEN", "Liên doanh VinaGreen", "Công ty Liên doanh VinaGreen", "0108996600", "Bình Dương", "Kim Jae-won", null, pn);
+
+            if (root != null)
+            {
+                OrgRelationship R(OrgNetwork n, OrgUnit s, OrgUnit t, string type, decimal? pct, string note) =>
+                    new() { NetworkId = n.Id, SourceOrgId = s.Id, TargetOrgId = t.Id, RelationType = type, OwnershipPercent = pct, EffectiveDate = t0, Note = note };
+                db.OrgRelationships.AddRange(
+                    R(vc, root, soft, "PARENT_SUBSIDIARY", 100, "Công ty mẹ – con (sở hữu 100%)"),
+                    R(vc, root, logi, "PARENT_SUBSIDIARY", 70, "Công ty mẹ – con (sở hữu 70%)"),
+                    R(pn, root, dd, "DISTRIBUTOR", null, "Đại lý phân phối khu vực Hà Nội"),
+                    R(pn, root, sm, "DISTRIBUTOR", null, "Đại lý phân phối khu vực miền Trung"),
+                    R(pn, root, lv, "JOINT_VENTURE", 49, "Liên doanh VinaGreen – góp vốn 49%"));
+            }
+
+            foreach (var u in await db.Users.Where(u => u.NetworkId == null).ToListAsync(ct))
+            {
+                if (u.Email == "dealer@minisso.dev") { u.NetworkId = pn.Id; u.OrgUnitId ??= dd.Id; }
+                else u.NetworkId = vc.Id;
+            }
+            await db.SaveChangesAsync(ct);
+        }
+
+        if (!await db.RoleGrants.AnyAsync(ct))
+        {
+            foreach (var (role, scopes) in RbacCatalog.Defaults)
+                foreach (var (perm, scope) in scopes) db.RoleGrants.Add(new RoleGrant { Role = role, Permission = perm, Scope = scope });
+            await db.SaveChangesAsync(ct);
+        }
     }
 
     internal static OrgUnitHistory Snap(OrgUnit u, int ver, string type, string? decision, DateTime eff, string? reason, string? diff, string? by) => new()
@@ -511,7 +577,17 @@ public static class Seeder
             "CREATE INDEX IF NOT EXISTS \"IX_MediaAssets_OwnerType_OwnerId\" ON minisso.\"MediaAssets\" (\"OwnerType\", \"OwnerId\")",
             "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"AvatarUrl\" text NULL",
             "ALTER TABLE minisso.\"OrgUnits\" ADD COLUMN IF NOT EXISTS \"LogoUrl\" text NULL",
-            "ALTER TABLE minisso.\"Tenants\" ADD COLUMN IF NOT EXISTS \"LogoUrl\" text NULL"
+            "ALTER TABLE minisso.\"Tenants\" ADD COLUMN IF NOT EXISTS \"LogoUrl\" text NULL",
+            // Network & phân quyền
+            "CREATE TABLE IF NOT EXISTS minisso.\"OrgNetworks\" (\"Id\" uuid PRIMARY KEY, \"Code\" text NOT NULL DEFAULT '', \"Name\" text NOT NULL DEFAULT '', \"Description\" text NULL, \"Status\" text NOT NULL DEFAULT 'Active', \"CreatedAtUtc\" timestamp NOT NULL DEFAULT now())",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_OrgNetworks_Code\" ON minisso.\"OrgNetworks\" (\"Code\")",
+            "CREATE TABLE IF NOT EXISTS minisso.\"OrgRelationships\" (\"Id\" uuid PRIMARY KEY, \"NetworkId\" uuid NOT NULL, \"SourceOrgId\" uuid NOT NULL, \"TargetOrgId\" uuid NOT NULL, \"RelationType\" text NOT NULL DEFAULT 'PARENT_SUBSIDIARY', \"OwnershipPercent\" numeric NULL, \"EffectiveDate\" timestamp NOT NULL DEFAULT now(), \"ExpireDate\" timestamp NULL, \"Note\" text NULL)",
+            "CREATE INDEX IF NOT EXISTS \"IX_OrgRelationships_NetworkId\" ON minisso.\"OrgRelationships\" (\"NetworkId\")",
+            "CREATE TABLE IF NOT EXISTS minisso.\"RoleGrants\" (\"Id\" uuid PRIMARY KEY, \"Role\" text NOT NULL DEFAULT '', \"Permission\" text NOT NULL DEFAULT '', \"Scope\" text NOT NULL DEFAULT 'SELF')",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_RoleGrants_Role_Permission\" ON minisso.\"RoleGrants\" (\"Role\", \"Permission\")",
+            "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"NetworkId\" uuid NULL",
+            "ALTER TABLE minisso.\"OrgUnits\" ADD COLUMN IF NOT EXISTS \"NetworkId\" uuid NULL",
+            "ALTER TABLE minisso.\"OrgUnits\" ADD COLUMN IF NOT EXISTS \"LegalName\" text NULL"
         };
 
         await ExecuteDdlStatementsAsync(db, statements, ct);
@@ -551,6 +627,17 @@ public static class Seeder
         await EnsureSqliteColumnsAsync(db, "Users", new (string, string)[] { ("AvatarUrl", "TEXT NULL") }, ct);
         await EnsureSqliteColumnsAsync(db, "OrgUnits", new (string, string)[] { ("LogoUrl", "TEXT NULL") }, ct);
         await EnsureSqliteColumnsAsync(db, "Tenants", new (string, string)[] { ("LogoUrl", "TEXT NULL") }, ct);
+        await ExecuteDdlStatementsAsync(db, new[]
+        {
+            "CREATE TABLE IF NOT EXISTS \"OrgNetworks\" (\"Id\" TEXT PRIMARY KEY, \"Code\" TEXT NOT NULL DEFAULT '', \"Name\" TEXT NOT NULL DEFAULT '', \"Description\" TEXT NULL, \"Status\" TEXT NOT NULL DEFAULT 'Active', \"CreatedAtUtc\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_OrgNetworks_Code\" ON \"OrgNetworks\" (\"Code\")",
+            "CREATE TABLE IF NOT EXISTS \"OrgRelationships\" (\"Id\" TEXT PRIMARY KEY, \"NetworkId\" TEXT NOT NULL, \"SourceOrgId\" TEXT NOT NULL, \"TargetOrgId\" TEXT NOT NULL, \"RelationType\" TEXT NOT NULL DEFAULT 'PARENT_SUBSIDIARY', \"OwnershipPercent\" TEXT NULL, \"EffectiveDate\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \"ExpireDate\" TEXT NULL, \"Note\" TEXT NULL)",
+            "CREATE INDEX IF NOT EXISTS \"IX_OrgRelationships_NetworkId\" ON \"OrgRelationships\" (\"NetworkId\")",
+            "CREATE TABLE IF NOT EXISTS \"RoleGrants\" (\"Id\" TEXT PRIMARY KEY, \"Role\" TEXT NOT NULL DEFAULT '', \"Permission\" TEXT NOT NULL DEFAULT '', \"Scope\" TEXT NOT NULL DEFAULT 'SELF')",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_RoleGrants_Role_Permission\" ON \"RoleGrants\" (\"Role\", \"Permission\")"
+        }, ct);
+        await EnsureSqliteColumnsAsync(db, "Users", new (string, string)[] { ("NetworkId", "TEXT NULL") }, ct);
+        await EnsureSqliteColumnsAsync(db, "OrgUnits", new (string, string)[] { ("NetworkId", "TEXT NULL"), ("LegalName", "TEXT NULL") }, ct);
     }
 
     private static async Task EnsureSqliteColumnsAsync(AppDbContext db, string table, (string Col, string Def)[] columns, CancellationToken ct)

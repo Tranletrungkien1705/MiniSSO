@@ -42,6 +42,7 @@ builder.Services.AddSingleton<SeedHostedService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SeedHostedService>());
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<AuditService>();
+builder.Services.AddScoped<ScopeService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<ISsoExportService, SsoExportService>();
 

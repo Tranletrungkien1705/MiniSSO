@@ -12,6 +12,7 @@ import LicensesPage from './pages/LicensesPage.jsx'
 import OrgChartFlexPage from './pages/OrgChartFlexPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import PortalPage from './pages/PortalPage.jsx'
+import RbacPage from './pages/RbacPage.jsx'
 import PrivacyConsentPage from './pages/PrivacyConsentPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
 import SecurityPage from './pages/SecurityPage.jsx'
@@ -78,7 +79,8 @@ function AdminLayout({ authState, onLogout, exportErr }) {
 
   const isPortal = pathname === '/portal'
   const isUserSelfRoute = pathname === '/privacy-consent' || pathname === '/identity-hub'
-  const isAdmin = !!authState.user?.roles?.includes('Admin')
+  const isAdmin = !!authState.user?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
+  const isScopedRoute = pathname === '/users' || pathname === '/org-chart'
 
   const navGroups = [
     {
@@ -86,9 +88,10 @@ function AdminLayout({ authState, onLogout, exportErr }) {
       icon: '🏢', label: 'Tầng 1 · Tổ chức & Định danh (Input)',
       items: [
         { to: '/', icon: '📊', label: 'Tổng quan IdP', end: true },
-        { to: '/clients', icon: '🏷️', label: 'Tenant, Clients & Scopes' },
+        { to: '/clients', icon: '🏷️', label: 'Mạng lưới & Ứng dụng kết nối' },
         { to: '/users', icon: '👥', label: 'Người dùng & Đồng thuận NĐ 13' },
         { to: '/org-chart', icon: '🗂️', label: 'Sơ đồ Tổ chức & Lịch sử' },
+        ...(isAdmin ? [{ to: '/rbac', icon: '🧭', label: 'Cấu hình Phân quyền' }] : []),
         { to: '/consents', icon: '📜', label: 'Nhật ký NĐ 13/2023' }
       ]
     },
@@ -96,7 +99,7 @@ function AdminLayout({ authState, onLogout, exportErr }) {
       key: 'tier2',
       icon: '🔐', label: 'Tầng 2 · SSO, MFA & Cổng 39 App (Process)',
       items: [
-        { to: '/identity-hub', icon: '🔑', label: 'Xác thực SSO, MFA TOTP & PAT' },
+        { to: '/identity-hub', icon: '🔑', label: 'Xác thực SSO, Bảo mật 2 lớp & Khóa truy cập' },
         { to: '/privacy-consent', icon: '🙈', label: 'Quyền riêng tư NĐ 13/2023' },
         { to: '/portal', icon: '🧩', label: 'Cổng Ứng dụng (39 App)' },
         { to: '/customer', icon: '🤝', label: 'Cổng Khách hàng' }
@@ -114,18 +117,16 @@ function AdminLayout({ authState, onLogout, exportErr }) {
       icon: '💳', label: 'Tầng 4 · Bản quyền SaaS & OIDC BI (Finance)',
       items: [
         { to: '/licenses', icon: '🧾', label: 'Bản quyền SaaS & Seat Overage' },
-        { to: '/oidc', icon: '📈', label: 'Telemetry & Tích hợp OIDC' }
+        { to: '/oidc', icon: '📈', label: 'Báo cáo & Giám sát kết nối' }
       ]
     }
   ]
 
-  const activeGroupKey = navGroups.find((g) => g.items.some((i) => (i.end ? pathname === i.to : pathname.startsWith(i.to))))?.key || 'tier1'
-  const [openGroups, setOpenGroups] = useState(() => ({ [activeGroupKey]: true }))
+  const [openGroups, setOpenGroups] = useState({})
 
   useEffect(() => {
     setMobileNavOpen(false)
-    setOpenGroups((prev) => ({ ...prev, [activeGroupKey]: true }))
-  }, [pathname, activeGroupKey])
+  }, [pathname])
 
   // Direct full-page login redirect when unauthenticated (NEVER show sidebar/menu or login popup)
   if (authState.loading) {
@@ -175,7 +176,7 @@ function AdminLayout({ authState, onLogout, exportErr }) {
             <div className="brand-badge">SSO</div>
             <div style={{ minWidth: 0 }}>
               <div className="brand-name">MiniSSO</div>
-              <div className="brand-sub">OIDC · MFA · NĐ 13/2023</div>
+              <div className="brand-sub">Tài khoản · Tổ chức · Bảo mật</div>
             </div>
           </div>
           <button
@@ -250,7 +251,7 @@ function AdminLayout({ authState, onLogout, exportErr }) {
               {sidebarCollapsed ? '☰' : '⇄'}
             </button>
             <div className="vc-topbar-title">
-              MiniSSO · Identity Provider &amp; NĐ 13/2023
+              Quản trị Tài khoản, Tổ chức &amp; Bảo mật
             </div>
           </div>
 
@@ -265,7 +266,7 @@ function AdminLayout({ authState, onLogout, exportErr }) {
         <main className={`wrap ${isPortal ? 'wide' : ''}`}>
           {exportErr && <Flash msg={{ ok: false, text: exportErr }} />}
 
-          {!isPortal && !isUserSelfRoute && !isAdmin ? (
+          {!isPortal && !isUserSelfRoute && !isScopedRoute && !isAdmin ? (
             <AdminGate user={authState.user} onLogout={doLogout} />
           ) : (
             <Outlet />
@@ -305,8 +306,8 @@ function buildSsoWorkflowSteps(d = {}) {
       id: 'sso-b1-clients',
       stepNo: 1,
       phase: 'input',
-      title: 'Tổ chức Tenant & Ứng dụng OAuth/OIDC',
-      subtitle: 'Khai báo Tenant, Client ID, PKCE S256 & Scopes phân hệ',
+      title: 'Mạng lưới & Công ty',
+      subtitle: 'Khai báo công ty, ứng dụng kết nối và phạm vi truy cập',
       role: 'Quản trị',
       count: d.clients ?? 0,
       countLabel: 'clients',
@@ -329,7 +330,7 @@ function buildSsoWorkflowSteps(d = {}) {
       id: 'sso-b3-mfa',
       stepNo: 3,
       phase: 'process',
-      title: 'Xác thực SSO, MFA TOTP & Cấp PAT',
+      title: 'Xác thực SSO, Bảo mật 2 lớp & Khóa truy cập',
       subtitle: 'Đăng nhập RS256 tập trung, xác thực 2 lớp TOTP & API Token',
       role: 'Người dùng',
       count: d.mfaUsersCount ?? 0,
@@ -378,8 +379,8 @@ function buildSsoWorkflowSteps(d = {}) {
       id: 'sso-b7-oidc',
       stepNo: 7,
       phase: 'done',
-      title: 'Telemetry OIDC & Báo cáo Tuân thủ',
-      subtitle: 'Kiểm tra Discovery/JWKS RS256 & nhật ký đồng thuận NĐ 13',
+      title: 'Báo cáo & Giám sát kết nối',
+      subtitle: 'Kiểm tra kết nối ứng dụng & nhật ký đồng thuận',
       role: 'Quản lý',
       count: d.consentsCount ?? 0,
       countLabel: 'đồng thuận',
@@ -426,7 +427,7 @@ function Dashboard({ authState, onExport, exporting }) {
     <>
       <VinaWorkflowMap
         title="Luồng Định danh Doanh nghiệp & Cổng 39 Ứng dụng (7 Bước)"
-        subtitle="Từ Tổ chức Tenant & OIDC → Người dùng NĐ 13 → SSO/MFA/PAT → Cổng 39 App → Giám sát Phiên → Bản quyền SaaS → Telemetry OIDC."
+        subtitle="Từ Mạng lưới & Công ty → Người dùng NĐ 13 → SSO/MFA/PAT → Cổng 39 App → Giám sát Phiên → Bản quyền SaaS → Báo cáo & Giám sát kết nối."
         steps={workflowSteps}
         activeStepId={activeStepId}
         onSelectStep={(step) => {
@@ -585,6 +586,7 @@ export default function App() {
         <Route path="/" element={<AdminLayout authState={authState} exportErr={exportErr} onLogout={() => setAuthState({ loading: false, user: null })} />}>
           <Route index element={<Dashboard authState={authState} onExport={(t) => triggerExport(t, 'sso', 'minisso-tong-quan-idp')} exporting={exporting} />} />
           <Route path="users" element={<UsersPage onExport={(t) => triggerExport(t, 'users', 'minisso-nguoi-dung')} exporting={exporting} />} />
+          <Route path="rbac" element={<RbacPage />} />
           <Route path="org-chart" element={<OrgChartFlexPage authUser={authState.user} />} />
           <Route path="clients" element={<ClientsPage onExport={(t) => triggerExport(t, 'clients', 'minisso-oidc-clients')} exporting={exporting} />} />
           <Route path="licenses" element={<LicensesPage onExport={(t) => triggerExport(t, 'licenses', 'minisso-ban-quyen-saas')} exporting={exporting} />} />
@@ -601,10 +603,10 @@ export default function App() {
         botName="SsoAdminCopilot"
         ssoLoginUrl="/login"
         roleLabel={authState.user?.roles?.join(', ') || 'Khách Portal'}
-        welcomeMessage={authState.user?.roles?.includes('Admin')
+        welcomeMessage={authState.user?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
           ? 'Xin chào Quản trị viên! Tôi là SsoAdminCopilot — hỗ trợ tra cứu 39 dịch vụ Portal, rà soát tài khoản/phiên SSO, kiểm tra tuân thủ NĐ 13/2023 và thu hồi phiên (qua Thẻ Xác Nhận).'
           : 'Xin chào! Tôi là SsoAdminCopilot — hỗ trợ tra cứu danh mục 39 ứng dụng VinaCore Cloud. Đăng nhập tài khoản Quản trị MiniSSO để sử dụng thêm lệnh giám sát phiên & bảo mật.'}
-        suggestedPrompts={authState.user?.roles?.includes('Admin')
+        suggestedPrompts={authState.user?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
           ? [
               'Liệt kê 39 ứng dụng trên Portal VinaCore',
               'Tra cứu tài khoản và phiên đăng nhập SSO hiện tại',
