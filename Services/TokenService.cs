@@ -72,6 +72,18 @@ public sealed class TokenService(SigningKeyStore keys)
     private SigningCredentials Creds() =>
         new(keys.GetSecurityKey(), SecurityAlgorithms.RsaSha256);
 
+    public static string? ResolvePictureUrl(string? avatarUrl, string? issuer)
+    {
+        if (string.IsNullOrWhiteSpace(avatarUrl)) return null;
+        var trimmed = avatarUrl.Trim();
+        if (trimmed.StartsWith('/'))
+        {
+            var baseUrl = (issuer ?? "").TrimEnd('/');
+            return string.IsNullOrEmpty(baseUrl) ? trimmed : $"{baseUrl}{trimmed}";
+        }
+        return trimmed;
+    }
+
     public string IssueAccessToken(AppUser u, string issuer, string audience, string scope, Guid? sessionId = null)
     {
         var claims = new List<Claim>
@@ -82,6 +94,8 @@ public sealed class TokenService(SigningKeyStore keys)
             new("scope", scope),
             new("client_id", audience)
         };
+        var picture = ResolvePictureUrl(u.AvatarUrl, issuer);
+        if (!string.IsNullOrWhiteSpace(picture)) claims.Add(new Claim("picture", picture));
         if (sessionId.HasValue) claims.Add(new Claim("sid", sessionId.Value.ToString()));
         if (!string.IsNullOrEmpty(u.Tenant)) claims.Add(new Claim("tenant", u.Tenant));
         foreach (var r in u.RoleList)
@@ -102,6 +116,8 @@ public sealed class TokenService(SigningKeyStore keys)
             new("email_verified", "true"),
             new("auth_time", now.ToString(), ClaimValueTypes.Integer64)
         };
+        var picture = ResolvePictureUrl(u.AvatarUrl, issuer);
+        if (!string.IsNullOrWhiteSpace(picture)) claims.Add(new Claim("picture", picture));
         if (!string.IsNullOrWhiteSpace(nonce)) claims.Add(new Claim("nonce", nonce));
         if (sessionId.HasValue) claims.Add(new Claim("sid", sessionId.Value.ToString()));
         if (!string.IsNullOrEmpty(u.Tenant)) claims.Add(new Claim("tenant", u.Tenant));

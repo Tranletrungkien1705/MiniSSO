@@ -252,7 +252,7 @@ app.MapPost("/oauth/token", async (HttpRequest r, AuthService auth) =>
 });
 
 // ── UserInfo (Bearer JWT) ────────────────────────────────────────────
-app.MapGet("/oauth/userinfo", async (HttpRequest r, AppDbContext db, SigningKeyStore keys) =>
+async Task<IResult> HandleUserInfo(HttpRequest r, AppDbContext db, SigningKeyStore keys)
 {
     await keys.EnsureLoadedAsync(db);
     var authHeader = r.Headers.Authorization.ToString();
@@ -260,11 +260,12 @@ app.MapGet("/oauth/userinfo", async (HttpRequest r, AppDbContext db, SigningKeyS
     var token = authHeader["Bearer ".Length..].Trim();
     try
     {
+        var issuer = Issuer(r);
         var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
         var result = handler.ValidateToken(token, new TokenValidationParameters
         {
             ValidateIssuer = true,
-            ValidIssuer = Issuer(r),
+            ValidIssuer = issuer,
             ValidateAudience = false,
             ValidateLifetime = true,
             IssuerSigningKey = keys.GetSecurityKey(),
@@ -275,13 +276,26 @@ app.MapGet("/oauth/userinfo", async (HttpRequest r, AppDbContext db, SigningKeyS
             return Results.Ok(new { sub, name = result.FindFirst("name")?.Value });
         var u = await db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == uid && x.IsActive);
         if (u == null) return Results.Unauthorized();
-        return Results.Ok(new { sub = u.Id, email = u.Email, name = u.FullName, roles = u.RoleList, tenant = u.Tenant });
+        var picture = TokenService.ResolvePictureUrl(u.AvatarUrl, issuer);
+        return Results.Ok(new
+        {
+            sub = u.Id,
+            email = u.Email,
+            name = u.FullName,
+            picture,
+            avatarUrl = picture,
+            roles = u.RoleList,
+            tenant = u.Tenant
+        });
     }
     catch
     {
         return Results.Unauthorized();
     }
-});
+}
+
+app.MapGet("/oauth/userinfo", HandleUserInfo);
+app.MapGet("/connect/userinfo", HandleUserInfo);
 
 app.MapVinaCopilotEndpoints("/api/v1/copilot", app.Services.GetRequiredService<VinaCoreOptions>().ResolveActor);
 app.MapControllers();

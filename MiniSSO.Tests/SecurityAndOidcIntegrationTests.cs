@@ -598,4 +598,95 @@ public class SecurityAndOidcIntegrationTests
         Assert.StartsWith("100000.", restored.PasswordHash);
         Assert.Equal(1, await db.Users.CountAsync(u => u.Email.ToLower() == "kientlt59@mmail.com"));
     }
+
+    [Fact]
+    public async Task Oidc_Picture_Claim_And_Full_AvatarUrl_Sync_Works()
+    {
+        using var factory = new MiniSsoFactory();
+        using var client = CreateNoRedirectClient(factory);
+        await factory.WaitSeededAsync();
+
+        // Set a relative AvatarUrl on admin user
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var admin = await db.Users.FirstAsync(u => u.Email == "admin@minisso.dev");
+            admin.AvatarUrl = "/api/v1/media/test-avatar-01";
+            await db.SaveChangesAsync();
+        }
+
+        // 1. Login -> accessToken JWT has absolute "picture" claim, and /api/auth/me returns picture + avatarUrl
+        var loginJwt = await LoginAsAsync(client, "admin@minisso.dev", "Admin@123");
+        var handler = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler { MapInboundClaims = false };
+        var parsedAccess = handler.ReadJwtToken(loginJwt);
+        var expectedPicture = "http://localhost/api/v1/media/test-avatar-01";
+        Assert.Equal(expectedPicture, parsedAccess.Claims.FirstOrDefault(c => c.Type == "picture")?.Value);
+
+        var meResp = await client.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, meResp.StatusCode);
+        var meUser = (await meResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("user");
+        Assert.Equal(expectedPicture, meUser.GetProperty("picture").GetString());
+        Assert.Equal(expectedPicture, meUser.GetProperty("avatarUrl").GetString());
+
+        // 2. Password grant -> both access_token and id_token include "picture"
+        var tokResp = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "password",
+            ["client_id"] = "fleet-service",
+            ["client_secret"] = "service-secret-demo",
+            ["username"] = "admin@minisso.dev",
+            ["password"] = "Admin@123",
+            ["scope"] = "openid profile email"
+        }));
+        Assert.Equal(HttpStatusCode.OK, tokResp.StatusCode);
+        var tokJson = await tokResp.Content.ReadFromJsonAsync<JsonElement>();
+        var oauthAccess = handler.ReadJwtToken(tokJson.GetProperty("access_token").GetString()!);
+        var oauthId = handler.ReadJwtToken(tokJson.GetProperty("id_token").GetString()!);
+        Assert.Equal(expectedPicture, oauthAccess.Claims.FirstOrDefault(c => c.Type == "picture")?.Value);
+        Assert.Equal(expectedPicture, oauthId.Claims.FirstOrDefault(c => c.Type == "picture")?.Value);
+
+        // 3. Both /oauth/userinfo and /connect/userinfo return picture & avatarUrl
+        foreach (var path in new[] { "/oauth/userinfo", "/connect/userinfo" })
+        {
+            using var uiReq = new HttpRequestMessage(HttpMethod.Get, path);
+            uiReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokJson.GetProperty("access_token").GetString()!);
+            var uiResp = await client.SendAsync(uiReq);
+            Assert.Equal(HttpStatusCode.OK, uiResp.StatusCode);
+            var uiJson = await uiResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(expectedPicture, uiJson.GetProperty("picture").GetString());
+            Assert.Equal(expectedPicture, uiJson.GetProperty("avatarUrl").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task Notification_Feed_Public_Returns_Safe_Sorted_Items()
+    {
+        using var factory = new MiniSsoFactory();
+        using var anonClient = CreateNoRedirectClient(factory);
+        await factory.WaitSeededAsync();
+
+        var resp = await anonClient.GetAsync("/api/v1/notifications/feed");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var body = await resp.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("FLEET-DEFAULT-2026", body);
+        Assert.DoesNotContain("Admin@123", body);
+
+        var json = JsonDocument.Parse(body).RootElement;
+        var items = json.GetProperty("items").EnumerateArray().ToList();
+        Assert.NotEmpty(items);
+        Assert.True(items.Count <= 8);
+
+        DateTime? prev = null;
+        foreach (var item in items)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(item.GetProperty("id").GetString()));
+            Assert.False(string.IsNullOrWhiteSpace(item.GetProperty("level").GetString()));
+            Assert.False(string.IsNullOrWhiteSpace(item.GetProperty("title").GetString()));
+            Assert.False(string.IsNullOrWhiteSpace(item.GetProperty("desc").GetString()));
+            Assert.False(string.IsNullOrWhiteSpace(item.GetProperty("href").GetString()));
+            var ts = DateTime.Parse(item.GetProperty("time").GetString()!, null, System.Globalization.DateTimeStyles.RoundtripKind);
+            if (prev.HasValue) Assert.True(prev.Value >= ts, "Feed items must be ordered newest first");
+            prev = ts;
+        }
+    }
 }

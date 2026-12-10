@@ -242,6 +242,9 @@ public class AuthController(
         var mfaEnabled = await db.UserMfaSettings.AsNoTracking().AnyAsync(m => m.UserId == user.Id && m.IsEnabled);
         var needsConsent = latestConsent == null || !latestConsent.ConsentProfileAndLogin || latestConsent.PolicyVersion != CurrentPolicyVersion;
 
+        var issuer = $"{Request.Scheme}://{Request.Host}";
+        var picture = TokenService.ResolvePictureUrl(user.AvatarUrl, issuer);
+
         return Ok(new
         {
             authenticated = true,
@@ -250,6 +253,8 @@ public class AuthController(
                 id = user.Id,
                 email = user.Email,
                 fullName = user.FullName,
+                picture,
+                avatarUrl = picture,
                 phone = user.Phone,
                 roles = user.RoleList,
                 tenant = user.Tenant,
@@ -307,6 +312,7 @@ public class AuthController(
             new AuthenticationProperties { IsPersistent = rememberMe, ExpiresUtc = session.ExpiresAt });
 
         var issuer = $"{Request.Scheme}://{Request.Host}";
+        var picture = TokenService.ResolvePictureUrl(user.AvatarUrl, issuer);
         var accessToken = tokens.IssueAccessToken(user, issuer, "minisso-spa", "openid profile email roles", session.Id);
 
         var latestConsent = await db.UserConsents.AsNoTracking()
@@ -326,6 +332,8 @@ public class AuthController(
                 id = user.Id,
                 email = user.Email,
                 fullName = user.FullName,
+                picture,
+                avatarUrl = picture,
                 phone = user.Phone,
                 roles = user.RoleList,
                 tenant = user.Tenant,
