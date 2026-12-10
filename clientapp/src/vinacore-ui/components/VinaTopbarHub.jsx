@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { LayoutGrid, Bell, ArrowUpRight, Search } from 'lucide-react';
 import { useVinaI18n } from '../i18n/VinaI18nProvider.jsx';
+
+const ICON_PROPS = { size: 19, strokeWidth: 1.85, 'aria-hidden': true };
 
 function resolveSsoOrigin() {
   if (typeof window === 'undefined') return '';
@@ -49,42 +52,35 @@ export function VinaAppSwitcherButton() {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         title={t('portal.title', 'Cổng Ứng dụng VinaCore')}
-        style={{
-          display: 'inline-flex', alignItems: 'center', gap: 6, height: 36, padding: '0 11px',
-          borderRadius: 8, border: '1px solid #cbd5e1', background: open ? '#ecfdf5' : '#ffffff',
-          color: open ? '#00703c' : '#0f172a', fontSize: 13, fontWeight: 700, cursor: 'pointer',
-        }}
+        className={`vc-tb-btn vc-tb-apps${open ? ' is-open' : ''}`}
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M4 4h4v4H4V4zm6 0h4v4h-4V4zm6 0h4v4h-4V4zM4 10h4v4H4v-4zm6 0h4v4h-4v-4zm6 0h4v4h-4v-4zM4 16h4v4H4v-4zm6 0h4v4h-4v-4zm6 0h4v4h-4v-4z" />
-        </svg>
-        <span>{t('common.apps', 'Ứng dụng')}</span>
+        <LayoutGrid {...ICON_PROPS} />
+        <span className="vc-tb-btn-label">{t('common.apps', 'Ứng dụng')}</span>
       </button>
 
       {open && (
         <div
           role="dialog"
-          aria-label="Chuyển ứng dụng"
-          style={{
-            position: 'absolute', top: 44, left: 0, width: 360, maxWidth: 'calc(100vw - 24px)',
-            background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 12,
-            boxShadow: '0 16px 40px rgba(15, 23, 42, 0.16)', zIndex: 1300, padding: 12,
-          }}
+          aria-label={t('topbar.switch_app', 'Chuyển ứng dụng')}
+          className="vc-pop vc-pop-left"
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-            <strong style={{ fontSize: 13.5, color: '#0f172a' }}>Hệ sinh thái VinaCore ({apps.length})</strong>
-            <a href={`${resolveSsoOrigin()}/portal`} style={{ fontSize: 12, fontWeight: 700, color: '#00703c' }} onClick={() => setOpen(false)}>
-              Xem tất cả →
+          <div className="vc-pop-head">
+            <strong>{t('topbar.ecosystem', 'Hệ sinh thái VinaCore')} ({apps.length})</strong>
+            <a className="vc-pop-link" href={`${resolveSsoOrigin()}/portal`} onClick={() => setOpen(false)}>
+              {t('topbar.view_all', 'Xem tất cả')} <ArrowUpRight size={14} strokeWidth={1.85} aria-hidden="true" />
             </a>
           </div>
-          <input
-            type="text"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Tìm nhanh ứng dụng..."
-            style={{ width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12.5, marginBottom: 8 }}
-          />
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, maxHeight: 320, overflowY: 'auto' }}>
+          <div className="vc-pop-search">
+            <Search size={16} strokeWidth={1.85} aria-hidden="true" />
+            <input
+              type="text"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder={t('topbar.search_apps', 'Tìm nhanh ứng dụng...')}
+              aria-label={t('topbar.search_apps', 'Tìm nhanh ứng dụng...')}
+            />
+          </div>
+          <div className="vc-pop-grid">
             {filtered.map((a) => (
               <a
                 key={a.id || a.slug}
@@ -92,23 +88,15 @@ export function VinaAppSwitcherButton() {
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setOpen(false)}
-                style={{
-                  display: 'flex', flexDirection: 'column', gap: 2, padding: '8px 10px',
-                  borderRadius: 8, border: '1px solid #e2e8f0', background: '#f8fafc',
-                  color: '#0f172a', textDecoration: 'none',
-                }}
+                className="vc-pop-app"
               >
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: '#00703c', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {a.name}
-                </span>
-                <span style={{ fontSize: 11, color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {a.catLabel}
-                </span>
+                <span className="vc-pop-app-name">{a.name}</span>
+                <span className="vc-pop-app-cat">{a.catLabel}</span>
               </a>
             ))}
             {filtered.length === 0 && (
-              <div style={{ gridColumn: '1 / -1', textAlign: 'center', color: '#64748b', fontSize: 12, padding: 14 }}>
-                Không tìm thấy ứng dụng phù hợp.
+              <div className="vc-pop-empty">
+                {t('portal.no_match', 'Không tìm thấy ứng dụng phù hợp.')}
               </div>
             )}
           </div>
@@ -122,6 +110,7 @@ export function VinaAppSwitcherButton() {
  * Chuông thông báo gọn trên Topbar, chỉ đọc dữ liệu thật từ /api/v1/notifications/feed.
  */
 export function VinaNotifBell() {
+  const { t } = useVinaI18n();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState([]);
   const [readIds, setReadIds] = useState(() => {
@@ -167,63 +156,44 @@ export function VinaNotifBell() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        aria-label="Thông báo"
-        style={{
-          position: 'relative', width: 36, height: 36, borderRadius: 8,
-          border: '1px solid #cbd5e1', background: open ? '#ecfdf5' : '#ffffff',
-          color: open ? '#00703c' : '#334155', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
-        }}
+        aria-label={t('topbar.notifications', 'Thông báo')}
+        aria-expanded={open}
+        className={`vc-tb-btn vc-tb-icon${open ? ' is-open' : ''}`}
       >
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M12 22a2 2 0 002-2h-4a2 2 0 002 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4a1.5 1.5 0 00-3 0v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z" />
-        </svg>
+        <Bell {...ICON_PROPS} />
         {unread > 0 && (
-          <span style={{
-            position: 'absolute', top: -4, right: -4, minWidth: 17, height: 17, padding: '0 4px',
-            borderRadius: 999, background: '#dc2626', color: '#fff', fontSize: 10, fontWeight: 800,
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            {unread > 9 ? '9+' : unread}
-          </span>
+          <span className="vc-tb-badge">{unread > 9 ? '9+' : unread}</span>
         )}
       </button>
 
       {open && (
         <div
           role="dialog"
-          aria-label="Thông báo hệ thống"
-          style={{
-            position: 'absolute', top: 44, right: 0, width: 340, maxWidth: 'calc(100vw - 24px)',
-            background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 12,
-            boxShadow: '0 16px 40px rgba(15, 23, 42, 0.16)', zIndex: 1300, padding: 12,
-          }}
+          aria-label={t('topbar.notifications_title', 'Thông báo hệ thống')}
+          className="vc-pop vc-pop-right"
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <strong style={{ fontSize: 13.5, color: '#0f172a' }}>Thông báo ({items.length})</strong>
+          <div className="vc-pop-head">
+            <strong>{t('topbar.notifications', 'Thông báo')} ({items.length})</strong>
             {unread > 0 && (
-              <button type="button" onClick={markAllRead} style={{ border: 'none', background: 'none', color: '#00703c', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
-                Đánh dấu đã đọc
+              <button type="button" className="vc-pop-link" onClick={markAllRead}>
+                {t('topbar.mark_read', 'Đánh dấu đã đọc')}
               </button>
             )}
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 320, overflowY: 'auto' }}>
+          <div className="vc-pop-list">
             {items.length === 0 ? (
-              <div style={{ textAlign: 'center', color: '#64748b', fontSize: 12.5, padding: 16 }}>
-                Chưa có thông báo mới.
+              <div className="vc-pop-empty">
+                {t('topbar.no_notifications', 'Chưa có thông báo mới.')}
               </div>
             ) : items.map((n) => (
               <a
                 key={n.id}
                 href={n.href || '#'}
                 onClick={() => setOpen(false)}
-                style={{
-                  display: 'block', padding: '8px 10px', borderRadius: 8,
-                  border: '1px solid #e2e8f0', background: readIds.has(n.id) ? '#ffffff' : '#ecfdf5',
-                  color: '#0f172a', textDecoration: 'none',
-                }}
+                className={`vc-pop-notif${readIds.has(n.id) ? '' : ' unread'}`}
               >
-                <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0f172a' }}>{n.title}</div>
-                {n.desc && <div style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>{n.desc}</div>}
+                <div className="vc-pop-notif-title">{n.title}</div>
+                {n.desc && <div className="vc-pop-notif-desc">{n.desc}</div>}
               </a>
             ))}
           </div>

@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, downloadExportFile } from '../api'
-import { VinaWorkflowMap } from '../vinacore-ui'
+import { Network, Handshake, Activity, ShieldCheck, FileSpreadsheet, FileText, LogIn, ArrowUpRight, RefreshCw, Pencil, Search, Layers } from 'lucide-react'
+import { VinaWorkflowMap, useVinaI18n } from '../vinacore-ui'
+
+const IC = { size: 19, strokeWidth: 1.85, 'aria-hidden': true }
+const IC_SM = { size: 16, strokeWidth: 1.85, 'aria-hidden': true }
 
 const CATEGORY_DEFS = [
   { id: 'all', title: 'Tất cả' },
@@ -18,11 +22,29 @@ const PORTAL_CSS = `
 .vp-shell {
   background: #ffffff;
   color: #0f172a;
-  border-radius: 14px;
+  border-radius: 12px;
   border: 1px solid #e2e8f0;
   overflow: hidden;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  max-width: 100%;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.04);
 }
+.vp-shell h1, .vp-shell p { overflow-wrap: anywhere; }
+.vp-brand { min-width: 0; }
+.vp-btn svg, .vp-tab svg { flex-shrink: 0; }
+.vp-btn { min-height: 36px; }
+.vp-btn:focus-visible, .vp-tab:focus-visible, .vp-search input:focus-visible { outline: 2px solid #00703c; outline-offset: 2px; }
+.vp-kpi { box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); }
+.vp-search-wrap { position: relative; width: 280px; max-width: 100%; }
+.vp-search-wrap > svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: #64748b; pointer-events: none; }
+.vp-search-wrap .vp-search { width: 100%; padding-left: 36px; min-height: 38px; }
+.vp-search:focus { outline: none; border-color: #00703c; box-shadow: 0 0 0 3px rgba(0, 112, 60, 0.12); }
+.vp-empty { grid-column: 1 / -1; text-align: center; color: #64748b; padding: 40px 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.vp-card-actions { flex-wrap: wrap; }
+.vp-card-actions .vp-btn { min-height: 34px; }
+.vp-card-actions .open { min-width: 120px; }
+.vp-cat-tag { max-width: 100%; }
+.vp-status { max-width: 60%; white-space: normal; }
+@media (prefers-reduced-motion: reduce) { .vp-card, .vp-btn { transition: none; } }
 .vp-header {
   background: #ffffff;
   border-bottom: 1px solid #e2e8f0;
@@ -81,7 +103,10 @@ const PORTAL_CSS = `
 @media (max-width: 768px) {
   .vp-header { padding: 12px; gap: 10px; }
   .vp-body { padding: 14px 12px 24px; }
+  .vp-search-wrap { width: 100%; }
   .vp-search { width: 100%; font-size: 16px; }
+  .vp-actions { width: 100%; }
+  .vp-actions > .vp-btn { flex: 1 1 auto; justify-content: center; }
   .vp-tabs { max-width: 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
   .vp-tab { flex: 0 0 auto; }
   .vp-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -123,16 +148,19 @@ const PORTAL_CSS = `
 `
 
 export default function PortalPage({ authUser = null }) {
+  const { t } = useVinaI18n()
   const navigate = useNavigate()
   const [apps, setApps] = useState([])
   const [activeCat, setActiveCat] = useState('all')
   const [query, setQuery] = useState('')
   const [stateMap, setStateMap] = useState({})
-  const [ssoStatus, setSsoStatus] = useState({
-    text: 'Chưa kiểm tra',
-    color: '#f8fafc',
-    sub: 'Chữ ký số & kết nối an toàn'
-  })
+  const [ssoState, setSsoState] = useState({ key: 'idle', detail: '' })
+  const ssoView = {
+    idle: { text: t('portal.sso_idle', 'Chưa kiểm tra'), color: '#64748b', sub: t('portal.sso_idle_sub', 'Chữ ký số & kết nối an toàn') },
+    checking: { text: t('portal.sso_checking', 'Đang kiểm tra...'), color: '#d97706', sub: t('portal.sso_checking_sub', 'Đang gọi /.well-known/openid-configuration') },
+    ok: { text: t('portal.sso_ok', 'Kết nối an toàn'), color: '#00703c', sub: `${t('portal.sso_issuer', 'Địa chỉ')}: ${ssoState.detail}` },
+    fail: { text: t('portal.sso_fail', 'Lỗi kết nối'), color: '#dc2626', sub: ssoState.detail }
+  }[ssoState.key]
   const [toast, setToast] = useState('')
   const [exporting, setExporting] = useState('')
   const [activeWfStep, setActiveWfStep] = useState('sso-b4-portal')
@@ -145,7 +173,7 @@ export default function PortalPage({ authUser = null }) {
   }
 
   useEffect(() => {
-    document.title = 'VinaCore Cloud — Cổng Dịch vụ Doanh nghiệp Tập trung'
+    document.title = t('portal.doc_title', 'VinaCore Cloud — Cổng Dịch vụ Doanh nghiệp Tập trung')
     api.portalApps()
       .then((r) => {
         const list = r.data || []
@@ -163,7 +191,7 @@ export default function PortalPage({ authUser = null }) {
         })
         setStateMap(initial)
       })
-      .catch((e) => showToast(e.message || 'Không thể tải danh sách ứng dụng.'))
+      .catch((e) => showToast(e.message || t('portal.load_fail', 'Không thể tải danh sách ứng dụng.')))
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
     }
@@ -173,9 +201,9 @@ export default function PortalPage({ authUser = null }) {
     () =>
       CATEGORY_DEFS.map((c) => {
         const count = c.id === 'all' ? apps.length : apps.filter((a) => a.cat === c.id).length
-        return { ...c, label: `${c.title} (${count})` }
+        return { ...c, label: `${t(`portal.cat.${c.id}`, c.title)} (${count})` }
       }),
-    [apps]
+    [apps, t]
   )
 
   const filteredApps = useMemo(() => {
@@ -248,7 +276,7 @@ export default function PortalPage({ authUser = null }) {
     setStateMap(resetMap)
 
     const liveApps = apps.filter((a) => !pendingSlugs.has(a.slug))
-    showToast(`MiniSSO → Cloudflare Edge → kiểm tra & đánh thức ${liveApps.length} container Render...`)
+    showToast(`${t('portal.toast_wake_start', 'MiniSSO → Cloudflare Edge → kiểm tra & đánh thức container Render')}: ${liveApps.length}...`)
     const queue = [...liveApps]
     let okCount = 0
     const wakingIds = []
@@ -266,7 +294,7 @@ export default function PortalPage({ authUser = null }) {
     await Promise.all(workers)
 
     if (wakingIds.length > 0) {
-      showToast(`Đợt 1: ${okCount}/${liveApps.length} sẵn sàng · Cloudflare đang đánh thức ${wakingIds.length} container ngủ, tự kiểm tra lại sau 15s...`)
+      showToast(`${t('portal.toast_round1', 'Đợt 1 sẵn sàng')}: ${okCount}/${liveApps.length} · ${t('portal.toast_waking', 'đang đánh thức container ngủ, tự kiểm tra lại sau 15s')}: ${wakingIds.length}...`)
       await new Promise((r) => setTimeout(r, 15000))
       const recheckQueue = [...wakingIds]
       const recheckWorkers = Array.from({ length: Math.min(5, recheckQueue.length) }, async () => {
@@ -287,23 +315,19 @@ export default function PortalPage({ authUser = null }) {
       await Promise.all(recheckWorkers)
     }
 
-    showToast(`Hoàn tất kiểm tra qua Cloudflare Edge: ${okCount}/${liveApps.length} dịch vụ live phản hồi Healthy (3 app mới chờ deploy Render).`)
+    showToast(`${t('portal.toast_done', 'Hoàn tất kiểm tra qua Cloudflare Edge — dịch vụ live phản hồi Healthy')}: ${okCount}/${liveApps.length}`)
   }
 
   const checkSso = async () => {
-    setSsoStatus({ text: 'Đang kiểm tra...', color: '#f59e0b', sub: 'Đang gọi /.well-known/openid-configuration' })
+    setSsoState({ key: 'checking', detail: '' })
     try {
       const res = await fetch('/.well-known/openid-configuration', { cache: 'no-store' })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const doc = await res.json()
-      setSsoStatus({
-        text: 'Kết nối an toàn',
-        color: '#10b981',
-        sub: `Địa chỉ: ${doc.issuer}`
-      })
-      showToast('MiniSSO hoạt động tốt!')
+      setSsoState({ key: 'ok', detail: doc.issuer })
+      showToast(t('portal.toast_sso_ok', 'MiniSSO hoạt động tốt!'))
     } catch (e) {
-      setSsoStatus({ text: 'Lỗi kết nối', color: '#ef4444', sub: String(e?.message || e) })
+      setSsoState({ key: 'fail', detail: String(e?.message || e) })
     }
   }
 
@@ -314,7 +338,7 @@ export default function PortalPage({ authUser = null }) {
       if (type === 'xlsx') await downloadExportFile('portal.xlsx', 'vinacore-portal-39-apps.xlsx')
       else await downloadExportFile('portal.pdf', 'vinacore-portal-39-apps.pdf')
     } catch (err) {
-      showToast(err?.message || 'Không thể xuất báo cáo.')
+      showToast(err?.message || t('portal.export_fail', 'Không thể xuất báo cáo.'))
     } finally {
       setExporting('')
     }
@@ -326,59 +350,59 @@ export default function PortalPage({ authUser = null }) {
 
       <header className="vp-header">
         <div className="vp-brand">
-          <div className="vp-logo">V</div>
+          <div className="vp-logo"><Layers {...IC} /></div>
           <div>
-            <h1>VinaCore Cloud · Cổng Ứng dụng Tập trung</h1>
-            <p>Điều hướng một cửa toàn bộ hệ sinh thái ứng dụng quản trị doanh nghiệp &amp; định danh SSO</p>
+            <h1>{t('portal.heading', 'VinaCore Cloud · Cổng Ứng dụng Tập trung')}</h1>
+            <p>{t('portal.subheading', 'Điều hướng một cửa toàn bộ hệ sinh thái ứng dụng quản trị doanh nghiệp & định danh SSO')}</p>
           </div>
         </div>
         <div className="vp-actions">
-          <Link className="vp-btn ok" to="/org-chart">🗂️ Sơ đồ Tổ chức</Link>
-          <Link className="vp-btn ok" to="/customer">Trung tâm Khách hàng ↗</Link>
-          <button type="button" className="vp-btn primary" onClick={wakeAll}>Kiểm tra toàn hệ thống</button>
-          <button type="button" className="vp-btn" onClick={checkSso}>Kiểm tra MiniSSO</button>
+          <Link className="vp-btn ok" to="/org-chart"><Network {...IC_SM} />{t('dash.org_chart_btn', 'Sơ đồ Tổ chức')}</Link>
+          <Link className="vp-btn ok" to="/customer"><Handshake {...IC_SM} />{t('portal.customer_center', 'Trung tâm Khách hàng')}</Link>
+          <button type="button" className="vp-btn primary" onClick={wakeAll}><Activity {...IC_SM} />{t('portal.check_all', 'Kiểm tra toàn hệ thống')}</button>
+          <button type="button" className="vp-btn" onClick={checkSso}><ShieldCheck {...IC_SM} />{t('portal.check_sso', 'Kiểm tra MiniSSO')}</button>
           <button type="button" className="vp-btn teal" disabled={!!exporting} onClick={() => handleExport('xlsx')}>
-            {exporting === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
+            <FileSpreadsheet {...IC_SM} />{exporting === 'xlsx' ? t('portal.exporting', 'Đang xuất...') : t('portal.export_xlsx', 'Xuất Excel (.xlsx)')}
           </button>
           <button type="button" className="vp-btn sky" disabled={!!exporting} onClick={() => handleExport('pdf')}>
-            {exporting === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
+            <FileText {...IC_SM} />{exporting === 'pdf' ? t('portal.creating', 'Đang tạo...') : t('portal.export_pdf', 'In / Tải PDF')}
           </button>
-          {!authUser && <Link className="vp-btn" to="/login">Đăng nhập</Link>}
+          {!authUser && <Link className="vp-btn" to="/login"><LogIn {...IC_SM} />{t('portal.login', 'Đăng nhập')}</Link>}
         </div>
       </header>
 
       <div className="vp-body">
         <section className="vp-summary">
           <div className="vp-kpi">
-            <div className="label">Tổng số dịch vụ</div>
+            <div className="label">{t('portal.kpi_total', 'Tổng số dịch vụ')}</div>
             <div className="val">{apps.length}</div>
-            <div className="sub">100% React SPA + MiniSSO</div>
+            <div className="sub">{t('portal.kpi_total_sub', '100% React SPA + MiniSSO')}</div>
           </div>
           <div className="vp-kpi">
-            <div className="label">Đang sẵn sàng</div>
-            <div className="val" style={{ color: '#10b981' }}>{readyCount}</div>
-            <div className="sub">HTTP 2xx từ backend health check</div>
+            <div className="label">{t('portal.kpi_ready', 'Đang sẵn sàng')}</div>
+            <div className="val">{readyCount}</div>
+            <div className="sub">{t('portal.kpi_ready_sub', 'HTTP 2xx từ backend health check')}</div>
           </div>
           <div className="vp-kpi">
-            <div className="label">Đang kiểm tra</div>
-            <div className="val" style={{ color: '#f59e0b' }}>{wakingCount}</div>
-            <div className="sub">Đồng bộ trạng thái dịch vụ</div>
+            <div className="label">{t('portal.kpi_checking', 'Đang kiểm tra')}</div>
+            <div className="val" style={{ color: '#d97706' }}>{wakingCount}</div>
+            <div className="sub">{t('portal.kpi_checking_sub', 'Đồng bộ trạng thái dịch vụ')}</div>
           </div>
           <div className="vp-kpi">
-            <div className="label">Đăng nhập tập trung</div>
-            <div className="val" style={{ fontSize: 16, marginTop: 8, color: ssoStatus.color }}>{ssoStatus.text}</div>
-            <div className="sub">{ssoStatus.sub}</div>
+            <div className="label">{t('portal.kpi_sso', 'Đăng nhập tập trung')}</div>
+            <div className="val" style={{ fontSize: 16, marginTop: 8, color: ssoView.color }}>{ssoView.text}</div>
+            <div className="sub">{ssoView.sub}</div>
           </div>
         </section>
 
         <div className="vp-tip">
-          <strong>Hướng dẫn vận hành:</strong> Cổng <strong>DropshipOpsVN (Public)</strong> (<code>https://dropshipopsvn.onrender.com</code>) mở một chiều cho nghiệp vụ Dropshipping TQ → VN và <strong>không trỏ ngược</strong> về Portal nội bộ. Thông tin đăng nhập nhạy cảm đã được gỡ bỏ khỏi giao diện công khai để đảm bảo an toàn hệ thống.
+          <strong>{t('portal.tip_title', 'Hướng dẫn vận hành:')}</strong> {t('portal.tip_body', 'Cổng DropshipOpsVN (Public) (https://dropshipopsvn.onrender.com) mở một chiều cho nghiệp vụ Dropshipping TQ → VN và không trỏ ngược về Portal nội bộ. Thông tin đăng nhập nhạy cảm đã được gỡ bỏ khỏi giao diện công khai để đảm bảo an toàn hệ thống.')}
         </div>
 
         <VinaWorkflowMap
           compact
-          title="Luồng Định danh Doanh nghiệp & Cổng 39 Ứng dụng VinaCore (8 Bước)"
-          subtitle="Theo dõi luồng từ Sơ đồ Tổ chức → Mạng lưới & Công ty → Người dùng → Bảo mật 2 lớp → Cổng 39 Ứng dụng → Bảo mật Phiên → Bản quyền → Giám sát kết nối."
+          title={t('dash.wf_title_portal', 'Luồng Định danh Doanh nghiệp & Cổng 39 Ứng dụng VinaCore (8 Bước)')}
+          subtitle={t('dash.wf_subtitle_portal', 'Theo dõi luồng từ Sơ đồ Tổ chức → Mạng lưới & Công ty → Người dùng → Bảo mật 2 lớp → Cổng 39 Ứng dụng → Bảo mật Phiên → Bản quyền → Giám sát kết nối.')}
           activeStepId={activeWfStep}
           steps={[
             { id: 'sso-b0-org', stepNo: 1, phase: 'input', title: 'Sơ đồ Tổ chức & Đa Mạng lưới', subtitle: 'Dựng cây tổ chức & phân quyền', role: 'Quản trị', countLabel: 'đơn vị', route: '/org-chart' },
@@ -389,7 +413,14 @@ export default function PortalPage({ authUser = null }) {
             { id: 'sso-b5-security', stepNo: 6, phase: 'approve', title: 'Giám sát Phiên, Thu hồi quyền & Bảo mật', subtitle: 'Theo dõi phiên sống & thu hồi quyền tức thì', role: 'Bảo mật', countLabel: 'Nhật ký', route: '/security' },
             { id: 'sso-b6-licenses', stepNo: 7, phase: 'finance', phaseLabel: '4. Bản quyền sử dụng', title: 'Quản lý Bản quyền sử dụng & Hạn mức người dùng', subtitle: 'Kiểm soát bản quyền & vượt hạn mức người dùng', role: 'Kinh doanh', countLabel: 'bản quyền', route: '/licenses' },
             { id: 'sso-b7-oidc', stepNo: 8, phase: 'done', title: 'Báo cáo & Giám sát kết nối', subtitle: 'Kiểm tra kết nối ứng dụng & xuất báo cáo kiểm toán', role: 'Quản lý', count: readyCount, countLabel: 'ổn định', status: 'ok', route: '/oidc' }
-          ]}
+          ].map((s) => ({
+            ...s,
+            title: t(`wf.${s.id}.title`, s.title),
+            subtitle: t(`wf.${s.id}.subtitle`, s.subtitle),
+            role: t(`wf.${s.id}.role`, s.role),
+            countLabel: t(`wf.${s.id}.count_label`, s.countLabel),
+            ...(s.phaseLabel ? { phaseLabel: t(`wf.${s.id}.phase`, s.phaseLabel) } : {})
+          }))}
           onSelectStep={(step) => {
             setActiveWfStep(step.id)
             if (step?.route && step.route !== '/portal') navigate(step.route)
@@ -397,7 +428,7 @@ export default function PortalPage({ authUser = null }) {
         />
 
         <div className="vp-toolbar">
-          <div className="vp-tabs" role="tablist" aria-label="Nhóm ứng dụng">
+          <div className="vp-tabs" role="tablist" aria-label={t('portal.groups_aria', 'Nhóm ứng dụng')}>
             {categories.map((c) => (
               <button
                 key={c.id}
@@ -411,19 +442,23 @@ export default function PortalPage({ authUser = null }) {
               </button>
             ))}
           </div>
-          <input
-            className="vp-search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm nhanh app, nghiệp vụ, URL..."
-            aria-label="Tìm kiếm ứng dụng"
-          />
+          <div className="vp-search-wrap">
+            <Search size={17} strokeWidth={1.85} aria-hidden="true" />
+            <input
+              className="vp-search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t('portal.search_ph', 'Tìm nhanh app, nghiệp vụ, URL...')}
+              aria-label={t('portal.search_aria', 'Tìm kiếm ứng dụng')}
+            />
+          </div>
         </div>
 
         <section className="vp-grid">
           {filteredApps.length === 0 ? (
-            <div style={{ gridColumn: '1 / -1', textAlign: 'center', color: '#94a3b8', padding: 32 }}>
-              Không tìm thấy ứng dụng phù hợp.
+            <div className="vp-empty">
+              <Search size={22} strokeWidth={1.85} aria-hidden="true" />
+              {t('portal.no_match', 'Không tìm thấy ứng dụng phù hợp.')}
             </div>
           ) : (
             filteredApps.map((a) => {
@@ -440,49 +475,49 @@ export default function PortalPage({ authUser = null }) {
                       <span className="vp-cat-tag">{a.catLabel}</span>
                       {(a.description?.includes('[Sắp triển khai') || a.description?.includes('[Nội bộ / Sẵn sàng GitHub]')) && (
                         <span className="vp-cat-tag" style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#fcd34d' }}>
-                          Sẵn sàng GitHub / Nội bộ
+                          {t('portal.badge_internal', 'Sẵn sàng GitHub / Nội bộ')}
                         </span>
                       )}
                     </div>
                     {st.status === 'waking' ? (
-                      <span className="vp-status waking"><span className="dot" />Đang kiểm tra...</span>
+                      <span className="vp-status waking"><span className="dot" />{t('portal.st_checking', 'Đang kiểm tra...')}</span>
                     ) : st.status === 'ready' ? (
-                      <span className="vp-status ready"><span className="dot" />Sẵn sàng ({st.ms ?? 0}ms)</span>
+                      <span className="vp-status ready"><span className="dot" />{t('portal.st_ready', 'Sẵn sàng')} ({st.ms ?? 0}ms)</span>
                     ) : st.status === 'pending' ? (
-                      <span className="vp-status waking"><span className="dot" />{st.note || 'Chờ deploy Render'}</span>
+                      <span className="vp-status waking"><span className="dot" />{t('portal.st_pending', 'Chờ deploy Render')}</span>
                     ) : st.status === 'fail' ? (
-                      <span className="vp-status fail"><span className="dot" />{st.note || 'Offline'}</span>
+                      <span className="vp-status fail"><span className="dot" />{t('portal.st_offline', 'Offline')}</span>
                     ) : (
-                      <span className="vp-status idle"><span className="dot" />Chưa kiểm tra</span>
+                      <span className="vp-status idle"><span className="dot" />{t('portal.st_idle', 'Chưa kiểm tra')}</span>
                     )}
                   </div>
 
                   <div className="vp-desc">{a.description}</div>
                   <div className="vp-url-line" title={a.url}>{a.url}</div>
                   <div className="vp-card-actions">
-                    <button type="button" className="vp-btn sm" onClick={() => wakeApp(a.id)}>Kiểm tra</button>
+                    <button type="button" className="vp-btn sm" onClick={() => wakeApp(a.id)}><RefreshCw {...IC_SM} />{t('portal.check', 'Kiểm tra')}</button>
                     {authUser?.roles?.includes('Admin') && (
                       <button
                         type="button"
                         className="vp-btn sm"
                         onClick={async () => {
-                          const nextUrl = window.prompt(`Cập nhật URL mới trong DB cho ${a.name}:`, a.url)
+                          const nextUrl = window.prompt(`${t('portal.prompt_url', 'Cập nhật URL mới trong DB cho')} ${a.name}:`, a.url)
                           if (!nextUrl || nextUrl.trim() === a.url) return
                           try {
                             const res = await api.updatePortalApp(a.id, { url: nextUrl.trim() })
                             setApps((prev) => prev.map((x) => (x.id === a.id ? { ...x, url: res.data.url } : x)))
                             try { window.sessionStorage.removeItem('vc_rail_db_urls_v1') } catch {}
-                            showToast(`Đã lưu URL mới vào DB cho ${a.name}.`)
+                            showToast(`${t('portal.url_saved', 'Đã lưu URL mới vào DB cho')} ${a.name}.`)
                           } catch (err) {
-                            showToast(err.message || 'Không thể cập nhật URL.')
+                            showToast(err.message || t('portal.url_fail', 'Không thể cập nhật URL.'))
                           }
                         }}
                       >
-                        Sửa URL
+                        <Pencil {...IC_SM} />{t('portal.edit_url', 'Sửa URL')}
                       </button>
                     )}
                     <a className="vp-btn primary sm open" href={/^https:\/\//i.test(String(a.url || '').trim()) ? a.url.trim() : undefined} aria-disabled={!/^https:\/\//i.test(String(a.url || '').trim())} target="_blank" rel="noopener noreferrer">
-                      Mở ứng dụng ↗
+                      {t('portal.open_app', 'Mở ứng dụng')}<ArrowUpRight {...IC_SM} />
                     </a>
                   </div>
                 </article>

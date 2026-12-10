@@ -1,49 +1,70 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { Building2, ChevronLeft, ChevronRight, Copy, Eye, FilePenLine, History, Loader2, MoreVertical, Minus, Network, Plus, Printer, RotateCcw, Save, SlidersHorizontal, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react'
 import { api } from '../api'
 import { Flash, Modal } from '../components/Ui'
-import { VinaAvatar, VinaImageUploader } from '../vinacore-ui/index.js'
+import { VinaAvatar, VinaImageUploader, useVinaI18n } from '../vinacore-ui/index.js'
 import OrgDetailModal from './OrgDetailModal.jsx'
 
+const ICON = { size: 18, strokeWidth: 2 }
 const today = () => new Date().toISOString().slice(0, 10)
 const addDays = (iso, n) => { const d = new Date(iso); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10) }
 const dayDiff = (iso) => Math.round((new Date(iso) - new Date(today())) / 86400000)
 const initials = (n) => (n || '?').trim().split(/\s+/).slice(-2).map((w) => w[0]).join('').toUpperCase()
-const HEAD_STATE = { Stable: 'Đương nhiệm', Concurrent: 'Kiêm nhiệm', Interim: 'Tạm quyền', Vacant: 'Khuyết' }
-const ORG_TYPE = { TapDoan: 'Tập đoàn / Công ty mẹ', CongTyCon: 'Công ty con', ChiNhanh: 'Chi nhánh', DaiLy: 'Đại lý / Đối tác', PhongBan: 'Phòng ban / Khối' }
-const CHANGE_TYPE = { ESTABLISH: 'Thành lập', RENAME: 'Đổi tên', REPARENT: 'Đổi cấp trên', CHANGE_HEAD: 'Đổi trưởng đơn vị', UPDATE_INFO: 'Cập nhật thông tin', MERGE: 'Sáp nhập', DISSOLVE: 'Giải thể' }
+const HEAD_STATE_FB = { Stable: 'Đương nhiệm', Concurrent: 'Kiêm nhiệm', Interim: 'Tạm quyền', Vacant: 'Khuyết' }
+const ORG_TYPE_FB = { TapDoan: 'Tập đoàn / Công ty mẹ', CongTyCon: 'Công ty con', ChiNhanh: 'Chi nhánh', DaiLy: 'Đại lý / Đối tác', PhongBan: 'Phòng ban / Khối' }
+const CHANGE_TYPE_FB = { ESTABLISH: 'Thành lập', RENAME: 'Đổi tên', REPARENT: 'Đổi cấp trên', CHANGE_HEAD: 'Đổi trưởng đơn vị', UPDATE_INFO: 'Cập nhật thông tin', MERGE: 'Sáp nhập', DISSOLVE: 'Giải thể' }
 const EMPTY = { code: '', name: '', shortName: '', legalName: '', orgType: 'PhongBan', networkId: '', taxCode: '', address: '', phone: '', email: '', website: '', representativeName: '', parentId: '', classification: 'STANDARD', seatCount: 0, headName: '', headJobTitle: '', headState: 'Vacant', costCenterCode: '', effectiveDate: today(), decisionNo: '', reason: '' }
 
+/** t() có thay thế biến {name}. */
+function useTt() {
+  const { t } = useVinaI18n()
+  return useCallback((k, fb, vars) => {
+    let s = t(k, fb)
+    if (vars) Object.entries(vars).forEach(([a, b]) => { s = String(s).split(`{${a}}`).join(b) })
+    return s
+  }, [t])
+}
+
 function OrgCard({ node, isAdmin, zoomed, hl, onMenu, menuId, setMenuId }) {
+  const tt = useTt()
   const tier = Math.min(node.orgLevel, 3)
   const dissolved = node.lifecycleState === 'Dissolved'
   const shown = node.members.slice(0, 5)
+  const typeLbl = (k) => tt(`org.type.${k}`, ORG_TYPE_FB[k] || k)
+  const items = [
+    ['detail', Eye, tt('org.m_detail', 'Xem chi tiết tổ chức'), true],
+    ['copy', Copy, tt('org.m_copy', 'Sao chép mã'), true],
+    ['history', History, tt('org.m_history', 'Xem lịch sử thay đổi'), true],
+    ['users', Users, tt('org.m_users', 'Quản lý User đơn vị'), true],
+    ['edit', FilePenLine, tt('org.m_edit', 'Sửa & ghi quyết định'), isAdmin && !dissolved],
+    ['add', Plus, tt('org.m_add_child', 'Thêm đơn vị con'), isAdmin && !dissolved],
+    ['dissolve', Trash2, tt('org.m_dissolve', 'Giải thể'), isAdmin && !dissolved, 'danger']
+  ]
   return (
     <div className="oc-node">
-      <div id={`oc-${node.id}`} onDoubleClick={() => onMenu('detail', node)} title="Nhấp đúp để xem chi tiết" className={`oc-card tier-${tier}${dissolved ? ' dissolved' : ''}${node.classification === 'FTE_PLAN' ? ' plan' : ''}${hl === node.id ? ' hl' : ''}`}>
+      <div id={`oc-${node.id}`} onDoubleClick={() => onMenu('detail', node)} title={tt('org.dblclick_hint', 'Nhấp đúp để xem chi tiết')} className={`oc-card tier-${tier}${dissolved ? ' dissolved' : ''}${node.classification === 'FTE_PLAN' ? ' plan' : ''}${hl === node.id ? ' hl' : ''}`}>
         <div className="oc-card-head">
-          {node.logoUrl && <VinaAvatar src={node.logoUrl} name={node.name} size={30} shape="rounded" />}
+          {node.logoUrl ? <VinaAvatar src={node.logoUrl} name={node.name} size={30} shape="rounded" /> : <Building2 {...ICON} aria-hidden="true" style={{ flex: 'none', color: '#00703c' }} />}
           <div style={{ minWidth: 0, flex: 1 }}>
             <div className="oc-name" title={node.name}>{node.name}</div>
             <div className="oc-code">
               {node.code}
-              {node.orgType ? ` · ${ORG_TYPE[node.orgType] || node.orgType}` : ''}
-              {node.taxCode ? ` · MST: ${node.taxCode}` : ''}
+              {node.orgType ? ` · ${typeLbl(node.orgType)}` : ''}
+              {node.taxCode ? ` · ${tt('org.tax_short', 'MST')}: ${node.taxCode}` : ''}
               {node.networkName ? ` · ${node.networkName}` : ''}
-              {node.classification === 'FTE_PLAN' ? ' · Kế hoạch' : ''}
-              {dissolved ? ' · Đã giải thể' : ''}
+              {node.classification === 'FTE_PLAN' ? ` · ${tt('org.plan', 'Kế hoạch')}` : ''}
+              {dissolved ? ` · ${tt('org.dissolved', 'Đã giải thể')}` : ''}
             </div>
           </div>
           <div className="oc-menu-wrap">
-            <button type="button" className="oc-dots" aria-label="Thao tác đơn vị" onClick={() => setMenuId(menuId === node.id ? null : node.id)}>⋮</button>
+            <button type="button" className="oc-dots" aria-label={tt('org.menu_actions', 'Thao tác đơn vị')} aria-haspopup="menu" aria-expanded={menuId === node.id} onClick={() => setMenuId(menuId === node.id ? null : node.id)}><MoreVertical {...ICON} /></button>
             {menuId === node.id && (
-              <div className="oc-menu" onMouseLeave={() => setMenuId(null)}>
-                <button type="button" onClick={() => onMenu('detail', node)}>Xem chi tiết tổ chức</button>
-                <button type="button" onClick={() => onMenu('copy', node)}>Sao chép mã</button>
-                <button type="button" onClick={() => onMenu('history', node)}>Xem lịch sử thay đổi</button>
-                <button type="button" onClick={() => onMenu('users', node)}>Quản lý User đơn vị</button>
-                {isAdmin && !dissolved && <button type="button" onClick={() => onMenu('edit', node)}>Sửa &amp; ghi quyết định</button>}
-                {isAdmin && !dissolved && <button type="button" onClick={() => onMenu('add', node)}>Thêm đơn vị con</button>}
-                {isAdmin && !dissolved && <button type="button" className="danger" onClick={() => onMenu('dissolve', node)}>Giải thể</button>}
+              <div className="oc-menu" role="menu" onMouseLeave={() => setMenuId(null)}>
+                {items.filter((i) => i[3]).map(([act, Icon, label,, cls]) => (
+                  <button type="button" role="menuitem" key={act} className={cls || ''} style={{ display: 'flex', alignItems: 'center', gap: 8 }} onClick={() => onMenu(act, node)}>
+                    <Icon size={18} strokeWidth={2} aria-hidden="true" />{label}
+                  </button>
+                ))}
               </div>
             )}
           </div>
@@ -51,18 +72,18 @@ function OrgCard({ node, isAdmin, zoomed, hl, onMenu, menuId, setMenuId }) {
         <div className="oc-leader">
           <span className="oc-avatar">{initials(node.headName)}</span>
           <div style={{ minWidth: 0 }}>
-            <div className="oc-leader-name">{node.headName || 'Chưa có trưởng đơn vị'}</div>
+            <div className="oc-leader-name">{node.headName || tt('org.no_head', 'Chưa có trưởng đơn vị')}</div>
             <div className="oc-leader-title">{node.headJobTitle || '—'}</div>
           </div>
-          <span className={`oc-state ${node.headState}`}>{HEAD_STATE[node.headState] || node.headState}</span>
+          <span className={`oc-state ${node.headState}`}>{tt(`org.head_state.${node.headState}`, HEAD_STATE_FB[node.headState] || node.headState)}</span>
         </div>
-        <button type="button" className="oc-presence" onClick={() => onMenu('users', node)} title="Quản lý User đơn vị">
+        <button type="button" className="oc-presence" onClick={() => onMenu('users', node)} title={tt('org.m_users', 'Quản lý User đơn vị')}>
           {shown.map((m) => <span key={m.id} className="oc-avatar sm" title={m.fullName}>{initials(m.fullName)}</span>)}
           {node.members.length > shown.length && <span className="oc-avatar sm more">+{node.members.length - shown.length}</span>}
-          {node.members.length === 0 && <span className="oc-muted">Chưa có thành viên</span>}
+          {node.members.length === 0 && <span className="oc-muted">{tt('org.no_members', 'Chưa có thành viên')}</span>}
         </button>
         <div className={`oc-seats${node.members.length > node.seatCount && node.seatCount > 0 ? ' over' : ''}`}>
-          Định biên: <strong>{node.members.length} / {node.seatCount}</strong> vị trí
+          {tt('org.seats', 'Định biên')}: <strong>{node.members.length} / {node.seatCount}</strong> {tt('org.positions', 'vị trí')}
         </div>
       </div>
       {node.children.length > 0 && (
@@ -79,12 +100,13 @@ function OrgCard({ node, isAdmin, zoomed, hl, onMenu, menuId, setMenuId }) {
 }
 
 function Drawer({ title, onClose, children }) {
+  const tt = useTt()
   return (
     <div className="oc-drawer-bg" onClick={onClose}>
-      <aside className="oc-drawer" onClick={(e) => e.stopPropagation()}>
-        <div className="row" style={{ marginBottom: 12 }}>
+      <aside className="oc-drawer" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div className="row" style={{ marginBottom: 12, alignItems: 'center' }}>
           <h2 style={{ flex: 1, margin: 0, fontSize: 17 }}>{title}</h2>
-          <button type="button" className="btn gray sm" style={{ flex: 'none' }} onClick={onClose}>Đóng</button>
+          <button type="button" className="btn gray sm" style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={onClose}><X size={18} aria-hidden="true" />{tt('common.close', 'Đóng')}</button>
         </div>
         {children}
       </aside>
@@ -92,7 +114,10 @@ function Drawer({ title, onClose, children }) {
   )
 }
 
+const btnIcon = { display: 'inline-flex', alignItems: 'center', gap: 6 }
+
 export default function OrgChartFlexPage({ authUser }) {
+  const tt = useTt()
   const isAdmin = !!authUser?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
   const [asOf, setAsOf] = useState(today())
   const [planned, setPlanned] = useState(true)
@@ -113,6 +138,10 @@ export default function OrgChartFlexPage({ authUser }) {
   const [busy, setBusy] = useState(false)
   const [detailId, setDetailId] = useState(null)
   const [networks, setNetworks] = useState([])
+
+  const typeLbl = (k) => tt(`org.type.${k}`, ORG_TYPE_FB[k] || k)
+  const headLbl = (k) => tt(`org.head_state.${k}`, HEAD_STATE_FB[k] || k)
+  const changeLbl = (k) => tt(`org.change.${k}`, CHANGE_TYPE_FB[k] || k)
 
   useEffect(() => {
     api.networks().then((r) => setNetworks(r.data || [])).catch(() => {})
@@ -155,7 +184,7 @@ export default function OrgChartFlexPage({ authUser }) {
   const onMenu = async (act, node) => {
     setMenuId(null)
     if (act === 'detail') setDetailId(node.id)
-    else if (act === 'copy') { navigator.clipboard?.writeText(node.code); setMsg({ ok: true, text: `Đã sao chép mã ${node.code}` }) }
+    else if (act === 'copy') { navigator.clipboard?.writeText(node.code); setMsg({ ok: true, text: tt('org.copied', 'Đã sao chép mã {code}', { code: node.code }) }) }
     else if (act === 'history') { const { data: rows } = await api.orgHistory(node.id); setHist({ unit: node, rows }) }
     else if (act === 'users') { setPick(''); setUsersFor(node.id) }
     else if (act === 'edit') setForm({ mode: 'edit', unit: node, v: { ...EMPTY, ...node, parentId: node.parentId || '', effectiveDate: today(), decisionNo: '', reason: '' } })
@@ -168,12 +197,12 @@ export default function OrgChartFlexPage({ authUser }) {
     const v = form.v
     const body = { ...v, parentId: v.parentId || null, networkId: v.networkId || null, seatCount: Number(v.seatCount) || 0 }
     const ok = await run(() => (form.mode === 'add' ? api.createOrgUnit(body) : api.updateOrgUnit(form.unit.id, body)),
-      form.mode === 'add' ? 'Đã thêm đơn vị và ghi lịch sử v1 (Thành lập).' : 'Đã cập nhật đơn vị và ghi phiên bản lịch sử mới.')
+      form.mode === 'add' ? tt('org.msg_added', 'Đã thêm đơn vị và ghi lịch sử v1 (Thành lập).') : tt('org.msg_updated', 'Đã cập nhật đơn vị và ghi phiên bản lịch sử mới.'))
     if (ok) setForm(null)
   }
   const submitDissolve = async (e) => {
     e.preventDefault()
-    const ok = await run(() => api.dissolveOrgUnit(dissolve.unit.id, dissolve.v), 'Đã giải thể đơn vị.')
+    const ok = await run(() => api.dissolveOrgUnit(dissolve.unit.id, dissolve.v), tt('org.msg_dissolved', 'Đã giải thể đơn vị.'))
     if (ok) setDissolve(null)
   }
 
@@ -185,48 +214,50 @@ export default function OrgChartFlexPage({ authUser }) {
 
   return (
     <div className="oc-page">
-      <div className="row" style={{ marginBottom: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <h1 style={{ margin: 0, fontSize: 20, flex: 1 }}>Sơ đồ Tổ chức &amp; Lịch sử</h1>
+      <div className="row" style={{ marginBottom: 12, alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <h1 style={{ margin: 0, fontSize: 20, flex: 1, display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Network size={20} strokeWidth={2} aria-hidden="true" style={{ color: '#00703c' }} />{tt('org.title', 'Sơ đồ Tổ chức & Lịch sử')}
+        </h1>
         <div className="oc-toolbar">
-          {isAdmin && <button type="button" className="btn sm" onClick={() => setForm({ mode: 'add', v: { ...EMPTY } })}>+ Thêm đơn vị</button>}
-          <button type="button" className="btn gray sm" onClick={() => setZoom((z) => Math.max(40, z - 10))} aria-label="Thu nhỏ">−</button>
-          <button type="button" className="btn gray sm" onClick={() => setZoom(100)} title="Đặt lại">{zoom}%</button>
-          <button type="button" className="btn gray sm" onClick={() => setZoom((z) => Math.min(150, z + 10))} aria-label="Phóng to">+</button>
-          <button type="button" className="btn gray sm" onClick={() => window.print()}>In sơ đồ</button>
+          {isAdmin && <button type="button" className="btn sm" style={btnIcon} onClick={() => setForm({ mode: 'add', v: { ...EMPTY } })}><Plus size={18} aria-hidden="true" />{tt('org.add_unit', 'Thêm đơn vị')}</button>}
+          <button type="button" className="btn gray sm" style={btnIcon} onClick={() => setZoom((z) => Math.max(40, z - 10))} aria-label={tt('org.zoom_out', 'Thu nhỏ')}><Minus size={18} /></button>
+          <button type="button" className="btn gray sm" style={btnIcon} onClick={() => setZoom(100)} title={tt('org.reset', 'Đặt lại')}><RotateCcw size={18} aria-hidden="true" />{zoom}%</button>
+          <button type="button" className="btn gray sm" style={btnIcon} onClick={() => setZoom((z) => Math.min(150, z + 10))} aria-label={tt('org.zoom_in', 'Phóng to')}><Plus size={18} /></button>
+          <button type="button" className="btn gray sm" style={btnIcon} onClick={() => window.print()}><Printer size={18} aria-hidden="true" />{tt('org.print', 'In sơ đồ')}</button>
         </div>
       </div>
       <Flash msg={msg} />
       <div className={`oc-layout${leftOpen ? '' : ' left-closed'}`}>
         <aside className="oc-left card">
           <div className="row" style={{ alignItems: 'center' }}>
-            <strong style={{ flex: 1 }}>Bộ lọc</strong>
-            <button type="button" className="btn gray sm" style={{ flex: 'none' }} onClick={() => setLeftOpen(false)} aria-label="Thu gọn">←</button>
+            <strong style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 8 }}><SlidersHorizontal size={18} aria-hidden="true" />{tt('org.filters', 'Bộ lọc')}</strong>
+            <button type="button" className="btn gray sm" style={{ flex: 'none' }} onClick={() => setLeftOpen(false)} aria-label={tt('org.collapse', 'Thu gọn')}><ChevronLeft size={18} /></button>
           </div>
-          <label>Ngày xem (asOfDate)</label>
+          <label>{tt('org.as_of', 'Ngày xem (asOfDate)')}</label>
           <input type="date" value={asOf} onChange={(e) => e.target.value && setAsOf(e.target.value)} />
           <input type="range" min={-730} max={365} value={Math.max(-730, Math.min(365, offset))}
-            onChange={(e) => setAsOf(addDays(today(), Number(e.target.value)))} aria-label="Tua thời gian" />
+            onChange={(e) => setAsOf(addDays(today(), Number(e.target.value)))} aria-label={tt('org.timeline', 'Tua thời gian')} />
           <div className="oc-muted" style={{ fontSize: 12 }}>
-            {offset === 0 ? 'Hôm nay' : offset < 0 ? `${-offset} ngày trước` : `${offset} ngày tới (kế hoạch)`}
-            {offset !== 0 && <> · <a href="#today" onClick={(e) => { e.preventDefault(); setAsOf(today()) }}>Về hôm nay</a></>}
+            {offset === 0 ? tt('org.today', 'Hôm nay') : offset < 0 ? tt('org.days_ago', '{n} ngày trước', { n: -offset }) : tt('org.days_ahead', '{n} ngày tới (kế hoạch)', { n: offset })}
+            {offset !== 0 && <> · <a href="#today" onClick={(e) => { e.preventDefault(); setAsOf(today()) }}>{tt('org.back_today', 'Về hôm nay')}</a></>}
           </div>
-          <label className="oc-check"><input type="checkbox" checked={planned} onChange={(e) => setPlanned(e.target.checked)} /> Hiện cơ cấu kế hoạch</label>
-          <label className="oc-check"><input type="checkbox" checked={dissolvedOn} onChange={(e) => setDissolvedOn(e.target.checked)} /> Hiện đơn vị đã giải thể</label>
-          <label>Tìm đơn vị</label>
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tên hoặc mã đơn vị..." />
+          <label className="oc-check"><input type="checkbox" checked={planned} onChange={(e) => setPlanned(e.target.checked)} /> {tt('org.show_planned', 'Hiện cơ cấu kế hoạch')}</label>
+          <label className="oc-check"><input type="checkbox" checked={dissolvedOn} onChange={(e) => setDissolvedOn(e.target.checked)} /> {tt('org.show_dissolved', 'Hiện đơn vị đã giải thể')}</label>
+          <label>{tt('org.search_unit', 'Tìm đơn vị')}</label>
+          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tt('org.search_ph', 'Tên hoặc mã đơn vị...')} />
           <div className="oc-tree">
             {matches.map((u) => (
               <button type="button" key={u.id} className={`oc-tree-item${hl === u.id ? ' on' : ''}`} style={{ paddingLeft: 8 + (u.orgLevel - 1) * 14 }} onClick={() => focus(u.id)} onDoubleClick={() => setDetailId(u.id)}>
                 {u.name} <span className="oc-muted">{u.code}</span>
               </button>
             ))}
-            {matches.length === 0 && <div className="oc-muted">Không có đơn vị phù hợp.</div>}
+            {matches.length === 0 && <div className="oc-muted">{tt('org.no_match', 'Không có đơn vị phù hợp.')}</div>}
           </div>
         </aside>
         <section className="oc-right card">
-          {!leftOpen && <button type="button" className="btn gray sm" onClick={() => setLeftOpen(true)}>→ Bộ lọc</button>}
-          {loading && <div className="oc-muted">Đang tải sơ đồ...</div>}
-          {!loading && roots.length === 0 && <div className="oc-muted">Không có đơn vị nào tại ngày {asOf}.</div>}
+          {!leftOpen && <button type="button" className="btn gray sm" style={btnIcon} onClick={() => setLeftOpen(true)}><ChevronRight size={18} aria-hidden="true" />{tt('org.filters', 'Bộ lọc')}</button>}
+          {loading && <div className="oc-muted" style={btnIcon}><Loader2 size={18} aria-hidden="true" className="spin" />{tt('org.loading_chart', 'Đang tải sơ đồ...')}</div>}
+          {!loading && roots.length === 0 && <div className="oc-muted">{tt('org.no_units_at', 'Không có đơn vị nào tại ngày {date}.', { date: asOf })}</div>}
           <div className="oc-canvas">
             <div className="oc-zoom" style={{ transform: `scale(${zoom / 100})` }}>
               <div className="oc-children root">
@@ -244,84 +275,90 @@ export default function OrgChartFlexPage({ authUser }) {
       {detailId && <OrgDetailModal unitId={detailId} isAdmin={isAdmin} onClose={() => setDetailId(null)} onChanged={load} />}
 
       {form && (
-        <Modal title={form.mode === 'add' ? 'Thêm đơn vị tổ chức' : `Quyết định thay đổi cơ cấu: ${form.unit.name}`} wide onClose={() => setForm(null)}>
+        <Modal title={form.mode === 'add' ? tt('org.form_add_title', 'Thêm đơn vị tổ chức') : tt('org.form_edit_title', 'Quyết định thay đổi cơ cấu: {name}', { name: form.unit.name })} wide onClose={() => setForm(null)}>
           <form onSubmit={submitForm} className="oc-form">
             {form.mode === 'edit' && (
               <div style={{ gridColumn: '1 / -1' }}>
-                <VinaImageUploader label="Logo đơn vị" shape="rounded" value={form.v.logoUrl || ''} removable={true} uploadEndpoint="/api/v1/media/upload"
+                <VinaImageUploader label={tt('org.f.logo', 'Logo đơn vị')} shape="rounded" value={form.v.logoUrl || ''} removable={true} uploadEndpoint="/api/v1/media/upload"
                   ownerType="org" ownerId={form.unit.id} onChange={(url) => setForm((f) => ({ ...f, v: { ...f.v, logoUrl: url || '' } }))} onRemove={load} />
               </div>
             )}
-            {form.mode === 'add' && <div><label>Mã đơn vị *</label><input required value={form.v.code} onChange={setF('code')} /></div>}
-            <div><label>Tên đơn vị *</label><input required value={form.v.name} onChange={setF('name')} /></div>
-            <div><label>Tên pháp nhân (đầy đủ)</label><input value={form.v.legalName || ''} onChange={setF('legalName')} placeholder="Công ty Cổ phần..." /></div>
-            <div><label>Tên viết tắt</label><input value={form.v.shortName || ''} onChange={setF('shortName')} /></div>
-            <div><label>Loại hình tổ chức</label>
+            {form.mode === 'add' && <div><label>{tt('org.f.code', 'Mã đơn vị')} *</label><input required value={form.v.code} onChange={setF('code')} /></div>}
+            <div><label>{tt('org.f.name', 'Tên đơn vị')} *</label><input required value={form.v.name} onChange={setF('name')} /></div>
+            <div><label>{tt('org.f.legal_name_full', 'Tên pháp nhân (đầy đủ)')}</label><input value={form.v.legalName || ''} onChange={setF('legalName')} placeholder={tt('org.f.legal_name_ph', 'Công ty Cổ phần...')} /></div>
+            <div><label>{tt('org.f.short_name', 'Tên viết tắt')}</label><input value={form.v.shortName || ''} onChange={setF('shortName')} /></div>
+            <div><label>{tt('org.f.org_type', 'Loại hình tổ chức')}</label>
               <select value={form.v.orgType || 'PhongBan'} onChange={setF('orgType')}>
-                {Object.entries(ORG_TYPE).map(([k, lbl]) => <option key={k} value={k}>{lbl}</option>)}
+                {Object.keys(ORG_TYPE_FB).map((k) => <option key={k} value={k}>{typeLbl(k)}</option>)}
               </select></div>
-            <div><label>Mạng lưới tổ chức</label>
+            <div><label>{tt('org.f.network', 'Mạng lưới tổ chức')}</label>
               <select value={form.v.networkId || ''} onChange={setF('networkId')}>
-                <option value="">— Chọn mạng lưới —</option>
+                <option value="">{tt('org.f.network_pick', '— Chọn mạng lưới —')}</option>
                 {networks.map((n) => <option key={n.id} value={n.id}>{n.name} ({n.code})</option>)}
               </select></div>
-            <div><label>Mã số thuế (MST)</label><input value={form.v.taxCode || ''} onChange={setF('taxCode')} placeholder="010xxxxxxx" /></div>
-            <div><label>Người đại diện pháp luật</label><input value={form.v.representativeName || ''} onChange={setF('representativeName')} placeholder="Họ tên đại diện PL" /></div>
-            <div><label>Số điện thoại</label><input value={form.v.phone || ''} onChange={setF('phone')} placeholder="024 / 09xx..." /></div>
-            <div><label>Email liên hệ</label><input type="email" value={form.v.email || ''} onChange={setF('email')} placeholder="contact@company.vn" /></div>
-            <div><label>Website</label><input value={form.v.website || ''} onChange={setF('website')} placeholder="https://..." /></div>
-            <div style={{ gridColumn: '1 / -1' }}><label>Địa chỉ trụ sở</label><input value={form.v.address || ''} onChange={setF('address')} placeholder="Số nhà, đường, phường/xã, tỉnh/thành phố" /></div>
-            <div><label>Đơn vị cấp trên</label>
+            <div><label>{tt('org.f.tax_code', 'Mã số thuế (MST)')}</label><input value={form.v.taxCode || ''} onChange={setF('taxCode')} placeholder="010xxxxxxx" /></div>
+            <div><label>{tt('org.f.representative', 'Người đại diện pháp luật')}</label><input value={form.v.representativeName || ''} onChange={setF('representativeName')} placeholder={tt('org.f.representative_ph', 'Họ tên đại diện PL')} /></div>
+            <div><label>{tt('org.f.phone', 'Số điện thoại')}</label><input value={form.v.phone || ''} onChange={setF('phone')} placeholder="024 / 09xx..." /></div>
+            <div><label>{tt('org.f.email', 'Email liên hệ')}</label><input type="email" value={form.v.email || ''} onChange={setF('email')} placeholder="contact@company.vn" /></div>
+            <div><label>{tt('org.f.website', 'Website')}</label><input value={form.v.website || ''} onChange={setF('website')} placeholder="https://..." /></div>
+            <div style={{ gridColumn: '1 / -1' }}><label>{tt('org.f.address', 'Địa chỉ trụ sở')}</label><input value={form.v.address || ''} onChange={setF('address')} placeholder={tt('org.f.address_ph', 'Số nhà, đường, phường/xã, tỉnh/thành phố')} /></div>
+            <div><label>{tt('org.f.parent', 'Đơn vị cấp trên')}</label>
               <select value={form.v.parentId} onChange={setF('parentId')}>
-                <option value="">— Không (đơn vị gốc) —</option>
+                <option value="">{tt('org.f.parent_none', '— Không (đơn vị gốc) —')}</option>
                 {parentOptions.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
               </select></div>
-            <div><label>Phân loại</label>
+            <div><label>{tt('org.f.classification', 'Phân loại')}</label>
               <select value={form.v.classification} onChange={setF('classification')}>
-                <option value="STANDARD">Đơn vị thực tế</option><option value="FTE_PLAN">Cơ cấu kế hoạch</option>
+                <option value="STANDARD">{tt('org.f.cls_standard', 'Đơn vị thực tế')}</option><option value="FTE_PLAN">{tt('org.f.cls_plan', 'Cơ cấu kế hoạch')}</option>
               </select></div>
-            <div><label>Định biên</label><input type="number" min="0" value={form.v.seatCount} onChange={setF('seatCount')} /></div>
-            <div><label>Trưởng đơn vị</label><input value={form.v.headName || ''} onChange={setF('headName')} /></div>
-            <div><label>Chức danh</label><input value={form.v.headJobTitle || ''} onChange={setF('headJobTitle')} /></div>
-            <div><label>Trạng thái trưởng đơn vị</label>
+            <div><label>{tt('org.seats', 'Định biên')}</label><input type="number" min="0" value={form.v.seatCount} onChange={setF('seatCount')} /></div>
+            <div><label>{tt('org.f.head', 'Trưởng đơn vị')}</label><input value={form.v.headName || ''} onChange={setF('headName')} /></div>
+            <div><label>{tt('org.f.head_title', 'Chức danh')}</label><input value={form.v.headJobTitle || ''} onChange={setF('headJobTitle')} /></div>
+            <div><label>{tt('org.f.head_state', 'Trạng thái trưởng đơn vị')}</label>
               <select value={form.v.headState} onChange={setF('headState')}>
-                {Object.entries(HEAD_STATE).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+                {Object.keys(HEAD_STATE_FB).map((k) => <option key={k} value={k}>{headLbl(k)}</option>)}
               </select></div>
-            <div><label>Mã trung tâm chi phí</label><input value={form.v.costCenterCode || ''} onChange={setF('costCenterCode')} /></div>
-            <div><label>Ngày hiệu lực *</label><input type="date" required value={form.v.effectiveDate} onChange={setF('effectiveDate')} /></div>
-            <div><label>Số quyết định</label><input value={form.v.decisionNo} onChange={setF('decisionNo')} placeholder="QĐ-2026/..." /></div>
-            <div style={{ gridColumn: '1 / -1' }}><label>Lý do thay đổi</label><input value={form.v.reason} onChange={setF('reason')} /></div>
-            <div style={{ gridColumn: '1 / -1' }}><button className="btn" disabled={busy}>{busy ? 'Đang lưu...' : 'Lưu & ghi lịch sử'}</button></div>
+            <div><label>{tt('org.f.cost_center', 'Mã trung tâm chi phí')}</label><input value={form.v.costCenterCode || ''} onChange={setF('costCenterCode')} /></div>
+            <div><label>{tt('org.f.effective_date', 'Ngày hiệu lực')} *</label><input type="date" required value={form.v.effectiveDate} onChange={setF('effectiveDate')} /></div>
+            <div><label>{tt('org.f.decision_no', 'Số quyết định')}</label><input value={form.v.decisionNo} onChange={setF('decisionNo')} placeholder="QĐ-2026/..." /></div>
+            <div style={{ gridColumn: '1 / -1' }}><label>{tt('org.f.reason', 'Lý do thay đổi')}</label><input value={form.v.reason} onChange={setF('reason')} /></div>
+            <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8 }}>
+              <button className="btn" style={btnIcon} disabled={busy}>{busy ? <Loader2 size={18} aria-hidden="true" className="spin" /> : <Save size={18} aria-hidden="true" />}{busy ? tt('common.saving', 'Đang lưu...') : tt('org.save_history', 'Lưu & ghi lịch sử')}</button>
+              <button type="button" className="btn gray" style={btnIcon} onClick={() => setForm(null)}><X size={18} aria-hidden="true" />{tt('common.cancel', 'Hủy')}</button>
+            </div>
           </form>
         </Modal>
       )}
 
       {dissolve && (
-        <Modal title={`Giải thể đơn vị: ${dissolve.unit.name}`} onClose={() => setDissolve(null)}>
+        <Modal title={tt('org.dissolve_title', 'Giải thể đơn vị: {name}', { name: dissolve.unit.name })} onClose={() => setDissolve(null)}>
           <form onSubmit={submitDissolve}>
-            <p className="oc-muted">Thành viên của đơn vị sẽ được chuyển về trạng thái chưa gán đơn vị.</p>
-            <label>Ngày hiệu lực giải thể *</label><input type="date" required value={dissolve.v.effectiveDate} onChange={setD('effectiveDate')} />
-            <label>Số quyết định</label><input value={dissolve.v.decisionNo} onChange={setD('decisionNo')} />
-            <label>Lý do</label><input value={dissolve.v.reason} onChange={setD('reason')} />
-            <div style={{ marginTop: 12 }}><button className="btn danger" disabled={busy}>Xác nhận giải thể</button></div>
+            <p className="oc-muted">{tt('org.dissolve_note', 'Thành viên của đơn vị sẽ được chuyển về trạng thái chưa gán đơn vị.')}</p>
+            <label>{tt('org.dissolve_date', 'Ngày hiệu lực giải thể')} *</label><input type="date" required value={dissolve.v.effectiveDate} onChange={setD('effectiveDate')} />
+            <label>{tt('org.f.decision_no', 'Số quyết định')}</label><input value={dissolve.v.decisionNo} onChange={setD('decisionNo')} />
+            <label>{tt('org.dissolve_reason', 'Lý do')}</label><input value={dissolve.v.reason} onChange={setD('reason')} />
+            <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
+              <button className="btn danger" style={btnIcon} disabled={busy}><Trash2 size={18} aria-hidden="true" />{tt('org.dissolve_confirm', 'Xác nhận giải thể')}</button>
+              <button type="button" className="btn gray" style={btnIcon} onClick={() => setDissolve(null)}><X size={18} aria-hidden="true" />{tt('common.cancel', 'Hủy')}</button>
+            </div>
           </form>
         </Modal>
       )}
 
       {hist && (
-        <Drawer title={`Lịch sử thay đổi: ${hist.unit.name}`} onClose={() => setHist(null)}>
-          {hist.rows.length === 0 && <div className="oc-muted">Chưa có lịch sử.</div>}
+        <Drawer title={tt('org.hist_title', 'Lịch sử thay đổi: {name}', { name: hist.unit.name })} onClose={() => setHist(null)}>
+          {hist.rows.length === 0 && <div className="oc-muted">{tt('org.hist_empty', 'Chưa có lịch sử.')}</div>}
           <ol className="oc-timeline">
             {hist.rows.map((h) => (
               <li key={h.id}>
-                <div><span className="badge primary">v{h.versionNo}</span> <strong>{CHANGE_TYPE[h.changeType] || h.changeType}</strong></div>
+                <div><span className="badge primary">v{h.versionNo}</span> <strong>{changeLbl(h.changeType)}</strong></div>
                 <div className="oc-muted" style={{ fontSize: 12 }}>
-                  Hiệu lực {h.effectiveDate?.slice(0, 10)}{h.expireDate ? ` → ${h.expireDate.slice(0, 10)}` : ' → hiện tại'}
+                  {tt('org.hist_effective', 'Hiệu lực')} {h.effectiveDate?.slice(0, 10)}{h.expireDate ? ` → ${h.expireDate.slice(0, 10)}` : ` → ${tt('org.hist_current', 'hiện tại')}`}
                   {h.decisionNo ? ` · ${h.decisionNo}` : ''} · {h.changedBy || '—'}
                 </div>
-                {h.reason && <div style={{ fontSize: 13 }}>Lý do: {h.reason}</div>}
+                {h.reason && <div style={{ fontSize: 13 }}>{tt('org.hist_reason', 'Lý do')}: {h.reason}</div>}
                 {h.diffSummary && (
-                  <table className="oc-diff"><thead><tr><th>Trường</th><th>Trước</th><th>Sau</th></tr></thead><tbody>
+                  <table className="oc-diff"><thead><tr><th>{tt('org.diff_field', 'Trường')}</th><th>{tt('org.diff_before', 'Trước')}</th><th>{tt('org.diff_after', 'Sau')}</th></tr></thead><tbody>
                     {h.diffSummary.split('; ').map((s, i) => {
                       const m = s.match(/^(.*?): «(.*)» → «(.*)»$/)
                       return m ? <tr key={i}><td>{m[1]}</td><td>{m[2]}</td><td>{m[3]}</td></tr> : <tr key={i}><td colSpan={3}>{s}</td></tr>
@@ -335,8 +372,8 @@ export default function OrgChartFlexPage({ authUser }) {
       )}
 
       {uf && (
-        <Drawer title={`User đơn vị: ${uf.name}`} onClose={() => setUsersFor(null)}>
-          <div className="oc-muted" style={{ marginBottom: 8 }}>Định biên {uf.members.length} / {uf.seatCount}</div>
+        <Drawer title={tt('org.users_title', 'User đơn vị: {name}', { name: uf.name })} onClose={() => setUsersFor(null)}>
+          <div className="oc-muted" style={{ marginBottom: 8 }}>{tt('org.seats', 'Định biên')} {uf.members.length} / {uf.seatCount}</div>
           {uf.members.map((m) => (
             <div key={m.id} className="oc-user-row">
               <span className="oc-avatar sm">{initials(m.fullName)}</span>
@@ -344,21 +381,21 @@ export default function OrgChartFlexPage({ authUser }) {
                 <div>{m.fullName}</div>
                 <div className="oc-muted" style={{ fontSize: 12 }}>{m.jobTitle || m.email}{m.employeeCode ? ` · ${m.employeeCode}` : ''}</div>
               </div>
-              {isAdmin && <button type="button" className="btn gray sm" disabled={busy} onClick={() => run(() => api.assignOrgUsers(uf.id, { remove: [m.id] }), 'Đã gỡ user khỏi đơn vị.')}>Gỡ</button>}
+              {isAdmin && <button type="button" className="btn gray sm" style={btnIcon} disabled={busy} onClick={() => run(() => api.assignOrgUsers(uf.id, { remove: [m.id] }), tt('org.msg_user_removed', 'Đã gỡ user khỏi đơn vị.'))}><UserMinus size={18} aria-hidden="true" />{tt('org.remove', 'Gỡ')}</button>}
             </div>
           ))}
-          {uf.members.length === 0 && <div className="oc-muted">Đơn vị chưa có thành viên.</div>}
+          {uf.members.length === 0 && <div className="oc-muted">{tt('org.users_empty', 'Đơn vị chưa có thành viên.')}</div>}
           {isAdmin && uf.lifecycleState !== 'Dissolved' && (
-            <div className="row" style={{ marginTop: 14 }}>
-              <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Chọn user để gán">
-                <option value="">— Gán / điều chuyển user về đơn vị này —</option>
+            <div className="row" style={{ marginTop: 14, gap: 8 }}>
+              <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={tt('org.pick_user_aria', 'Chọn user để gán')}>
+                <option value="">{tt('org.pick_user', '— Gán / điều chuyển user về đơn vị này —')}</option>
                 {data.unassigned.map((u) => <option key={u.id} value={u.id}>{u.fullName} ({u.email})</option>)}
                 {data.units.filter((x) => x.id !== uf.id).flatMap((x) => x.members.map((m) => (
-                  <option key={m.id} value={m.id}>{m.fullName} — từ {x.name}</option>
+                  <option key={m.id} value={m.id}>{m.fullName} — {tt('org.from', 'từ')} {x.name}</option>
                 )))}
               </select>
-              <button type="button" className="btn sm" style={{ flex: 'none' }} disabled={!pick || busy}
-                onClick={async () => { if (await run(() => api.assignOrgUsers(uf.id, { add: [pick] }), 'Đã gán user vào đơn vị.')) setPick('') }}>Gán</button>
+              <button type="button" className="btn sm" style={{ flex: 'none', ...btnIcon }} disabled={!pick || busy}
+                onClick={async () => { if (await run(() => api.assignOrgUsers(uf.id, { add: [pick] }), tt('org.msg_user_assigned', 'Đã gán user vào đơn vị.'))) setPick('') }}><UserPlus size={18} aria-hidden="true" />{tt('org.assign', 'Gán')}</button>
             </div>
           )}
         </Drawer>
