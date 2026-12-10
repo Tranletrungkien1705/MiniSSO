@@ -690,14 +690,14 @@ public static class Seeder
         new EcosystemApp
         {
             Slug = "minihtc", Name = "MiniHTC", Cat = "auto", CatLabel = "Ô tô & Đại lý",
-            Url = "https://minihtc.onrender.com", HealthPath = "/healthz",
+            Url = "https://minihtc-vbx1.onrender.com", HealthPath = "/healthz",
             Description = "Hệ thống lõi HTC 7 phân hệ + Operations + 952 màn hình & 107 báo cáo (Bán hàng, Kho, Tài chính, Xưởng, BH).",
             PortalScope = "Internal", SortOrder = 3
         },
         new EcosystemApp
         {
             Slug = "miniservice", Name = "MiniService", Cat = "auto", CatLabel = "Ô tô & Đại lý",
-            Url = "https://miniservice-hytf.onrender.com", HealthPath = "/healthz",
+            Url = "https://miniservice-ev12.onrender.com", HealthPath = "/healthz",
             Description = "Dịch vụ Xưởng sửa chữa (110 phân hệ, 52 báo cáo, RO đa dòng CV/PT tới FNS, Kho PT, Đặt hẹn, BCBH NPP).",
             PortalScope = "Internal", SortOrder = 4
         },
@@ -711,28 +711,28 @@ public static class Seeder
         new EcosystemApp
         {
             Slug = "miniwms", Name = "MiniWMS", Cat = "supply", CatLabel = "Kho & Chuỗi cung ứng",
-            Url = "https://miniwms.onrender.com", HealthPath = "/healthz",
+            Url = "https://miniwms-iegk.onrender.com", HealthPath = "/healthz",
             Description = "Quản lý Kho đa dòng (Nhập/Xuất kiểm tồn live/Chuyển kho/Kiểm kê, Thẻ kho CSV, 21 danh mục, 25 báo cáo).",
             PortalScope = "Internal", SortOrder = 6
         },
         new EcosystemApp
         {
             Slug = "ministamp", Name = "MiniStamp", Cat = "supply", CatLabel = "Kho & Chuỗi cung ứng",
-            Url = "https://ministamp.onrender.com", HealthPath = "/healthz",
+            Url = "https://ministamp-adcz.onrender.com", HealthPath = "/healthz",
             Description = "Tem chống giả InBrand & Bảo hành điện tử (Sinh lô QR, Nhập/Xuất gán QR, Đơn tem, Quét GPS, 19 báo cáo).",
             PortalScope = "Both", SortOrder = 7
         },
         new EcosystemApp
         {
             Slug = "minipim", Name = "MiniPIM", Cat = "supply", CatLabel = "Kho & Chuỗi cung ứng",
-            Url = "https://minipim.onrender.com", HealthPath = "/healthz",
+            Url = "https://minipim-26na.onrender.com", HealthPath = "/healthz",
             Description = "Quản trị Dữ liệu Sản phẩm (Mst_Product 4 tab, L2PRD, BOM đa dòng, Khách hàng, OrderPO, Import hàng loạt).",
             PortalScope = "Internal", SortOrder = 8
         },
         new EcosystemApp
         {
             Slug = "minitrace", Name = "MiniTrace", Cat = "supply", CatLabel = "Kho & Chuỗi cung ứng",
-            Url = "https://minitrace.onrender.com", HealthPath = "/healthz",
+            Url = "https://minitrace-pfb4.onrender.com", HealthPath = "/healthz",
             Description = "Truy xuất nguồn gốc GS1/InBrand (Lô 8 chặng, Tồn Serial 45 cột, 9 luồng quét, Nhập/Xuất TP, Báo cáo XNT).",
             PortalScope = "Both", SortOrder = 9
         },
@@ -760,28 +760,28 @@ public static class Seeder
         new EcosystemApp
         {
             Slug = "minicskh", Name = "MiniCSKH", Cat = "crm", CatLabel = "CSKH & Loyalty",
-            Url = "https://minicskh-4pir.onrender.com", HealthPath = "/healthz",
+            Url = "https://minicskh-2afa.onrender.com", HealthPath = "/healthz",
             Description = "Chăm sóc khách hàng 360° (210 phân hệ, 35 báo cáo, eTicket V20 SLA, Tổng đài CTI tự tạo Ticket, Chat & Video Call WebRTC).",
             PortalScope = "Both", SortOrder = 13
         },
         new EcosystemApp
         {
             Slug = "miniloyalty", Name = "MiniLoyalty", Cat = "crm", CatLabel = "CSKH & Loyalty",
-            Url = "https://miniloyalty-pj9w.onrender.com", HealthPath = "/healthz",
+            Url = "https://miniloyalty-28im.onrender.com", HealthPath = "/healthz",
             Description = "Khách hàng thân thiết & Tích điểm (79 phân hệ, Hội viên 89 cột, CT Ưu đãi đa dòng, Quyết toán RO, CSV).",
             PortalScope = "Both", SortOrder = 14
         },
         new EcosystemApp
         {
             Slug = "minigate", Name = "MiniGate", Cat = "infra", CatLabel = "Hạ tầng & SSO",
-            Url = "https://minigate-pasj.onrender.com", HealthPath = "/healthz",
+            Url = "https://minigate-iskv.onrender.com", HealthPath = "/healthz",
             Description = "API Gateway & MobileGate Hub (Routes, API Keys, Fleet BI, Playground, Kho/InBrand/DMS/QContract).",
             PortalScope = "Internal", SortOrder = 15
         },
         new EcosystemApp
         {
             Slug = "minisso", Name = "MiniSSO", Cat = "infra", CatLabel = "Hạ tầng & SSO",
-            Url = "https://minisso.onrender.com", HealthPath = "/healthz",
+            Url = "https://minisso-pw2f.onrender.com", HealthPath = "/healthz",
             Description = "Identity Provider OIDC/OAuth2 RS256 dùng chung (User, OAuth Client, License Check, Session, MFA & NĐ 13/2023 Consent).",
             PortalScope = "Internal", SortOrder = 16
         },
@@ -844,7 +844,7 @@ public static class Seeder
         new EcosystemApp
         {
             Slug = "miniparts", Name = "MiniParts", Cat = "supply", CatLabel = "Kho & Chuỗi cung ứng",
-            Url = "https://miniparts.onrender.com", HealthPath = "/healthz",
+            Url = "https://miniparts-yzv3.onrender.com", HealthPath = "/healthz",
             Description = "Chuỗi cung ứng Phụ tùng ô tô (Auto-Reorder Min/Max PO, Giá bình quân gia quyền, Pick-to-RO xưởng, Chuyển kho, Kiểm kê mù & BI ABC/Tồn chết).",
             PortalScope = "Internal", SortOrder = 25
         },
@@ -900,7 +900,7 @@ public static class Seeder
         new EcosystemApp
         {
             Slug = "minihr", Name = "MiniHR", Cat = "infra", CatLabel = "Quản trị & Nhân sự",
-            Url = "https://minihr-kz1i.onrender.com", HealthPath = "/healthz",
+            Url = "https://minihr-yukw.onrender.com", HealthPath = "/healthz",
             Description = "Quản trị Nhân sự & Tiền lương VN 2024–2026 (Chấm công, Duyệt Nghỉ phép/OT 2 cấp, Tính lương/BHXH/TNCN 7 bậc, Hoa hồng Sales/KTV & Org Chart).",
             PortalScope = "Internal", SortOrder = 33
         },
@@ -921,7 +921,7 @@ public static class Seeder
         new EcosystemApp
         {
             Slug = "minirbac", Name = "MiniRBAC", Cat = "infra", CatLabel = "Hạ tầng & SSO",
-            Url = "https://minirbac.onrender.com", HealthPath = "/healthz",
+            Url = "https://minirbac-0tip.onrender.com", HealthPath = "/healthz",
             Description = "Phân quyền Tập trung RBAC/ABAC (Yêu cầu quyền JIT tự thu hồi, Break-Glass Dual Approval, Phát hiện xung đột SoD, Tái chứng nhận quý & Audit Hash-Chain).",
             PortalScope = "Internal", SortOrder = 36
         },

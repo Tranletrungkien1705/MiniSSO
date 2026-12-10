@@ -3,14 +3,14 @@ import { Link } from 'react-router-dom'
 import { api, downloadExportFile } from '../api'
 
 const DEFAULT_URLS = {
-  ministamp: 'https://ministamp.onrender.com',
-  minitrace: 'https://minitrace.onrender.com',
+  ministamp: 'https://ministamp-adcz.onrender.com',
+  minitrace: 'https://minitrace-pfb4.onrender.com',
   minitvan: 'https://minitvan-tk.onrender.com',
   qinvoicelite: 'https://qinvoicelite.onrender.com',
   minicontract: 'https://minicontract-512u.onrender.com',
   minimobile: 'https://minimobile-tk.onrender.com',
-  miniloyalty: 'https://miniloyalty-pj9w.onrender.com',
-  minicskh: 'https://minicskh-4pir.onrender.com',
+  miniloyalty: 'https://miniloyalty-28im.onrender.com',
+  minicskh: 'https://minicskh-2afa.onrender.com',
   macroflowatlas: 'https://macroflowatlas.onrender.com'
 }
 
