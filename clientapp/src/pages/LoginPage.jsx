@@ -11,6 +11,8 @@ export default function LoginPage({ onLoggedIn }) {
   const returnUrl = searchParams.get('returnUrl') || '/'
   const [email, setEmail] = useState(() => localStorage.getItem(SAVED_EMAIL_KEY) || '')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [capsLockOn, setCapsLockOn] = useState(false)
   const [rememberMe, setRememberMe] = useState(true)
   const [mfaStep, setMfaStep] = useState(null) // { challengeToken, friendlyName }
   const [mfaCode, setMfaCode] = useState('')
@@ -74,36 +76,76 @@ export default function LoginPage({ onLoggedIn }) {
     <div className="auth-page">
       <div className="auth-box">
         <div className="auth-brand">🔐 Mini<span>SSO</span></div>
-        <p className="muted" style={{ fontSize: 13.5, marginTop: 0, marginBottom: 18 }}>
-          Đăng nhập tập trung OIDC / OAuth2 cho toàn hệ sinh thái
+        <p className="muted" style={{ fontSize: 13.5, marginTop: 0, marginBottom: 14 }}>
+          Đăng nhập tập trung OIDC / OAuth2 cho toàn hệ sinh thái VinaCore (39 ứng dụng)
         </p>
+
+        <div style={{ display: 'flex', gap: 6, background: '#f1f5f9', padding: 4, borderRadius: 10, marginBottom: 16 }}>
+          <span style={{ flex: 1, textAlign: 'center', padding: '7px 10px', borderRadius: 8, background: '#fff', fontWeight: 700, fontSize: 13, color: '#0f172a', boxShadow: '0 1px 3px rgba(0,0,0,0.08)' }}>
+            Đăng nhập
+          </span>
+          <Link to={`/register${returnUrl !== '/' ? `?returnUrl=${encodeURIComponent(returnUrl)}` : ''}`} style={{ flex: 1, textAlign: 'center', padding: '7px 10px', borderRadius: 8, fontWeight: 600, fontSize: 13, color: '#475569', textDecoration: 'none' }}>
+            Đăng ký mới
+          </Link>
+        </div>
 
         {err && <Flash msg={{ ok: false, text: err }} />}
 
         {!mfaStep ? (
           <form onSubmit={submit}>
             <label htmlFor="login-email">Email</label>
-            <input
-              id="login-email"
-              type="email"
-              autoComplete="username"
-              required
-              autoFocus
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@company.vn"
-            />
+            <div style={{ position: 'relative' }}>
+              <input
+                id="login-email"
+                type="email"
+                autoComplete="username"
+                required
+                autoFocus={!email}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@company.vn"
+                style={{ paddingRight: email ? 34 : undefined }}
+              />
+              {email && (
+                <button
+                  type="button"
+                  onClick={() => setEmail('')}
+                  title="Xóa email"
+                  aria-label="Xóa email"
+                  style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'transparent', color: '#94a3b8', cursor: 'pointer', fontSize: 14, padding: '2px 4px' }}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
 
             <label htmlFor="login-password" style={{ marginTop: 12 }}>Mật khẩu</label>
-            <input
-              id="login-password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Nhập mật khẩu"
-            />
+            <div style={{ position: 'relative' }}>
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                required
+                autoFocus={Boolean(email)}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onKeyUp={(e) => setCapsLockOn(Boolean(e.getModifierState && e.getModifierState('CapsLock')))}
+                placeholder="Nhập mật khẩu"
+                style={{ paddingRight: 42 }}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'transparent', color: '#475569', cursor: 'pointer', fontSize: 15, padding: '4px 6px' }}
+              >
+                {showPassword ? '🙈' : '👁'}
+              </button>
+            </div>
+            {capsLockOn && (
+              <div style={{ fontSize: 12, color: '#b45309', marginTop: 4 }}>⚠ Đang bật Caps Lock</div>
+            )}
 
             <label className="vc-consent-row" style={{ marginTop: 12, fontSize: 13, color: '#334155', fontWeight: 500 }}>
               <input
@@ -111,7 +153,7 @@ export default function LoginPage({ onLoggedIn }) {
                 checked={rememberMe}
                 onChange={(e) => setRememberMe(e.target.checked)}
               />
-              <span>Ghi nhớ phiên &amp; Email đăng nhập</span>
+              <span>Ghi nhớ phiên (30 ngày, không mất khi khởi động lại)</span>
             </label>
 
             <button type="submit" className="btn" style={{ width: '100%', marginTop: 16, padding: '10px 16px' }} disabled={busy}>

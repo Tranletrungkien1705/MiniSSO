@@ -1,6 +1,8 @@
 using System.IdentityModel.Tokens.Jwt;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -43,6 +45,11 @@ builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<ISsoExportService, SsoExportService>();
 
+builder.Services.AddSingleton<DbDataProtectionKeyRepository>();
+builder.Services.AddDataProtection().SetApplicationName("VinaCore-MiniSSO");
+builder.Services.AddOptions<KeyManagementOptions>()
+    .Configure<DbDataProtectionKeyRepository>((opts, repo) => { opts.XmlRepository = repo; });
+
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultScheme = "SmartAuth";
@@ -64,6 +71,9 @@ builder.Services.AddAuthentication(options =>
     o.Cookie.Name = "minisso.sid";
     o.Cookie.HttpOnly = true;
     o.Cookie.SameSite = SameSiteMode.Lax;
+    o.Cookie.MaxAge = TimeSpan.FromDays(30);
+    o.ExpireTimeSpan = TimeSpan.FromDays(30);
+    o.SlidingExpiration = true;
     o.Events = new CookieAuthenticationEvents
     {
         OnRedirectToLogin = ctx =>
