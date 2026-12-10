@@ -158,6 +158,9 @@ public sealed class VinaCopilotOptions
     public string? GeminiModel { get; set; }
     public string? OpenAiApiKey { get; set; }
     public string? OpenAiModel { get; set; }
+    public string? CodeGptApiKey { get; set; }
+    public string? CodeGptAgentId { get; set; }
+    public string? CodeGptApiUrl { get; set; }
     public TimeSpan PendingActionTtl { get; set; } = TimeSpan.FromMinutes(15);
     public bool RequireConsentRecordForHistory { get; set; } = true;
     public int RateLimitMaxRequests { get; set; } = 40;

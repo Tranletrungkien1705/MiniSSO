@@ -12,14 +12,15 @@ public sealed record LlmDecision(
     string? TextReply);
 
 /// <summary>
-/// Native Google Gemini + OpenAI REST function-calling & multi-turn conversational client
-/// controlled by AI_PROVIDER=gemini|openai|auto, with automatic Cloudflare Central AI Gateway
+/// Native Google Gemini + OpenAI + CodeGPT REST function-calling & multi-turn conversational client
+/// controlled by AI_PROVIDER=gemini|openai|codegpt|auto, with automatic Cloudflare Central AI Gateway
 /// support on Render production containers (zero hardcoded API keys in source/git).
 /// </summary>
 public sealed class VinaGeminiOpenAiClient
 {
     public const string DefaultAiGatewayUrl = "https://vinacore-edge-gateway.kientlt59.workers.dev/edge/ai/chat";
     public const string DefaultGeminiModel = "gemini-3.5-flash";
+    public const string DefaultCodeGptApiUrl = "https://api-beta.codegpt.co/api/v1/chat/completions";
 
     private readonly HttpClient _http;
     private readonly VinaCopilotOptions _options;
@@ -46,14 +47,16 @@ public sealed class VinaGeminiOpenAiClient
         var hasGeminiGateway = !string.IsNullOrWhiteSpace(GetAiGatewayUrl());
         var hasGemini = hasGeminiDirect || hasGeminiGateway;
         var hasOpenAi = !string.IsNullOrWhiteSpace(GetOpenAiKey());
+        var hasCodeGpt = !string.IsNullOrWhiteSpace(GetCodeGptKey()) && !string.IsNullOrWhiteSpace(GetCodeGptAgentId());
 
         return mode switch
         {
             "gemini" => hasGemini ? (hasGeminiDirect ? "gemini" : "gemini-gateway") : "fallback",
             "openai" => hasOpenAi ? "openai" : "fallback",
+            "codegpt" => hasCodeGpt ? "codegpt" : "fallback",
             _ => hasGemini
                 ? (hasGeminiDirect ? "gemini" : "gemini-gateway")
-                : (hasOpenAi ? "openai" : "fallback")
+                : (hasOpenAi ? "openai" : (hasCodeGpt ? "codegpt" : "fallback"))
         };
     }
 
@@ -188,9 +191,17 @@ public sealed class VinaGeminiOpenAiClient
             var gem = await CallGeminiAsync(prompt, sysPrompt, persona.SystemCode, allowedTools, recentHistory, ct);
             if (gem is not null) return gem;
 
-            if (ResolveProviderMode() == "auto" && !string.IsNullOrWhiteSpace(GetOpenAiKey()))
+            if (ResolveProviderMode() == "auto")
             {
-                return await CallOpenAiAsync(prompt, sysPrompt, allowedTools, recentHistory, ct);
+                if (!string.IsNullOrWhiteSpace(GetOpenAiKey()))
+                {
+                    var oaiFallback = await CallOpenAiAsync(prompt, sysPrompt, allowedTools, recentHistory, ct);
+                    if (oaiFallback is not null) return oaiFallback;
+                }
+                if (!string.IsNullOrWhiteSpace(GetCodeGptKey()) && !string.IsNullOrWhiteSpace(GetCodeGptAgentId()))
+                {
+                    return await CallCodeGptAsync(prompt, sysPrompt, recentHistory, ct);
+                }
             }
             return null;
         }
@@ -200,10 +211,24 @@ public sealed class VinaGeminiOpenAiClient
             var oai = await CallOpenAiAsync(prompt, sysPrompt, allowedTools, recentHistory, ct);
             if (oai is not null) return oai;
 
-            if (ResolveProviderMode() == "auto" && (!string.IsNullOrWhiteSpace(GetGeminiKey()) || !string.IsNullOrWhiteSpace(GetAiGatewayUrl())))
+            if (ResolveProviderMode() == "auto")
             {
-                return await CallGeminiAsync(prompt, sysPrompt, persona.SystemCode, allowedTools, recentHistory, ct);
+                if (!string.IsNullOrWhiteSpace(GetGeminiKey()) || !string.IsNullOrWhiteSpace(GetAiGatewayUrl()))
+                {
+                    var gemFallback = await CallGeminiAsync(prompt, sysPrompt, persona.SystemCode, allowedTools, recentHistory, ct);
+                    if (gemFallback is not null) return gemFallback;
+                }
+                if (!string.IsNullOrWhiteSpace(GetCodeGptKey()) && !string.IsNullOrWhiteSpace(GetCodeGptAgentId()))
+                {
+                    return await CallCodeGptAsync(prompt, sysPrompt, recentHistory, ct);
+                }
             }
+            return null;
+        }
+
+        if (active == "codegpt")
+        {
+            return await CallCodeGptAsync(prompt, sysPrompt, recentHistory, ct);
         }
 
         return null;
@@ -436,6 +461,91 @@ public sealed class VinaGeminiOpenAiClient
             return null;
         }
     }
+
+    private async Task<LlmDecision?> CallCodeGptAsync(
+        string prompt,
+        string systemInstruction,
+        IReadOnlyList<CopilotHistoryMessage>? recentHistory,
+        CancellationToken ct)
+    {
+        var apiKey = GetCodeGptKey();
+        var agentId = GetCodeGptAgentId();
+        if (string.IsNullOrWhiteSpace(apiKey) || string.IsNullOrWhiteSpace(agentId)) return null;
+
+        var messages = new JsonArray
+        {
+            new JsonObject { ["role"] = "system", ["content"] = systemInstruction }
+        };
+
+        if (recentHistory is { Count: > 0 })
+        {
+            foreach (var h in recentHistory.TakeLast(6))
+            {
+                if (string.IsNullOrWhiteSpace(h.Content)) continue;
+                var role = h.Role.Equals("assistant", StringComparison.OrdinalIgnoreCase) ? "assistant" : "user";
+                messages.Add(new JsonObject { ["role"] = role, ["content"] = h.Content.Length > 800 ? h.Content[..800] : h.Content });
+            }
+        }
+        messages.Add(new JsonObject { ["role"] = "user", ["content"] = prompt });
+
+        var body = new JsonObject
+        {
+            ["agentId"] = agentId.Trim(),
+            ["stream"] = false,
+            ["format"] = "json",
+            ["messages"] = messages
+        };
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(20));
+
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, GetCodeGptApiUrl())
+            {
+                Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
+            };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+            using var resp = await _http.SendAsync(req, timeoutCts.Token);
+            if (!resp.IsSuccessStatusCode) return null;
+
+            var json = await resp.Content.ReadAsStringAsync(timeoutCts.Token);
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("choices", out var choices) || choices.GetArrayLength() == 0)
+            {
+                return null;
+            }
+
+            var msg = choices[0].GetProperty("message");
+            var content = msg.TryGetProperty("content", out var contentEl) ? contentEl.GetString() : null;
+            return !string.IsNullOrWhiteSpace(content)
+                ? new LlmDecision("codegpt", null, new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase), content.Trim())
+                : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private string? GetCodeGptKey() =>
+        !string.IsNullOrWhiteSpace(_options.CodeGptApiKey)
+            ? _options.CodeGptApiKey
+            : Environment.GetEnvironmentVariable("CODEGPT_API_KEY");
+
+    private string? GetCodeGptAgentId() =>
+        !string.IsNullOrWhiteSpace(_options.CodeGptAgentId)
+            ? _options.CodeGptAgentId
+            : Environment.GetEnvironmentVariable("CODEGPT_AGENT_ID");
+
+    private string GetCodeGptApiUrl() =>
+        !string.IsNullOrWhiteSpace(_options.CodeGptApiUrl)
+            ? _options.CodeGptApiUrl.Trim()
+            : (Environment.GetEnvironmentVariable("CODEGPT_API_URL")?.Trim() is { Length: > 0 } envUrl
+                ? envUrl
+                : DefaultCodeGptApiUrl);
 
     private string? GetGeminiKey() =>
         !string.IsNullOrWhiteSpace(_options.GeminiApiKey)

@@ -137,6 +137,29 @@ export function VinaImageUploader({
     setBusy(true);
     try {
       const dataUrl = await compressImageFile(file, maxWidth, 0.82);
+      const r2Base = (typeof window !== 'undefined' && window.__VINACORE_MEDIA_EDGE_URL__ !== undefined)
+        ? String(window.__VINACORE_MEDIA_EDGE_URL__ || '').replace(/\/+$/, '')
+        : 'https://vinacore-edge-gateway.kientlt59.workers.dev';
+
+      if (r2Base) {
+        try {
+          const r2Res = await fetch(`${r2Base}/edge/media/upload`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...(headers || {}) },
+            body: JSON.stringify({ ownerType, ownerId: String(ownerId || ''), fileName: file.name, dataUrl }),
+          });
+          if (r2Res.ok) {
+            const r2Json = await r2Res.json();
+            if (r2Json?.url) {
+              onChange?.(r2Json.url, r2Json);
+              return;
+            }
+          }
+        } catch {
+          // Graceful fallback to app DB endpoint below
+        }
+      }
+
       if (uploadEndpoint) {
         const res = await fetch(uploadEndpoint, {
           method: 'POST',
@@ -164,7 +187,12 @@ export function VinaImageUploader({
     setErr('');
     setBusy(true);
     try {
-      if (deleteEndpoint) {
+      if (String(value).includes('/edge/media/')) {
+        await fetch(String(value), {
+          method: 'DELETE',
+          headers: { ...(headers || {}) },
+        }).catch(() => {});
+      } else if (deleteEndpoint) {
         await fetch(deleteEndpoint, {
           method: 'DELETE',
           credentials: 'include',
@@ -174,12 +202,11 @@ export function VinaImageUploader({
       } else if (uploadEndpoint && String(value).includes('/api/v1/media/')) {
         const idPart = String(value).split('/api/v1/media/')[1]?.split('?')[0];
         if (idPart) {
-          const res = await fetch(`/api/v1/media/${encodeURIComponent(idPart)}`, {
+          await fetch(`/api/v1/media/${encodeURIComponent(idPart)}?ownerType=${encodeURIComponent(ownerType)}&ownerId=${encodeURIComponent(String(ownerId || ''))}`, {
             method: 'DELETE',
             credentials: 'include',
             headers: { ...(headers || {}) },
-          });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          }).catch(() => {});
         }
       }
       onRemove?.();
