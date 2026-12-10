@@ -96,6 +96,7 @@ public static class Seeder
         await UpsertGlobalAdminsAsync(db, ct);
         await SeedMediaAsync(db, ct);
         await SeedNetworksAsync(db, ct);
+        await SeedPlatformConfigAsync(db, ct);
 
         // Seed 2 initial NĐ 13/2023 consent records for Admin & Dealer (leaving sales@minisso.dev without v2026.1 to demo first-login confirmation banner)
         if (!await db.UserConsents.AnyAsync(ct))
@@ -611,7 +612,14 @@ public static class Seeder
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_RoleGrants_Role_Permission\" ON minisso.\"RoleGrants\" (\"Role\", \"Permission\")",
             "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"NetworkId\" uuid NULL",
             "ALTER TABLE minisso.\"OrgUnits\" ADD COLUMN IF NOT EXISTS \"NetworkId\" uuid NULL",
-            "ALTER TABLE minisso.\"OrgUnits\" ADD COLUMN IF NOT EXISTS \"LegalName\" text NULL"
+            "ALTER TABLE minisso.\"OrgUnits\" ADD COLUMN IF NOT EXISTS \"LegalName\" text NULL",
+            // Nền tảng DB-driven: Đa ngôn ngữ, Cấu hình hệ thống, Thông báo toàn hệ
+            "CREATE TABLE IF NOT EXISTS minisso.\"I18nEntries\" (\"Id\" uuid PRIMARY KEY, \"LangCode\" text NOT NULL DEFAULT 'vi', \"Namespace\" text NOT NULL DEFAULT 'common', \"Key\" text NOT NULL DEFAULT '', \"Value\" text NOT NULL DEFAULT '', \"UpdatedAtUtc\" timestamp NOT NULL DEFAULT now(), \"UpdatedBy\" text NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_I18nEntries_Lang_Ns_Key\" ON minisso.\"I18nEntries\" (\"LangCode\", \"Namespace\", \"Key\")",
+            "CREATE TABLE IF NOT EXISTS minisso.\"SystemSettings\" (\"Id\" uuid PRIMARY KEY, \"GroupCode\" text NOT NULL DEFAULT 'branding', \"SettingKey\" text NOT NULL DEFAULT '', \"SettingValue\" text NOT NULL DEFAULT '', \"Description\" text NOT NULL DEFAULT '', \"IsPublic\" boolean NOT NULL DEFAULT true, \"UpdatedAtUtc\" timestamp NOT NULL DEFAULT now(), \"UpdatedBy\" text NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_SystemSettings_SettingKey\" ON minisso.\"SystemSettings\" (\"SettingKey\")",
+            "CREATE TABLE IF NOT EXISTS minisso.\"SystemNotifications\" (\"Id\" uuid PRIMARY KEY, \"Title\" text NOT NULL DEFAULT '', \"Body\" text NOT NULL DEFAULT '', \"Level\" text NOT NULL DEFAULT 'info', \"Href\" text NOT NULL DEFAULT '/portal', \"TargetApps\" text NOT NULL DEFAULT '*', \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAtUtc\" timestamp NOT NULL DEFAULT now(), \"ExpiresAtUtc\" timestamp NULL, \"CreatedBy\" text NULL)",
+            "CREATE INDEX IF NOT EXISTS \"IX_SystemNotifications_Active\" ON minisso.\"SystemNotifications\" (\"IsActive\", \"CreatedAtUtc\")"
         };
 
         await ExecuteDdlStatementsAsync(db, statements, ct);
@@ -662,6 +670,114 @@ public static class Seeder
         }, ct);
         await EnsureSqliteColumnsAsync(db, "Users", new (string, string)[] { ("NetworkId", "TEXT NULL") }, ct);
         await EnsureSqliteColumnsAsync(db, "OrgUnits", new (string, string)[] { ("NetworkId", "TEXT NULL"), ("LegalName", "TEXT NULL") }, ct);
+        await ExecuteDdlStatementsAsync(db, new[]
+        {
+            "CREATE TABLE IF NOT EXISTS \"I18nEntries\" (\"Id\" TEXT PRIMARY KEY, \"LangCode\" TEXT NOT NULL DEFAULT 'vi', \"Namespace\" TEXT NOT NULL DEFAULT 'common', \"Key\" TEXT NOT NULL DEFAULT '', \"Value\" TEXT NOT NULL DEFAULT '', \"UpdatedAtUtc\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \"UpdatedBy\" TEXT NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_I18nEntries_Lang_Ns_Key\" ON \"I18nEntries\" (\"LangCode\", \"Namespace\", \"Key\")",
+            "CREATE TABLE IF NOT EXISTS \"SystemSettings\" (\"Id\" TEXT PRIMARY KEY, \"GroupCode\" TEXT NOT NULL DEFAULT 'branding', \"SettingKey\" TEXT NOT NULL DEFAULT '', \"SettingValue\" TEXT NOT NULL DEFAULT '', \"Description\" TEXT NOT NULL DEFAULT '', \"IsPublic\" INTEGER NOT NULL DEFAULT 1, \"UpdatedAtUtc\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \"UpdatedBy\" TEXT NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_SystemSettings_SettingKey\" ON \"SystemSettings\" (\"SettingKey\")",
+            "CREATE TABLE IF NOT EXISTS \"SystemNotifications\" (\"Id\" TEXT PRIMARY KEY, \"Title\" TEXT NOT NULL DEFAULT '', \"Body\" TEXT NOT NULL DEFAULT '', \"Level\" TEXT NOT NULL DEFAULT 'info', \"Href\" TEXT NOT NULL DEFAULT '/portal', \"TargetApps\" TEXT NOT NULL DEFAULT '*', \"IsActive\" INTEGER NOT NULL DEFAULT 1, \"CreatedAtUtc\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \"ExpiresAtUtc\" TEXT NULL, \"CreatedBy\" TEXT NULL)",
+            "CREATE INDEX IF NOT EXISTS \"IX_SystemNotifications_Active\" ON \"SystemNotifications\" (\"IsActive\", \"CreatedAtUtc\")"
+        }, ct);
+    }
+
+    private static async Task SeedPlatformConfigAsync(AppDbContext db, CancellationToken ct)
+    {
+        if (!await db.SystemSettings.AnyAsync(ct))
+        {
+            db.SystemSettings.AddRange(
+                new SystemSetting { GroupCode = "branding", SettingKey = "branding.company_name", SettingValue = "VinaCore Group", Description = "Tên tập đoàn / thương hiệu hiển thị trên Topbar & App Rail", IsPublic = true },
+                new SystemSetting { GroupCode = "branding", SettingKey = "branding.tagline", SettingValue = "Hệ sinh thái Doanh nghiệp 39 Ứng dụng", Description = "Khẩu hiệu hiển thị dưới tên hệ thống", IsPublic = true },
+                new SystemSetting { GroupCode = "branding", SettingKey = "branding.logo_url", SettingValue = "/api/v1/media/branding", Description = "Đường dẫn logo công ty dùng chung", IsPublic = true },
+                new SystemSetting { GroupCode = "urls", SettingKey = "urls.sso_base", SettingValue = "https://minisso-pw2f.onrender.com", Description = "Địa chỉ máy chủ MiniSSO tập trung", IsPublic = true },
+                new SystemSetting { GroupCode = "urls", SettingKey = "urls.edge_gateway", SettingValue = "https://vinacore-edge-gateway.kientlt59.workers.dev", Description = "Địa chỉ Cloudflare Edge Gateway (R2 Media + AI + Proxy)", IsPublic = true },
+                new SystemSetting { GroupCode = "i18n", SettingKey = "i18n.default_lang", SettingValue = "vi", Description = "Ngôn ngữ mặc định (vi hoặc en)", IsPublic = true },
+                new SystemSetting { GroupCode = "i18n", SettingKey = "i18n.supported_langs", SettingValue = "vi,en", Description = "Danh sách mã ngôn ngữ đang bật", IsPublic = true },
+                new SystemSetting { GroupCode = "consent", SettingKey = "consent.policy_version", SettingValue = "2026.1", Description = "Phiên bản chính sách bảo vệ dữ liệu cá nhân NĐ 13/2023", IsPublic = true },
+                new SystemSetting { GroupCode = "consent", SettingKey = "consent.tier1_vi", SettingValue = "Tôi đồng ý cho hệ thống lưu trữ Họ tên, Email, SĐT, Vai trò và phiên đăng nhập theo Nghị định 13/2023/NĐ-CP.", Description = "Nội dung đồng thuận Mức 1 (Tiếng Việt)", IsPublic = true },
+                new SystemSetting { GroupCode = "consent", SettingKey = "consent.tier1_en", SettingValue = "I agree to store my profile and session data for SSO authentication under Decree 13/2023/ND-CP.", Description = "Tier 1 Consent text (English)", IsPublic = true }
+            );
+            await db.SaveChangesAsync(ct);
+        }
+
+        if (!await db.SystemNotifications.AnyAsync(ct))
+        {
+            db.SystemNotifications.AddRange(
+                new SystemNotification
+                {
+                    Title = "Đồng bộ định danh MiniSSO tập trung",
+                    Body = "Phiên đăng nhập hợp lệ 72 giờ · Có thể cập nhật ảnh đại diện & logo công ty trực tiếp tại MiniSSO.",
+                    Level = "info",
+                    Href = "/users",
+                    TargetApps = "*",
+                    IsActive = true,
+                    CreatedBy = "Hệ thống"
+                },
+                new SystemNotification
+                {
+                    Title = "Nền tảng Đa ngôn ngữ (VI/EN) & Cấu hình DB đã sẵn sàng",
+                    Body = "Quản trị viên có thể cập nhật URL 39 ứng dụng, từ điển VI/EN, thương hiệu và thông báo trực tiếp tại mục Cấu hình Hệ thống.",
+                    Level = "ok",
+                    Href = "/system-config",
+                    TargetApps = "*",
+                    IsActive = true,
+                    CreatedBy = "Hệ thống"
+                }
+            );
+            await db.SaveChangesAsync(ct);
+        }
+
+        if (!await db.I18nEntries.AnyAsync(ct))
+        {
+            var pairs = new (string Ns, string Key, string Vi, string En)[]
+            {
+                ("menu", "menu.tier1", "Bước 1 · Tổ chức & Tài khoản", "Step 1 · Organization & Accounts"),
+                ("menu", "menu.org_chart", "Sơ đồ Tổ chức & Đa Mạng lưới", "Org Chart & Multi-Network"),
+                ("menu", "menu.rbac", "Cấu hình Phân quyền", "RBAC & Permissions"),
+                ("menu", "menu.overview", "Tổng quan", "Overview"),
+                ("menu", "menu.clients", "Mạng lưới & Ứng dụng kết nối", "Tenants & Connected Apps"),
+                ("menu", "menu.users", "Người dùng & Đồng thuận NĐ 13", "Users & Privacy Consent"),
+                ("menu", "menu.consents", "Nhật ký NĐ 13/2023", "Consent Audit Log"),
+                ("menu", "menu.tier2", "Bước 2 · Đăng nhập & Cổng ứng dụng", "Step 2 · SSO & App Portal"),
+                ("menu", "menu.identity_hub", "Xác thực SSO, Bảo mật 2 lớp & Khóa truy cập", "SSO Auth, 2FA & API Tokens"),
+                ("menu", "menu.privacy", "Quyền riêng tư NĐ 13/2023", "Privacy Center"),
+                ("menu", "menu.portal", "Cổng Ứng dụng (39 App)", "App Portal (39 Apps)"),
+                ("menu", "menu.customer_portal", "Cổng Khách hàng", "Customer Portal"),
+                ("menu", "menu.tier3", "Bước 3 · Giám sát & An ninh", "Step 3 · Security & Sessions"),
+                ("menu", "menu.security", "Phiên, Thu hồi Token & Bảo mật", "Sessions & Token Revocation"),
+                ("menu", "menu.tier4", "Bước 4 · Bản quyền, Cấu hình & Báo cáo", "Step 4 · Licensing, Config & BI"),
+                ("menu", "menu.licenses", "Bản quyền sử dụng & Hạn mức người dùng", "SaaS Licenses & Seat Quotas"),
+                ("menu", "menu.oidc", "Báo cáo & Giám sát kết nối", "Connection Reports & Telemetry"),
+                ("menu", "menu.system_config", "Cấu hình Hệ thống & Đa ngôn ngữ", "System Config & i18n (VI/EN)"),
+                ("common", "common.app_title", "MiniSSO · Quản trị Định danh & Tổ chức", "MiniSSO · Identity & Organization Hub"),
+                ("common", "common.filter_menu", "Lọc nhanh menu...", "Quick filter menu..."),
+                ("common", "common.logout", "Đăng xuất", "Sign out"),
+                ("common", "common.login", "Đăng nhập", "Sign in"),
+                ("common", "common.save", "Lưu thay đổi", "Save changes"),
+                ("common", "common.cancel", "Hủy", "Cancel"),
+                ("common", "common.add", "Thêm mới", "Add new"),
+                ("common", "common.delete", "Xóa", "Delete"),
+                ("common", "common.search", "Tìm kiếm...", "Search..."),
+                ("common", "common.export_excel", "Xuất Excel (.xlsx)", "Export Excel (.xlsx)"),
+                ("common", "common.export_pdf", "In / Tải PDF", "Print / Download PDF"),
+                ("portal", "portal.title", "VinaCore Cloud · Cổng Ứng dụng Tập trung", "VinaCore Cloud · Central App Portal"),
+                ("portal", "portal.subtitle", "Điều hướng một cửa toàn bộ hệ sinh thái ứng dụng quản trị doanh nghiệp & định danh SSO", "One-stop navigation across all enterprise apps & centralized SSO"),
+                ("portal", "portal.check_all", "Kiểm tra toàn hệ thống", "Check all services"),
+                ("portal", "portal.open_app", "Mở ứng dụng ↗", "Open app ↗"),
+                ("portal", "portal.edit_url", "Sửa URL", "Edit URL"),
+                ("settings", "settings.title", "Quản trị Cấu hình Tập trung & Đa ngôn ngữ (DB)", "Central Platform Configuration & i18n (DB)"),
+                ("settings", "settings.subtitle", "Quản lý từ điển VI/EN, thương hiệu, URL hệ thống và thông báo đẩy tới toàn bộ 39 ứng dụng mà không cần sửa code.", "Manage VI/EN dictionary, branding, system URLs, and fleet-wide announcements directly from DB without code changes."),
+                ("settings", "settings.tab_i18n", "Từ điển Đa ngôn ngữ (VI / EN)", "Multi-Language Dictionary (VI / EN)"),
+                ("settings", "settings.tab_config", "Cấu hình Hệ thống & Thương hiệu", "System Settings & Branding"),
+                ("settings", "settings.tab_notifs", "Thông báo Toàn Hệ thống (39 App)", "Fleet-Wide Announcements (39 Apps)")
+            };
+            foreach (var (ns, key, vi, en) in pairs)
+            {
+                db.I18nEntries.Add(new I18nEntry { LangCode = "vi", Namespace = ns, Key = key, Value = vi, UpdatedBy = "Hệ thống" });
+                db.I18nEntries.Add(new I18nEntry { LangCode = "en", Namespace = ns, Key = key, Value = en, UpdatedBy = "System" });
+            }
+            await db.SaveChangesAsync(ct);
+        }
     }
 
     private static async Task EnsureSqliteColumnsAsync(AppDbContext db, string table, (string Col, string Def)[] columns, CancellationToken ct)

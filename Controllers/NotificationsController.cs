@@ -30,6 +30,27 @@ public class NotificationsController(AppDbContext db) : ControllerBase
 
         try
         {
+            // 0. Thông báo quản trị toàn hệ thống (SystemNotifications lưu trong DB)
+            try
+            {
+                var sysNotifs = await db.SystemNotifications.AsNoTracking()
+                    .Where(n => n.IsActive && (n.ExpiresAtUtc == null || n.ExpiresAtUtc > now))
+                    .OrderByDescending(n => n.CreatedAtUtc)
+                    .Take(5)
+                    .ToListAsync(ct);
+                foreach (var n in sysNotifs)
+                {
+                    entries.Add(new FeedEntry(
+                        $"sys-{n.Id:N}",
+                        string.IsNullOrWhiteSpace(n.Level) ? "info" : n.Level,
+                        n.Title,
+                        n.Body,
+                        string.IsNullOrWhiteSpace(n.Href) ? "/portal" : n.Href,
+                        NormalizeUtc(n.CreatedAtUtc)));
+                }
+            }
+            catch { }
+
             // 1. Thay đổi cơ cấu tổ chức gần đây (OrgUnitHistory)
             try
             {

@@ -12,6 +12,7 @@ export {
 export { VinaCopilotDrawer } from './components/VinaCopilotDrawer.jsx';
 export { VinaAppRail, VINACORE_RAIL_APPS } from './components/VinaAppRail.jsx';
 export { VinaAvatar, VinaImageUploader } from './components/VinaImageUploader.jsx';
+export { VinaI18nProvider, useVinaI18n, VinaLanguageSwitcher } from './i18n/VinaI18nProvider.jsx';
 export { VinaSecureShadowHost } from './components/VinaSecureShadowHost.jsx';
 export { VinaWorkflowMap } from './components/VinaWorkflowMap.jsx';
 export {

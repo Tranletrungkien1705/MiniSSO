@@ -130,7 +130,19 @@ export const api = {
 
   portalApps: (scope) => req(`${base}/portal/apps${qs({ scope })}`),
   updatePortalApp: (id, b) => req(`${base}/portal/apps/${id}`, { method: 'PUT', body: b }),
-  pingPortalApp: (id) => req(`${base}/portal/apps/${id}/ping`, { method: 'POST' })
+  pingPortalApp: (id) => req(`${base}/portal/apps/${id}/ping`, { method: 'POST' }),
+
+  i18nEntries: (params) => req(`${base}/i18n/entries${qs(params)}`),
+  upsertI18nEntry: (b) => req(`${base}/i18n/entries`, { method: 'PUT', body: b }),
+  deleteI18nEntry: (id) => req(`${base}/i18n/entries/${id}`, { method: 'DELETE' }),
+
+  systemSettings: (params) => req(`${base}/system/settings${qs(params)}`),
+  upsertSystemSetting: (b) => req(`${base}/system/settings`, { method: 'PUT', body: b }),
+
+  systemNotifications: (all = true) => req(`${base}/system/notifications${qs({ all })}`),
+  createSystemNotification: (b) => req(`${base}/system/notifications`, { method: 'POST', body: b }),
+  updateSystemNotification: (id, b) => req(`${base}/system/notifications/${id}`, { method: 'PUT', body: b }),
+  deleteSystemNotification: (id) => req(`${base}/system/notifications/${id}`, { method: 'DELETE' })
 }
 
 export async function downloadExportFile(endpoint, fallbackName) {

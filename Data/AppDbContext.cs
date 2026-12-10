@@ -28,6 +28,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<OrgNetwork> OrgNetworks => Set<OrgNetwork>();
     public DbSet<OrgRelationship> OrgRelationships => Set<OrgRelationship>();
     public DbSet<RoleGrant> RoleGrants => Set<RoleGrant>();
+    public DbSet<I18nEntry> I18nEntries => Set<I18nEntry>();
+    public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
+    public DbSet<SystemNotification> SystemNotifications => Set<SystemNotification>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -95,6 +98,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         b.Entity<OrgNetwork>(e => e.HasIndex(x => x.Code).IsUnique());
         b.Entity<OrgRelationship>(e => e.HasIndex(x => x.NetworkId));
         b.Entity<RoleGrant>(e => e.HasIndex(x => new { x.Role, x.Permission }).IsUnique());
+        b.Entity<I18nEntry>(e => e.HasIndex(x => new { x.LangCode, x.Namespace, x.Key }).IsUnique());
+        b.Entity<SystemSetting>(e => e.HasIndex(x => x.SettingKey).IsUnique());
+        b.Entity<SystemNotification>(e => e.HasIndex(x => new { x.IsActive, x.CreatedAtUtc }));
         b.Entity<EcosystemApp>(e =>
         {
             e.HasIndex(x => x.Slug).IsUnique();

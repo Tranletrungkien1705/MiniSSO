@@ -3,7 +3,7 @@ import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigat
 import { api, authApi, consentApi, downloadExportFile } from './api'
 import { TwoTierConsentBox } from './components/ConsentBox'
 import { ExportToolbarButtons, Flash } from './components/Ui'
-import { VinaAppRail, VinaCopilotDrawer, VinaWorkflowMap } from './vinacore-ui/index.js'
+import { VinaAppRail, VinaCopilotDrawer, VinaI18nProvider, VinaLanguageSwitcher, VinaWorkflowMap, useVinaI18n } from './vinacore-ui/index.js'
 import AdminConsentsPage from './pages/AdminConsentsPage.jsx'
 import ClientsPage from './pages/ClientsPage.jsx'
 import ConsentPage from './pages/ConsentPage.jsx'
@@ -16,6 +16,7 @@ import RbacPage from './pages/RbacPage.jsx'
 import PrivacyConsentPage from './pages/PrivacyConsentPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
 import SecurityPage from './pages/SecurityPage.jsx'
+import SystemConfigPage from './pages/SystemConfigPage.jsx'
 import UsersPage from './pages/UsersPage.jsx'
 
 function FirstLoginConsentBanner({ user, onConfirmed }) {
@@ -71,6 +72,7 @@ function FirstLoginConsentBanner({ user, onConfirmed }) {
 }
 
 function AdminLayout({ authState, onLogout, exportErr }) {
+  const { t, config } = useVinaI18n()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [navFilter, setNavFilter] = useState('')
@@ -85,39 +87,40 @@ function AdminLayout({ authState, onLogout, exportErr }) {
   const navGroups = [
     {
       key: 'tier1',
-      icon: '🏢', label: 'Bước 1 · Tổ chức & Tài khoản',
+      icon: '🏢', label: t('menu.tier1', 'Bước 1 · Tổ chức & Tài khoản'),
       items: [
-        { to: '/org-chart', icon: '🗂️', label: 'Sơ đồ Tổ chức & Đa Mạng lưới' },
-        ...(isAdmin ? [{ to: '/rbac', icon: '🧭', label: 'Cấu hình Phân quyền' }] : []),
-        { to: '/', icon: '📊', label: 'Tổng quan', end: true },
-        { to: '/clients', icon: '🏷️', label: 'Mạng lưới & Ứng dụng kết nối' },
-        { to: '/users', icon: '👥', label: 'Người dùng & Đồng thuận NĐ 13' },
-        { to: '/consents', icon: '📜', label: 'Nhật ký NĐ 13/2023' }
+        { to: '/org-chart', icon: '🗂️', label: t('menu.org_chart', 'Sơ đồ Tổ chức & Đa Mạng lưới') },
+        ...(isAdmin ? [{ to: '/rbac', icon: '🧭', label: t('menu.rbac', 'Cấu hình Phân quyền') }] : []),
+        { to: '/', icon: '📊', label: t('menu.overview', 'Tổng quan'), end: true },
+        { to: '/clients', icon: '🏷️', label: t('menu.clients', 'Mạng lưới & Ứng dụng kết nối') },
+        { to: '/users', icon: '👥', label: t('menu.users', 'Người dùng & Đồng thuận NĐ 13') },
+        { to: '/consents', icon: '📜', label: t('menu.consents', 'Nhật ký NĐ 13/2023') }
       ]
     },
     {
       key: 'tier2',
-      icon: '🔐', label: 'Bước 2 · Đăng nhập & Cổng ứng dụng',
+      icon: '🔐', label: t('menu.tier2', 'Bước 2 · Đăng nhập & Cổng ứng dụng'),
       items: [
-        { to: '/identity-hub', icon: '🔑', label: 'Xác thực SSO, Bảo mật 2 lớp & Khóa truy cập' },
-        { to: '/privacy-consent', icon: '🙈', label: 'Quyền riêng tư NĐ 13/2023' },
-        { to: '/portal', icon: '🧩', label: 'Cổng Ứng dụng (39 App)' },
-        { to: '/customer', icon: '🤝', label: 'Cổng Khách hàng' }
+        { to: '/identity-hub', icon: '🔑', label: t('menu.identity_hub', 'Xác thực SSO, Bảo mật 2 lớp & Khóa truy cập') },
+        { to: '/privacy-consent', icon: '🙈', label: t('menu.privacy', 'Quyền riêng tư NĐ 13/2023') },
+        { to: '/portal', icon: '🧩', label: t('menu.portal', 'Cổng Ứng dụng (39 App)') },
+        { to: '/customer', icon: '🤝', label: t('menu.customer_portal', 'Cổng Khách hàng') }
       ]
     },
     {
       key: 'tier3',
-      icon: '🛡️', label: 'Bước 3 · Giám sát & An ninh',
+      icon: '🛡️', label: t('menu.tier3', 'Bước 3 · Giám sát & An ninh'),
       items: [
-        { to: '/security', icon: '🛰️', label: 'Phiên, Thu hồi Token & Bảo mật' }
+        { to: '/security', icon: '🛰️', label: t('menu.security', 'Phiên, Thu hồi Token & Bảo mật') }
       ]
     },
     {
       key: 'tier4',
-      icon: '💳', label: 'Bước 4 · Bản quyền & Báo cáo',
+      icon: '💳', label: t('menu.tier4', 'Bước 4 · Bản quyền, Cấu hình & Báo cáo'),
       items: [
-        { to: '/licenses', icon: '🧾', label: 'Bản quyền sử dụng & Hạn mức người dùng' },
-        { to: '/oidc', icon: '📈', label: 'Báo cáo & Giám sát kết nối' }
+        ...(isAdmin ? [{ to: '/system-config', icon: '🌐', label: t('menu.system_config', 'Cấu hình Hệ thống & Đa ngôn ngữ') }] : []),
+        { to: '/licenses', icon: '🧾', label: t('menu.licenses', 'Bản quyền sử dụng & Hạn mức người dùng') },
+        { to: '/oidc', icon: '📈', label: t('menu.oidc', 'Báo cáo & Giám sát kết nối') }
       ]
     }
   ]
@@ -251,15 +254,16 @@ function AdminLayout({ authState, onLogout, exportErr }) {
               {sidebarCollapsed ? '☰' : '⇄'}
             </button>
             <div className="vc-topbar-title">
-              Quản trị Tài khoản, Tổ chức &amp; Bảo mật
+              {t('common.app_title', config['branding.company_name'] ? `${config['branding.company_name']} · Quản trị Định danh & Tổ chức` : 'Quản trị Tài khoản, Tổ chức & Bảo mật')}
             </div>
           </div>
 
           <div className="vc-topbar-actions">
+            <VinaLanguageSwitcher />
             <Link to="/privacy-consent" className="nav-user" style={{ color: '#0f766e', background: '#f0fdfa', border: '1px solid #99f6e4' }}>
               {authState.user.tenant ? `[${authState.user.tenant}] ` : ''}{authState.user.email}
             </Link>
-            <button type="button" className="btn sm gray" onClick={doLogout}>Đăng xuất</button>
+            <button type="button" className="btn sm gray" onClick={doLogout}>{t('common.logout', 'Đăng xuất')}</button>
           </div>
         </header>
 
@@ -590,7 +594,7 @@ export default function App() {
   }
 
   return (
-    <>
+    <VinaI18nProvider>
       <Routes>
         <Route path="/login" element={<LoginPage onLoggedIn={(u) => { setAuthState({ loading: false, user: u }); refreshMe() }} />} />
         <Route path="/register" element={<RegisterPage />} />
@@ -606,6 +610,7 @@ export default function App() {
           <Route path="security" element={<SecurityPage onExport={(t) => triggerExport(t, 'security', 'minisso-nhat-ky-an-ninh')} exporting={exporting} />} />
           <Route path="consents" element={<AdminConsentsPage onExport={(t) => triggerExport(t, 'consents', 'minisso-dong-thuan-nd13')} exporting={exporting} />} />
           <Route path="oidc" element={<OidcPage />} />
+          <Route path="system-config" element={<SystemConfigPage />} />
           <Route path="portal" element={<PortalPage authUser={authState.user} />} />
           <Route path="privacy-consent" element={<PrivacyConsentPage authUser={authState.user} initialTab="consent" onConsentUpdated={refreshMe} />} />
           <Route path="identity-hub" element={<PrivacyConsentPage authUser={authState.user} initialTab="mfa" onConsentUpdated={refreshMe} />} />
@@ -634,6 +639,6 @@ export default function App() {
             ]}
         onActionConfirmed={() => refreshMe()}
       />
-    </>
+    </VinaI18nProvider>
   )
 }
