@@ -460,6 +460,26 @@ export default function PortalPage({ authUser = null }) {
                   <div className="vp-url-line" title={a.url}>{a.url}</div>
                   <div className="vp-card-actions">
                     <button type="button" className="vp-btn sm" onClick={() => wakeApp(a.id)}>Kiểm tra</button>
+                    {authUser?.roles?.includes('Admin') && (
+                      <button
+                        type="button"
+                        className="vp-btn sm"
+                        onClick={async () => {
+                          const nextUrl = window.prompt(`Cập nhật URL mới trong DB cho ${a.name}:`, a.url)
+                          if (!nextUrl || nextUrl.trim() === a.url) return
+                          try {
+                            const res = await api.updatePortalApp(a.id, { url: nextUrl.trim() })
+                            setApps((prev) => prev.map((x) => (x.id === a.id ? { ...x, url: res.data.url } : x)))
+                            try { window.sessionStorage.removeItem('vc_rail_db_urls_v1') } catch {}
+                            showToast(`Đã lưu URL mới vào DB cho ${a.name}.`)
+                          } catch (err) {
+                            showToast(err.message || 'Không thể cập nhật URL.')
+                          }
+                        }}
+                      >
+                        Sửa URL
+                      </button>
+                    )}
                     <a className="vp-btn primary sm open" href={a.url} target="_blank" rel="noopener noreferrer">
                       Mở ứng dụng ↗
                     </a>

@@ -978,6 +978,34 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         }));
     }
 
+    public sealed record UpdatePortalAppRequest(string? Url, string? HealthPath, string? Name, string? Description);
+
+    [HttpPut("portal/apps/{id:guid}")]
+    public async Task<IActionResult> UpdatePortalApp(Guid id, [FromBody] UpdatePortalAppRequest req, CancellationToken ct)
+    {
+        if (!User.IsInRole("Admin") && !User.Claims.Any(c => c.Type is "role" or System.Security.Claims.ClaimTypes.Role && c.Value.Contains("Admin", StringComparison.OrdinalIgnoreCase)))
+            return Forbid();
+
+        var app = await db.EcosystemApps.FirstOrDefaultAsync(a => a.Id == id && a.IsActive, ct);
+        if (app == null) return NotFound(new { error = "Không tìm thấy ứng dụng." });
+
+        if (!string.IsNullOrWhiteSpace(req.Url))
+        {
+            var trimmed = req.Url.Trim().TrimEnd('/');
+            if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && !(uri.Scheme == "http" && uri.Host == "localhost")))
+                return BadRequest(new { error = "URL phải bắt đầu bằng https:// (hoặc http://localhost)." });
+            app.Url = trimmed;
+            app.LastHealthStatus = null;
+            app.LastLatencyMs = null;
+        }
+        if (!string.IsNullOrWhiteSpace(req.HealthPath)) app.HealthPath = req.HealthPath.Trim();
+        if (!string.IsNullOrWhiteSpace(req.Name)) app.Name = req.Name.Trim();
+        if (!string.IsNullOrWhiteSpace(req.Description)) app.Description = req.Description.Trim();
+
+        await db.SaveChangesAsync(ct);
+        return Ok(new { app.Id, app.Slug, app.Name, url = app.Url, app.HealthPath, app.Description });
+    }
+
     [HttpPost("portal/apps/{id:guid}/ping")]
     [AllowAnonymous]
     public async Task<IActionResult> PingPortalApp(Guid id, CancellationToken ct)

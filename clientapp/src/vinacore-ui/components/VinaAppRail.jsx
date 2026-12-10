@@ -25,16 +25,16 @@ function RailIcon({ name, size = 18 }) {
 }
 
 export const VINACORE_RAIL_APPS = [
-  { key: 'SSO',      label: 'Cổng SSO & Tổ chức', short: 'Cổng SSO', url: 'https://minisso-pw2f.onrender.com/portal' },
-  { key: 'CSKH',     label: 'CSKH & eTicket · MiniCSKH', short: 'CSKH', url: 'https://minicskh-2afa.onrender.com' },
-  { key: 'DMS',      label: 'Bán xe & Đại lý · MiniDMS', short: 'Bán xe', url: 'https://minidms-tk.onrender.com' },
-  { key: 'SERVICE',  label: 'Dịch vụ Xưởng · MiniService', short: 'Xưởng', url: 'https://miniservice-ev12.onrender.com' },
-  { key: 'WMS',      label: 'Kho vận · MiniWMS', short: 'Kho vận', url: 'https://miniwms-iegk.onrender.com' },
-  { key: 'PARTS',    label: 'Phụ tùng · MiniParts', short: 'Phụ tùng', url: 'https://miniparts-yzv3.onrender.com' },
-  { key: 'INVOICE',  label: 'Hóa đơn TT78 · QinvoiceLite', short: 'Hóa đơn', url: 'https://qinvoicelite.onrender.com' },
-  { key: 'CONTRACT', label: 'Hợp đồng · MiniContract', short: 'Hợp đồng', url: 'https://minicontract-512u.onrender.com' },
-  { key: 'FORM',     label: 'Phê duyệt · MiniForm', short: 'Phê duyệt', url: 'https://miniform.onrender.com' },
-  { key: 'DROPSHIP', label: 'Dropship · DropshipOpsVN', short: 'Dropship', url: 'https://dropshipopsvn.onrender.com' },
+  { key: 'SSO',      slug: 'minisso',       label: 'Cổng SSO & Tổ chức', short: 'Cổng SSO', url: 'https://minisso-pw2f.onrender.com/portal', suffix: '/portal' },
+  { key: 'CSKH',     slug: 'minicskh',      label: 'CSKH & eTicket · MiniCSKH', short: 'CSKH', url: 'https://minicskh-2afa.onrender.com' },
+  { key: 'DMS',      slug: 'minidms',       label: 'Bán xe & Đại lý · MiniDMS', short: 'Bán xe', url: 'https://minidms-tk.onrender.com' },
+  { key: 'SERVICE',  slug: 'miniservice',   label: 'Dịch vụ Xưởng · MiniService', short: 'Xưởng', url: 'https://miniservice-ev12.onrender.com' },
+  { key: 'WMS',      slug: 'miniwms',       label: 'Kho vận · MiniWMS', short: 'Kho vận', url: 'https://miniwms-iegk.onrender.com' },
+  { key: 'PARTS',    slug: 'miniparts',     label: 'Phụ tùng · MiniParts', short: 'Phụ tùng', url: 'https://miniparts-yzv3.onrender.com' },
+  { key: 'INVOICE',  slug: 'qinvoicelite',  label: 'Hóa đơn TT78 · QinvoiceLite', short: 'Hóa đơn', url: 'https://qinvoicelite.onrender.com' },
+  { key: 'CONTRACT', slug: 'minicontract',  label: 'Hợp đồng · MiniContract', short: 'Hợp đồng', url: 'https://minicontract-512u.onrender.com' },
+  { key: 'FORM',     slug: 'miniform',      label: 'Phê duyệt · MiniForm', short: 'Phê duyệt', url: 'https://miniform.onrender.com' },
+  { key: 'DROPSHIP', slug: 'dropshipopsvn', label: 'Dropship · DropshipOpsVN', short: 'Dropship', url: 'https://dropshipopsvn.onrender.com' },
 ];
 
 const DEFAULT_NOTIFS = [
@@ -62,6 +62,16 @@ export function VinaAppRail({
   const [notifOpen, setNotifOpen] = useState(false);
   const [sessionOpen, setSessionOpen] = useState(false);
   const [liveNotifs, setLiveNotifs] = useState(null);
+  const [dbUrlMap, setDbUrlMap] = useState(() => {
+    try {
+      const raw = window.sessionStorage.getItem('vc_rail_db_urls_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.ts && Date.now() - parsed.ts < 300000 && parsed.map) return parsed.map;
+      }
+    } catch {}
+    return {};
+  });
   const [autoAvatar, setAutoAvatar] = useState('');
   const [autoUser, setAutoUser] = useState({ name: '', email: '', role: '' });
   const [readIds, setReadIds] = useState(() => {
@@ -88,6 +98,24 @@ export function VinaAppRail({
   useEffect(() => {
     let alive = true;
     const isLocal = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+    const isSsoHost = window.location.hostname.includes('minisso') || (isLocal && window.location.port === '5099');
+    const appsApiUrl = isSsoHost ? '/api/v1/portal/apps' : 'https://minisso-pw2f.onrender.com/api/v1/portal/apps';
+    if (Object.keys(dbUrlMap).length === 0) {
+      fetch(appsApiUrl, { credentials: 'omit' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((list) => {
+          if (!alive || !Array.isArray(list)) return;
+          const nextMap = {};
+          list.forEach((item) => {
+            if (item?.slug && item?.url) nextMap[String(item.slug).toLowerCase()] = String(item.url).replace(/\/+$/, '');
+          });
+          if (Object.keys(nextMap).length > 0) {
+            setDbUrlMap(nextMap);
+            try { window.sessionStorage.setItem('vc_rail_db_urls_v1', JSON.stringify({ ts: Date.now(), map: nextMap })); } catch {}
+          }
+        })
+        .catch(() => {});
+    }
     if (!notifications) {
       const feedUrl = (window.location.hostname.includes('minisso') || isLocal && window.location.port === '5099')
         ? '/api/v1/notifications/feed'
@@ -211,6 +239,8 @@ export function VinaAppRail({
 
         {VINACORE_RAIL_APPS.map((app) => {
           const isCurrent = String(activeKey).toUpperCase() === app.key;
+          const dbBase = app.slug ? dbUrlMap[app.slug] : '';
+          const liveHref = dbBase ? `${dbBase}${app.suffix || ''}` : app.url;
           if (isCurrent) {
             return (
               <span key={app.key} className="vc-skycs-rail-btn active" title={app.label} aria-current="page">
@@ -220,7 +250,7 @@ export function VinaAppRail({
             );
           }
           return (
-            <a key={app.key} className="vc-skycs-rail-btn" href={app.url} title={app.label} aria-label={app.label}>
+            <a key={app.key} className="vc-skycs-rail-btn" href={liveHref} title={app.label} aria-label={app.label}>
               <RailIcon name={app.key} size={18} />
               <span className="vc-skycs-rail-lbl">{app.short}</span>
             </a>

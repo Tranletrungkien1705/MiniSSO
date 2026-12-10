@@ -129,6 +129,7 @@ export const api = {
   oidc: () => req(`${base}/oidc-info`),
 
   portalApps: (scope) => req(`${base}/portal/apps${qs({ scope })}`),
+  updatePortalApp: (id, b) => req(`${base}/portal/apps/${id}`, { method: 'PUT', body: b }),
   pingPortalApp: (id) => req(`${base}/portal/apps/${id}/ping`, { method: 'POST' })
 }
 

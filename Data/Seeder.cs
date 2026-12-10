@@ -196,7 +196,24 @@ public static class Seeder
             await db.SaveChangesAsync(ct);
         }
 
-        // Seed or synchronize ecosystem app catalog descriptions (auto-heals outdated descriptions on Neon DB)
+        // Seed or synchronize ecosystem app catalog & auto-heal retired Render URLs in Neon DB
+        // (Preserves any custom domain/URL manually edited by Admin via PUT /api/v1/portal/apps/{id})
+        var retiredUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "https://minisso.onrender.com",
+            "https://miniparts.onrender.com",
+            "https://miniservice-hytf.onrender.com",
+            "https://miniwms.onrender.com",
+            "https://minipim.onrender.com",
+            "https://minitrace.onrender.com",
+            "https://ministamp.onrender.com",
+            "https://minihtc.onrender.com",
+            "https://minicskh-4pir.onrender.com",
+            "https://miniloyalty-pj9w.onrender.com",
+            "https://minihr-kz1i.onrender.com",
+            "https://minirbac.onrender.com",
+            "https://minigate-pasj.onrender.com"
+        };
         var defaults = DefaultEcosystemApps();
         var existingApps = await db.EcosystemApps.ToListAsync(ct);
         var bySlug = existingApps.ToDictionary(a => a.Slug, StringComparer.OrdinalIgnoreCase);
@@ -210,6 +227,13 @@ public static class Seeder
             }
             else
             {
+                var curTrim = (cur.Url ?? "").Trim().TrimEnd('/');
+                if (string.IsNullOrWhiteSpace(curTrim) || (retiredUrls.Contains(curTrim) && !string.Equals(curTrim, def.Url.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)))
+                {
+                    cur.Url = def.Url;
+                    cur.LastHealthStatus = null;
+                    appsChanged = true;
+                }
                 if (def.Slug is "miniveloca" or "minihcc" or "minidevhub")
                 {
                     if (cur.Description != def.Description || cur.CatLabel != def.CatLabel || cur.Cat != def.Cat)
