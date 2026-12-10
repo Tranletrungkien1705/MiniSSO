@@ -3,7 +3,7 @@ import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigat
 import { api, authApi, consentApi, downloadExportFile } from './api'
 import { TwoTierConsentBox } from './components/ConsentBox'
 import { ExportToolbarButtons, Flash } from './components/Ui'
-import { VinaCopilotDrawer, VinaWorkflowMap } from './vinacore-ui'
+import { VinaAppRail, VinaCopilotDrawer, VinaWorkflowMap } from './vinacore-ui/index.js'
 import AdminConsentsPage from './pages/AdminConsentsPage.jsx'
 import ClientsPage from './pages/ClientsPage.jsx'
 import ConsentPage from './pages/ConsentPage.jsx'
@@ -158,7 +158,9 @@ function AdminLayout({ authState, onLogout, exportErr }) {
     : navGroups
 
   return (
-    <div className="vc-shell">
+    <div style={{ display: 'flex', width: '100%', minHeight: '100dvh' }}>
+    <VinaAppRail activeKey="SSO" userInitial={(authState.user.email || 'U').charAt(0).toUpperCase()} />
+    <div className="vc-shell" style={{ flex: 1, minWidth: 0 }}>
       {mobileNavOpen && (
         <div
           className="mobile-nav-backdrop"
@@ -270,6 +272,7 @@ function AdminLayout({ authState, onLogout, exportErr }) {
           )}
         </main>
       </div>
+    </div>
     </div>
   )
 }

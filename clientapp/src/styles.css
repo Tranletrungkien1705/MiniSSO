@@ -116,7 +116,8 @@ a { color: var(--brand); text-decoration: none; }
 }
 .vc-topbar {
   background: #ffffff;
-  border-bottom: 1px solid var(--line);
+  color: #0e223d;
+  border-bottom: 1px solid #e2e8f0;
   padding: 10px 20px;
   display: flex;
   align-items: center;
@@ -128,7 +129,8 @@ a { color: var(--brand); text-decoration: none; }
   z-index: 30;
 }
 .vc-topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.vc-topbar-title { font-size: 15px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vc-topbar a { color: #00703c; }
+.vc-topbar-title { font-size: 15px; font-weight: 700; color: #0e223d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vc-topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .vc-hamburger-btn {
