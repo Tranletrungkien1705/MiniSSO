@@ -83,38 +83,38 @@ function AdminLayout({ authState, onLogout, exportErr }) {
   const navGroups = [
     {
       key: 'tier1',
-      label: 'Tầng 1 · Tổ chức & Định danh (Input)',
+      icon: '🏢', label: 'Tầng 1 · Tổ chức & Định danh (Input)',
       items: [
-        { to: '/', label: 'Tổng quan IdP', end: true },
-        { to: '/clients', label: 'Tenant, Clients & Scopes' },
-        { to: '/users', label: 'Người dùng & Đồng thuận NĐ 13' },
-        { to: '/org-chart', label: 'Sơ đồ Tổ chức & Lịch sử' },
-        { to: '/consents', label: 'Nhật ký NĐ 13/2023' }
+        { to: '/', icon: '📊', label: 'Tổng quan IdP', end: true },
+        { to: '/clients', icon: '🏷️', label: 'Tenant, Clients & Scopes' },
+        { to: '/users', icon: '👥', label: 'Người dùng & Đồng thuận NĐ 13' },
+        { to: '/org-chart', icon: '🗂️', label: 'Sơ đồ Tổ chức & Lịch sử' },
+        { to: '/consents', icon: '📜', label: 'Nhật ký NĐ 13/2023' }
       ]
     },
     {
       key: 'tier2',
-      label: 'Tầng 2 · SSO, MFA & Cổng 39 App (Process)',
+      icon: '🔐', label: 'Tầng 2 · SSO, MFA & Cổng 39 App (Process)',
       items: [
-        { to: '/identity-hub', label: 'Xác thực SSO, MFA TOTP & PAT' },
-        { to: '/privacy-consent', label: 'Quyền riêng tư NĐ 13/2023' },
-        { to: '/portal', label: 'Cổng Ứng dụng (39 App)' },
-        { to: '/customer', label: 'Cổng Khách hàng' }
+        { to: '/identity-hub', icon: '🔑', label: 'Xác thực SSO, MFA TOTP & PAT' },
+        { to: '/privacy-consent', icon: '🙈', label: 'Quyền riêng tư NĐ 13/2023' },
+        { to: '/portal', icon: '🧩', label: 'Cổng Ứng dụng (39 App)' },
+        { to: '/customer', icon: '🤝', label: 'Cổng Khách hàng' }
       ]
     },
     {
       key: 'tier3',
-      label: 'Tầng 3 · Giám sát Phiên & An ninh (Approve)',
+      icon: '🛡️', label: 'Tầng 3 · Giám sát Phiên & An ninh (Approve)',
       items: [
-        { to: '/security', label: 'Phiên, Thu hồi Token & Bảo mật' }
+        { to: '/security', icon: '🛰️', label: 'Phiên, Thu hồi Token & Bảo mật' }
       ]
     },
     {
       key: 'tier4',
-      label: 'Tầng 4 · Bản quyền SaaS & OIDC BI (Finance)',
+      icon: '💳', label: 'Tầng 4 · Bản quyền SaaS & OIDC BI (Finance)',
       items: [
-        { to: '/licenses', label: 'Bản quyền SaaS & Seat Overage' },
-        { to: '/oidc', label: 'Telemetry & Tích hợp OIDC' }
+        { to: '/licenses', icon: '🧾', label: 'Bản quyền SaaS & Seat Overage' },
+        { to: '/oidc', icon: '📈', label: 'Telemetry & Tích hợp OIDC' }
       ]
     }
   ]
@@ -208,7 +208,7 @@ function AdminLayout({ authState, onLogout, exportErr }) {
                   aria-expanded={expanded}
                   onClick={() => toggleGroup(g.key)}
                 >
-                  <span>{g.label}</span>
+                  <span className="sidebar-group-label"><span className="sidebar-ico" aria-hidden="true">{g.icon}</span>{g.label}</span>
                   <span className="sidebar-group-chev">{expanded ? '▾' : '▸'}</span>
                 </button>
                 {expanded && g.items.map((item) => (
@@ -219,7 +219,7 @@ function AdminLayout({ authState, onLogout, exportErr }) {
                     onClick={() => setMobileNavOpen(false)}
                     className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}
                   >
-                    <span>{item.label}</span>
+                    <span className="sidebar-ico" aria-hidden="true">{item.icon}</span><span>{item.label}</span>
                   </NavLink>
                 ))}
               </div>

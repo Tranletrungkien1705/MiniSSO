@@ -79,6 +79,41 @@ public partial class MediaController(AppDbContext db) : ControllerBase
         return Ok(new { id, url });
     }
 
+    /// <summary>Xóa ảnh: quyền theo chủ sở hữu ghi trong MediaAssets (user tự xóa của mình, Admin xóa mọi loại), rồi null URL ở owner.</summary>
+    [HttpDelete("{id}")]
+    public async Task<IActionResult> Delete(string id)
+    {
+        var a = await db.MediaAssets.FirstOrDefaultAsync(x => x.Id == id);
+        if (a is null) return NotFound(new { error = "Không tìm thấy ảnh." });
+
+        var isAdmin = User.IsInRole("Admin");
+        var me = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        var url = "/api/v1/media/" + id;
+        if (!Guid.TryParse(a.OwnerId, out var oid)) return BadRequest(new { error = "Ảnh không gắn với chủ sở hữu hợp lệ." });
+
+        switch (a.OwnerType)
+        {
+            case "user":
+                if (!isAdmin && !string.Equals(me, oid.ToString(), StringComparison.OrdinalIgnoreCase)) return Forbid();
+                foreach (var u in await db.Users.Where(x => x.Id == oid && x.AvatarUrl == url).ToListAsync()) u.AvatarUrl = null;
+                break;
+            case "org":
+                if (!isAdmin) return Forbid();
+                foreach (var o in await db.OrgUnits.Where(x => x.Id == oid && x.LogoUrl == url).ToListAsync()) o.LogoUrl = null;
+                break;
+            case "tenant":
+                if (!isAdmin) return Forbid();
+                foreach (var t in await db.Tenants.Where(x => x.Id == oid && x.LogoUrl == url).ToListAsync()) t.LogoUrl = null;
+                break;
+            default:
+                return BadRequest(new { error = "ownerType phải là user | org | tenant." });
+        }
+
+        db.MediaAssets.Remove(a);
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
     [HttpGet("{id}"), AllowAnonymous]
     public async Task<IActionResult> Get(string id) => await Serve(await db.MediaAssets.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id));
 

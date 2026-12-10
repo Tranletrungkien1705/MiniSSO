@@ -229,8 +229,8 @@ export default function OrgChartFlexPage({ authUser }) {
           <form onSubmit={submitForm} className="oc-form">
             {form.mode === 'edit' && (
               <div style={{ gridColumn: '1 / -1' }}>
-                <VinaImageUploader label="Logo đơn vị" shape="rounded" value={form.v.logoUrl || ''} removable={false} uploadEndpoint="/api/v1/media/upload"
-                  ownerType="org" ownerId={form.unit.id} onChange={(url) => { if (url) { setForm((f) => ({ ...f, v: { ...f.v, logoUrl: url } })); load() } }} />
+                <VinaImageUploader label="Logo đơn vị" shape="rounded" value={form.v.logoUrl || ''} removable={true} uploadEndpoint="/api/v1/media/upload"
+                  ownerType="org" ownerId={form.unit.id} onChange={(url) => setForm((f) => ({ ...f, v: { ...f.v, logoUrl: url || '' } }))} onRemove={load} />
               </div>
             )}
             {form.mode === 'add' && <div><label>Mã đơn vị *</label><input required value={form.v.code} onChange={setF('code')} /></div>}

@@ -378,6 +378,7 @@ export default function ClientsPage({ onExport, exporting }) {
       {(showTenantCreate || editTenant) && (
         <TenantModal
           tenant={editTenant}
+          onRefresh={loadTenants}
           onClose={() => { setShowTenantCreate(false); setEditTenant(null) }}
           onSaved={() => { setShowTenantCreate(false); setEditTenant(null); setMsg({ ok: true, text: 'Đã lưu thông tin Tenant.' }); loadTenants() }}
         />
@@ -538,7 +539,7 @@ function ScopeModal({ scopeItem, onClose, onSaved }) {
   )
 }
 
-function TenantModal({ tenant, onClose, onSaved }) {
+function TenantModal({ tenant, onClose, onSaved, onRefresh }) {
   const isEdit = !!tenant
   const [f, setF] = useState({
     tenantCode: tenant?.tenantCode || '',
@@ -568,8 +569,8 @@ function TenantModal({ tenant, onClose, onSaved }) {
     <Modal title={isEdit ? `Sửa Tenant: ${tenant.tenantCode}` : 'Thêm Tổ chức Multi-Tenant'} onClose={onClose}>
       {err && <Flash msg={{ ok: false, text: err }} />}
       {isEdit && (
-        <VinaImageUploader label="Logo tổ chức" shape="rounded" value={logo} removable={false} uploadEndpoint="/api/v1/media/upload"
-          ownerType="tenant" ownerId={tenant.id} onChange={(url) => url && setLogo(url)} />
+        <VinaImageUploader label="Logo tổ chức" shape="rounded" value={logo} removable={true} uploadEndpoint="/api/v1/media/upload"
+          ownerType="tenant" ownerId={tenant.id} onChange={(url) => { setLogo(url || ''); if (url) onRefresh?.() }} onRemove={onRefresh} />
       )}
       <div className="row">
         <Field label="Mã Tenant *"><input disabled={isEdit} value={f.tenantCode} onChange={(e) => up('tenantCode', e.target.value)} /></Field>

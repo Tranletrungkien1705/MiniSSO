@@ -160,6 +160,7 @@ export default function UsersPage({ onExport, exporting }) {
       {editUser && (
         <UserModal
           user={editUser}
+          onRefresh={load}
           onClose={() => setEditUser(null)}
           onSaved={() => { setEditUser(null); setMsg({ ok: true, text: 'Đã cập nhật người dùng.' }); load() }}
         />
@@ -175,7 +176,7 @@ export default function UsersPage({ onExport, exporting }) {
   )
 }
 
-function UserModal({ user, onClose, onSaved }) {
+function UserModal({ user, onClose, onSaved, onRefresh }) {
   const isEdit = !!user
   const [f, setF] = useState({
     email: user?.email || '',
@@ -208,8 +209,8 @@ function UserModal({ user, onClose, onSaved }) {
     <Modal title={isEdit ? `Sửa người dùng: ${user.email}` : 'Thêm người dùng mới'} onClose={onClose}>
       {err && <Flash msg={{ ok: false, text: err }} />}
       {isEdit && (
-        <VinaImageUploader label="Ảnh đại diện" shape="circle" value={avatar} removable={false} uploadEndpoint="/api/v1/media/upload"
-          ownerType="user" ownerId={user.id} onChange={(url) => url && setAvatar(url)} />
+        <VinaImageUploader label="Ảnh đại diện" shape="circle" value={avatar} removable={true} uploadEndpoint="/api/v1/media/upload"
+          ownerType="user" ownerId={user.id} onChange={(url) => { setAvatar(url || ''); if (url) onRefresh?.() }} onRemove={onRefresh} />
       )}
       <div className="row">
         <Field label="Email *"><input value={f.email} onChange={(e) => up('email', e.target.value)} /></Field>
