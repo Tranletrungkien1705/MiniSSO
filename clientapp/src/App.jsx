@@ -3,7 +3,7 @@ import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigat
 import { api, authApi, consentApi, downloadExportFile } from './api'
 import { TwoTierConsentBox } from './components/ConsentBox'
 import { ExportToolbarButtons, Flash } from './components/Ui'
-import { VinaAppRail, VinaCopilotDrawer, VinaI18nProvider, VinaLanguageSwitcher, VinaWorkflowMap, useVinaI18n } from './vinacore-ui/index.js'
+import { VinaAppSwitcherButton, VinaCopilotDrawer, VinaI18nProvider, VinaLanguageSwitcher, VinaNotifBell, VinaRowDetailHost, VinaWorkflowMap, useVinaI18n } from './vinacore-ui/index.js'
 import AdminConsentsPage from './pages/AdminConsentsPage.jsx'
 import ClientsPage from './pages/ClientsPage.jsx'
 import ConsentPage from './pages/ConsentPage.jsx'
@@ -162,9 +162,8 @@ function AdminLayout({ authState, onLogout, exportErr }) {
     : navGroups
 
   return (
-    <div style={{ display: 'flex', width: '100%', minHeight: '100dvh' }}>
-    <VinaAppRail activeKey="SSO" userInitial={(authState.user.email || 'U').charAt(0).toUpperCase()} userAvatarUrl={authState.user.avatarUrl || ''} companyLogoUrl="/api/v1/media/branding" />
-    <div className="vc-shell" style={{ flex: 1, minWidth: 0 }}>
+    <div className="vc-shell">
+      <VinaRowDetailHost />
       {mobileNavOpen && (
         <div
           className="mobile-nav-backdrop"
@@ -253,14 +252,16 @@ function AdminLayout({ authState, onLogout, exportErr }) {
             >
               {sidebarCollapsed ? '☰' : '⇄'}
             </button>
+            <VinaAppSwitcherButton />
             <div className="vc-topbar-title">
               {t('common.app_title', config['branding.company_name'] ? `${config['branding.company_name']} · Quản trị Định danh & Tổ chức` : 'Quản trị Tài khoản, Tổ chức & Bảo mật')}
             </div>
           </div>
 
           <div className="vc-topbar-actions">
+            <VinaNotifBell />
             <VinaLanguageSwitcher />
-            <Link to="/privacy-consent" className="nav-user" style={{ color: '#0f766e', background: '#f0fdfa', border: '1px solid #99f6e4' }}>
+            <Link to="/privacy-consent" className="nav-user" style={{ color: '#00703c', background: '#ecfdf5', border: '1px solid #a7f3d0' }}>
               {authState.user.tenant ? `[${authState.user.tenant}] ` : ''}{authState.user.email}
             </Link>
             <button type="button" className="btn sm gray" onClick={doLogout}>{t('common.logout', 'Đăng xuất')}</button>
@@ -277,7 +278,6 @@ function AdminLayout({ authState, onLogout, exportErr }) {
           )}
         </main>
       </div>
-    </div>
     </div>
   )
 }
