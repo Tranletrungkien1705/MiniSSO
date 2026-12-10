@@ -80,7 +80,7 @@ export default function ClientsPage({ onExport, exporting }) {
   }
 
   const rotateSecret = async (c) => {
-    if (!window.confirm(`Xoay Client Secret mới cho ${c.clientId}? Secret cũ sẽ ngừng hiệu lực.`)) return
+    if (!window.confirm(`Đổi mã bí mật mới cho ${c.clientId}? Mã cũ sẽ ngừng hiệu lực.`)) return
     try {
       const res = await api.rotateClientSecret(c.id)
       setRotatedSecret({ clientId: res.data.clientId, secret: res.data.newSecret })
@@ -104,16 +104,16 @@ export default function ClientsPage({ onExport, exporting }) {
   return (
     <>
       <div className="toolbar">
-        <h1 style={{ margin: 0, flex: 1 }}>Multi-Tenant, OAuth2 Clients &amp; Scopes</h1>
+        <h1 style={{ margin: 0, flex: 1 }}>Mạng lưới &amp; Công ty, Ứng dụng kết nối &amp; Phạm vi quyền</h1>
         <ExportToolbarButtons exporting={exporting} onExport={onExport} />
         {tab === 'clients' && (
-          <button type="button" className="btn sm" onClick={() => setShowCreate(true)}>+ Thêm client</button>
+          <button type="button" className="btn sm" onClick={() => setShowCreate(true)}>+ Thêm ứng dụng</button>
         )}
         {tab === 'scopes' && (
-          <button type="button" className="btn sm" onClick={() => setShowScopeCreate(true)}>+ Thêm Scope</button>
+          <button type="button" className="btn sm" onClick={() => setShowScopeCreate(true)}>+ Thêm phạm vi quyền</button>
         )}
         {tab === 'tenants' && (
-          <button type="button" className="btn sm" onClick={() => setShowTenantCreate(true)}>+ Thêm Tenant</button>
+          <button type="button" className="btn sm" onClick={() => setShowTenantCreate(true)}>+ Thêm công ty</button>
         )}
       </div>
 
@@ -121,13 +121,13 @@ export default function ClientsPage({ onExport, exporting }) {
 
       <div className="tabs">
         <button type="button" className={`tab-btn ${tab === 'clients' ? 'active' : ''}`} onClick={() => setTab('clients')}>
-          Clients OAuth2 ({total})
+          Ứng dụng kết nối ({total})
         </button>
         <button type="button" className={`tab-btn ${tab === 'scopes' ? 'active' : ''}`} onClick={() => setTab('scopes')}>
-          Scopes &amp; Claims OIDC
+          Phạm vi quyền &amp; Thông tin chia sẻ
         </button>
         <button type="button" className={`tab-btn ${tab === 'tenants' ? 'active' : ''}`} onClick={() => setTab('tenants')}>
-          Tổ chức (Multi-Tenant)
+          Công ty trong mạng lưới
         </button>
       </div>
 
@@ -135,7 +135,7 @@ export default function ClientsPage({ onExport, exporting }) {
         <>
           <div className="filter-bar">
             <input
-              placeholder="Tìm theo Client ID, tên, grant, scope..."
+              placeholder="Tìm theo mã ứng dụng, tên, quyền..."
               value={q}
               onChange={(e) => { setQ(e.target.value); setPage(1) }}
             />
@@ -151,35 +151,35 @@ export default function ClientsPage({ onExport, exporting }) {
               <table>
                 <thead>
                   <tr>
-                    <th>Client ID</th>
+                    <th>Mã ứng dụng</th>
                     <th>Tên ứng dụng</th>
-                    <th>Tenant / TTL</th>
+                    <th>Công ty / Thời hạn</th>
                     <th>Loại</th>
-                    <th>Grants</th>
-                    <th>Scopes</th>
-                    <th>PKCE</th>
+                    <th>Cách cấp quyền</th>
+                    <th>Phạm vi quyền</th>
+                    <th>Xác minh an toàn</th>
                     <th>Trạng thái</th>
                     <th className="right">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((c) => (
-                    <tr key={c.id}>
+                    <tr key={c.id} className="dbl" title="Nhấp đúp để xem chi tiết" onDoubleClick={() => setEditClient(c)}>
                       <td className="mono">{c.clientId}</td>
                       <td>{c.name}</td>
                       <td>
                         <span className="pill">{c.ownerTenantCode || 'GLOBAL'}</span>{' '}
                         <span className="muted" style={{ fontSize: 12 }}>{c.accessTokenTtlMinutes || 15}p</span>
                       </td>
-                      <td><span className="pill">{c.isPublic ? 'Public (PKCE)' : 'Confidential'}</span></td>
+                      <td><span className="pill">{c.isPublic ? 'Công khai' : 'Bảo mật'}</span></td>
                       <td className="muted" style={{ fontSize: 12 }}>{(c.grants || []).join(', ')}</td>
                       <td className="muted" style={{ fontSize: 12 }}>{(c.scopes || []).join(', ')}</td>
-                      <td>{c.requirePkce ? 'S256' : 'Tùy chọn'}</td>
+                      <td>{c.requirePkce ? 'Bắt buộc' : 'Tùy chọn'}</td>
                       <td><Badge text={c.isActive ? 'Bật' : 'Tắt'} css={c.isActive ? 'success' : 'dark'} /></td>
                       <td className="right">
                         <div className="actions-cell">
                           <button type="button" className="btn gray sm" onClick={() => setEditClient(c)}>Sửa</button>
-                          <button type="button" className="btn gray sm" onClick={() => rotateSecret(c)}>Xoay Secret</button>
+                          <button type="button" className="btn gray sm" onClick={() => rotateSecret(c)}>Đổi mã bí mật</button>
                           <button type="button" className="btn gray sm" onClick={() => toggle(c.id)}>
                             {c.isActive ? 'Tắt' : 'Bật'}
                           </button>
@@ -189,7 +189,7 @@ export default function ClientsPage({ onExport, exporting }) {
                     </tr>
                   ))}
                   {rows.length === 0 && (
-                    <tr><td colSpan={9} className="muted" style={{ padding: 24, textAlign: 'center' }}>Chưa có client phù hợp.</td></tr>
+                    <tr><td colSpan={9} className="muted" style={{ padding: 24, textAlign: 'center' }}>Chưa có ứng dụng phù hợp.</td></tr>
                   )}
                 </tbody>
               </table>
@@ -215,10 +215,10 @@ export default function ClientsPage({ onExport, exporting }) {
               <table>
                 <thead>
                   <tr>
-                    <th>Scope</th>
-                    <th>Tên hiển thị (Consent)</th>
-                    <th>JWT Claims Ánh xạ</th>
-                    <th>Độ nhạy PII</th>
+                    <th>Phạm vi quyền</th>
+                    <th>Tên hiển thị (Đồng thuận)</th>
+                    <th>Thông tin chia sẻ</th>
+                    <th>Độ nhạy dữ liệu</th>
                     <th>Mặc định</th>
                     <th>Trạng thái</th>
                     <th className="right">Thao tác</th>
@@ -226,7 +226,7 @@ export default function ClientsPage({ onExport, exporting }) {
                 </thead>
                 <tbody>
                   {scopes.map((s) => (
-                    <tr key={s.id}>
+                    <tr key={s.id} className="dbl" title="Nhấp đúp để xem chi tiết" onDoubleClick={() => setEditScope(s)}>
                       <td className="mono"><strong>{s.scopeName}</strong></td>
                       <td>
                         <div>{s.displayNameVi}</div>
@@ -277,14 +277,14 @@ export default function ClientsPage({ onExport, exporting }) {
       {tab === 'tenants' && (
         <>
           <div className="filter-bar">
-            <input placeholder="Tìm mã tenant, tên doanh nghiệp, MST..." value={tenantQ} onChange={(e) => { setTenantQ(e.target.value); setTenantPage(1) }} />
+            <input placeholder="Tìm mã công ty, tên doanh nghiệp, MST..." value={tenantQ} onChange={(e) => { setTenantQ(e.target.value); setTenantPage(1) }} />
           </div>
           <div className="card" style={{ padding: 0 }}>
             <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>Mã Tenant</th>
+                    <th>Mã công ty</th>
                     <th>Tên Tổ chức / Đại lý</th>
                     <th>Mã số thuế</th>
                     <th>Loại hình</th>
@@ -296,7 +296,7 @@ export default function ClientsPage({ onExport, exporting }) {
                 </thead>
                 <tbody>
                   {tenants.map((t) => (
-                    <tr key={t.id}>
+                    <tr key={t.id} className="dbl" title="Nhấp đúp để xem chi tiết" onDoubleClick={() => setEditTenant(t)}>
                       <td className="mono"><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><VinaAvatar src={t.logoUrl} name={t.tenantCode} size={28} shape="rounded" /><strong>{t.tenantCode}</strong></span></td>
                       <td>{t.name}</td>
                       <td className="mono">{t.taxCode || '—'}</td>
@@ -353,7 +353,7 @@ export default function ClientsPage({ onExport, exporting }) {
       {rotatedSecret && (
         <Modal title={`Secret mới cho ${rotatedSecret.clientId}`} onClose={() => setRotatedSecret(null)}>
           <p className="muted" style={{ fontSize: 13 }}>
-            Lưu lại Client Secret này ngay — giá trị đầy đủ chỉ hiển thị <strong>duy nhất 1 lần</strong>.
+            Lưu lại mã bí mật này ngay — giá trị đầy đủ chỉ hiển thị <strong>duy nhất 1 lần</strong>.
           </p>
           <div className="secret-box">{rotatedSecret.secret}</div>
           <div className="row" style={{ marginTop: 12 }}>
@@ -372,7 +372,7 @@ export default function ClientsPage({ onExport, exporting }) {
         <ScopeModal
           scopeItem={editScope}
           onClose={() => { setShowScopeCreate(false); setEditScope(null) }}
-          onSaved={() => { setShowScopeCreate(false); setEditScope(null); setMsg({ ok: true, text: 'Đã lưu cấu hình OIDC Scope.' }); loadScopes() }}
+          onSaved={() => { setShowScopeCreate(false); setEditScope(null); setMsg({ ok: true, text: 'Đã lưu phạm vi quyền.' }); loadScopes() }}
         />
       )}
       {(showTenantCreate || editTenant) && (
@@ -380,7 +380,7 @@ export default function ClientsPage({ onExport, exporting }) {
           tenant={editTenant}
           onRefresh={loadTenants}
           onClose={() => { setShowTenantCreate(false); setEditTenant(null) }}
-          onSaved={() => { setShowTenantCreate(false); setEditTenant(null); setMsg({ ok: true, text: 'Đã lưu thông tin Tenant.' }); loadTenants() }}
+          onSaved={() => { setShowTenantCreate(false); setEditTenant(null); setMsg({ ok: true, text: 'Đã lưu thông tin công ty.' }); loadTenants() }}
         />
       )}
     </>
@@ -425,10 +425,10 @@ function ClientModal({ client, onClose, onSaved }) {
   }
 
   return (
-    <Modal title={isEdit ? `Cập nhật Client: ${client.clientId}` : 'Thêm Client OAuth'} onClose={onClose} wide>
+    <Modal title={isEdit ? `Cập nhật ứng dụng: ${client.clientId}` : 'Thêm ứng dụng kết nối'} onClose={onClose} wide>
       {err && <Flash msg={{ ok: false, text: err }} />}
       <div className="row">
-        <Field label="Client ID *">
+        <Field label="Mã ứng dụng *">
           <input value={f.clientId} disabled={isEdit} onChange={(e) => up('clientId', e.target.value)} />
         </Field>
         <Field label="Tên ứng dụng">
@@ -436,7 +436,7 @@ function ClientModal({ client, onClose, onSaved }) {
         </Field>
       </div>
       <div className="row">
-        <Field label="Tenant sở hữu">
+        <Field label="Công ty sở hữu">
           <input value={f.ownerTenantCode} onChange={(e) => up('ownerTenantCode', e.target.value)} />
         </Field>
         <Field label="Access Token TTL (phút)">
@@ -458,14 +458,14 @@ function ClientModal({ client, onClose, onSaved }) {
         </Field>
       </div>
       {!isEdit && (
-        <Field label="Client Secret (để trống = Public PKCE)">
+        <Field label="Mã bí mật (để trống = ứng dụng công khai)">
           <input type="password" value={f.secret} onChange={(e) => up('secret', e.target.value)} />
         </Field>
       )}
       <div className="row" style={{ marginTop: 10 }}>
         <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <input type="checkbox" style={{ width: 'auto' }} checked={f.requirePkce} onChange={(e) => up('requirePkce', e.target.checked)} />
-          Bắt buộc PKCE S256
+          Bắt buộc xác minh an toàn
         </label>
         <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <input type="checkbox" style={{ width: 'auto' }} checked={f.isActive} onChange={(e) => up('isActive', e.target.checked)} />
@@ -506,10 +506,10 @@ function ScopeModal({ scopeItem, onClose, onSaved }) {
   }
 
   return (
-    <Modal title={isEdit ? `Sửa Scope: ${scopeItem.scopeName}` : 'Thêm OIDC Scope'} onClose={onClose}>
+    <Modal title={isEdit ? `Sửa phạm vi quyền: ${scopeItem.scopeName}` : 'Thêm phạm vi quyền'} onClose={onClose}>
       {err && <Flash msg={{ ok: false, text: err }} />}
       <div className="row">
-        <Field label="Scope Name *"><input disabled={isEdit} value={f.scopeName} onChange={(e) => up('scopeName', e.target.value)} /></Field>
+        <Field label="Tên phạm vi quyền *"><input disabled={isEdit} value={f.scopeName} onChange={(e) => up('scopeName', e.target.value)} /></Field>
         <Field label="Mức độ nhạy">
           <select value={f.sensitivityLevel} onChange={(e) => up('sensitivityLevel', e.target.value)}>
             <option value="Standard">Standard</option>
@@ -524,7 +524,7 @@ function ScopeModal({ scopeItem, onClose, onSaved }) {
       <div className="row" style={{ marginTop: 10 }}>
         <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <input type="checkbox" style={{ width: 'auto' }} checked={f.isDefault} onChange={(e) => up('isDefault', e.target.checked)} />
-          Scope mặc định
+          Phạm vi quyền mặc định
         </label>
         <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <input type="checkbox" style={{ width: 'auto' }} checked={f.isActive} onChange={(e) => up('isActive', e.target.checked)} />
@@ -533,7 +533,7 @@ function ScopeModal({ scopeItem, onClose, onSaved }) {
       </div>
       <div className="row" style={{ marginTop: 16 }}>
         <button type="button" className="btn gray" onClick={onClose}>Hủy</button>
-        <button type="button" className="btn" onClick={save}>Lưu Scope</button>
+        <button type="button" className="btn" onClick={save}>Lưu phạm vi quyền</button>
       </div>
     </Modal>
   )
@@ -556,7 +556,7 @@ function TenantModal({ tenant, onClose, onSaved, onRefresh }) {
 
   const save = async () => {
     try {
-      if (!isEdit && (!f.tenantCode.trim() || !f.name.trim())) { setErr('Cần TenantCode và Tên tổ chức.'); return }
+      if (!isEdit && (!f.tenantCode.trim() || !f.name.trim())) { setErr('Cần mã công ty và tên tổ chức.'); return }
       if (isEdit) await api.updateTenant(tenant.id, f)
       else await api.createTenant(f)
       onSaved()
@@ -566,14 +566,14 @@ function TenantModal({ tenant, onClose, onSaved, onRefresh }) {
   }
 
   return (
-    <Modal title={isEdit ? `Sửa Tenant: ${tenant.tenantCode}` : 'Thêm Tổ chức Multi-Tenant'} onClose={onClose}>
+    <Modal title={isEdit ? `Sửa công ty: ${tenant.tenantCode}` : 'Thêm công ty vào mạng lưới'} onClose={onClose}>
       {err && <Flash msg={{ ok: false, text: err }} />}
       {isEdit && (
         <VinaImageUploader label="Logo tổ chức" shape="rounded" value={logo} removable={true} uploadEndpoint="/api/v1/media/upload"
           ownerType="tenant" ownerId={tenant.id} onChange={(url) => { setLogo(url || ''); if (url) onRefresh?.() }} onRemove={onRefresh} />
       )}
       <div className="row">
-        <Field label="Mã Tenant *"><input disabled={isEdit} value={f.tenantCode} onChange={(e) => up('tenantCode', e.target.value)} /></Field>
+        <Field label="Mã công ty *"><input disabled={isEdit} value={f.tenantCode} onChange={(e) => up('tenantCode', e.target.value)} /></Field>
         <Field label="Mã số thuế (MST)"><input value={f.taxCode} onChange={(e) => up('taxCode', e.target.value)} /></Field>
       </div>
       <Field label="Tên Doanh nghiệp / Đại lý *"><input value={f.name} onChange={(e) => up('name', e.target.value)} /></Field>
@@ -595,7 +595,7 @@ function TenantModal({ tenant, onClose, onSaved, onRefresh }) {
       </label>
       <div className="row" style={{ marginTop: 16 }}>
         <button type="button" className="btn gray" onClick={onClose}>Hủy</button>
-        <button type="button" className="btn" onClick={save}>Lưu Tenant</button>
+        <button type="button" className="btn" onClick={save}>Lưu công ty</button>
       </div>
     </Modal>
   )

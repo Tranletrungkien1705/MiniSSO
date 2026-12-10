@@ -59,7 +59,7 @@ export default function ConsentPage() {
   return (
     <div className="auth-page">
       <div className="auth-box" style={{ maxWidth: 460 }}>
-        <div className="auth-brand">🛡️ Cấp quyền <span>OIDC</span></div>
+        <div className="auth-brand">🛡️ Cấp quyền <span>truy cập</span></div>
         {err && <Flash msg={{ ok: false, text: err }} />}
         {!info && !err && <p className="muted">Đang kiểm tra thông tin ứng dụng...</p>}
         {info && (

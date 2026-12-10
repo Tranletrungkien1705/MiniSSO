@@ -89,7 +89,7 @@ export default function UsersPage({ onExport, exporting }) {
         </select>
         <input
           style={{ maxWidth: 180 }}
-          placeholder="Lọc theo Tenant..."
+          placeholder="Lọc theo công ty..."
           value={tenant}
           onChange={(e) => { setTenant(e.target.value); setPage(1) }}
         />
@@ -241,7 +241,7 @@ function UserModal({ user, onClose, onSaved, onRefresh }) {
         <Field label="Vai trò (csv, VD: Admin,Sales)">
           <input value={f.roles} onChange={(e) => up('roles', e.target.value)} />
         </Field>
-        <Field label="Tenant / Đại lý">
+        <Field label="Công ty / Đại lý">
           <input value={f.tenant} onChange={(e) => up('tenant', e.target.value)} />
         </Field>
       </div>
@@ -275,7 +275,7 @@ function ResetPasswordModal({ user, onClose, onSaved }) {
     <Modal title={`Đặt lại mật khẩu: ${user.email}`} onClose={onClose}>
       {err && <Flash msg={{ ok: false, text: err }} />}
       <p className="muted" style={{ fontSize: 13 }}>
-        Đặt lại mật khẩu sẽ tự động thu hồi toàn bộ phiên đăng nhập và refresh token hiện tại của tài khoản này.
+        Đặt lại mật khẩu sẽ tự động thu hồi toàn bộ phiên đăng nhập và quyền gia hạn phiên hiện tại của tài khoản này.
       </p>
       <Field label="Mật khẩu mới *">
         <input type="password" value={pwd} onChange={(e) => setPwd(e.target.value)} autoFocus />

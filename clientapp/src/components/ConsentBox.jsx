@@ -23,7 +23,7 @@ export function ConsentPolicyModal({ onClose }) {
           <div>
             <strong>1. Phạm vi dữ liệu thu thập &amp; lưu trữ:</strong>
             <ul style={{ margin: '4px 0 0 18px', padding: 0 }}>
-              <li>Họ tên, Email, Số điện thoại, Vai trò công việc và Tổ chức (Tenant) phục vụ xác thực SSO.</li>
+              <li>Họ tên, Email, Số điện thoại, Vai trò công việc và Công ty phục vụ xác thực SSO.</li>
               <li>Nhật ký phiên đăng nhập (Thời điểm UTC, Địa chỉ IP, Thiết bị / Trình duyệt) bảo vệ an toàn tài khoản.</li>
               <li>Tùy chỉnh giao diện &amp; lịch sử hội thoại trợ lý AI Chatbot (chỉ lưu khi người dùng tích <strong>Mức 2</strong>).</li>
             </ul>

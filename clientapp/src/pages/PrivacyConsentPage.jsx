@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { consentApi, identityApi } from '../api'
 import { TwoTierConsentBox } from '../components/ConsentBox'
-import { Badge, Field, Flash, Modal, Pagination, fmtDateTime } from '../components/Ui'
+import { Badge, Field, Flash, Modal, Pagination, fmtDateTime, RowDetail, dblRow } from '../components/Ui'
 
 export default function PrivacyConsentPage({ authUser, initialTab = 'consent', onConsentUpdated }) {
+  const [detail, setDetail] = useState(null)
   const [tab, setTab] = useState(initialTab)
   const [msg, setMsg] = useState(null)
 
@@ -148,7 +149,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
   }
 
   const disableMfa = async () => {
-    if (!window.confirm('Tắt bảo mật 2 lớp MFA TOTP trên tài khoản?')) return
+    if (!window.confirm('Tắt bảo mật 2 lớp trên tài khoản?')) return
     try {
       await identityApi.mfaDisable(disablePwd)
       setDisablePwd('')
@@ -182,7 +183,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
     return (
       <div className="card" style={{ maxWidth: 520, margin: '36px auto', textAlign: 'center' }}>
         <h2>Yêu cầu Đăng nhập</h2>
-        <p className="muted">Vui lòng đăng nhập để quản lý đồng thuận NĐ 13/2023, MFA, Phiên thiết bị và Personal API Token.</p>
+        <p className="muted">Vui lòng đăng nhập để quản lý đồng thuận NĐ 13/2023, bảo mật 2 lớp, phiên thiết bị và khóa truy cập cá nhân.</p>
         <Link className="btn" to="/login?returnUrl=/privacy-consent">Đăng nhập ngay</Link>
       </div>
     )
@@ -209,13 +210,13 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
           Đồng thuận NĐ 13/2023
         </button>
         <button type="button" className={`tab-btn ${tab === 'mfa' ? 'active' : ''}`} onClick={() => setTab('mfa')}>
-          MFA / TOTP &amp; Mã khôi phục
+          Bảo mật 2 lớp &amp; Mã khôi phục
         </button>
         <button type="button" className={`tab-btn ${tab === 'sessions' ? 'active' : ''}`} onClick={() => setTab('sessions')}>
           Phiên &amp; Thiết bị của tôi
         </button>
         <button type="button" className={`tab-btn ${tab === 'tokens' ? 'active' : ''}`} onClick={() => setTab('tokens')}>
-          Kho API Token Cá nhân
+          Kho khóa truy cập cá nhân
         </button>
       </div>
 
@@ -282,7 +283,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
                 </thead>
                 <tbody>
                   {(consentData?.history || []).map((c) => (
-                    <tr key={c.id}>
+                    <tr key={c.id} {...dblRow(setDetail, c)}>
                       <td className="mono">{fmtDateTime(c.acceptedAtUtc)}</td>
                       <td><span className="pill">v{c.policyVersion}</span></td>
                       <td>{c.consentProfileAndLogin ? <Badge text="Đồng ý" css="success" /> : <Badge text="Không" css="danger" />}</td>
@@ -304,7 +305,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
 
       {tab === 'mfa' && (
         <div className="card">
-          <h2>Xác thực Đa yếu tố (MFA / TOTP RFC 6238) &amp; Mã Khôi phục</h2>
+          <h2>Bảo mật 2 lớp &amp; Mã Khôi phục</h2>
           <div style={{ marginBottom: 14 }}>
             Trạng thái hiện tại:{' '}
             {mfa?.isEnabled
@@ -319,7 +320,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
 
           {!mfa?.isEnabled && !setupInfo && (
             <button type="button" className="btn" onClick={startMfaSetup}>
-              Thiết lập Authenticator (TOTP)
+              Thiết lập ứng dụng xác thực
             </button>
           )}
 
@@ -337,7 +338,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
                   onChange={(e) => setOtpCode(e.target.value)}
                   placeholder="Nhập mã OTP 6 chữ số để kích hoạt..."
                 />
-                <button type="submit" className="btn" style={{ flex: 'none' }}>Xác minh &amp; Bật MFA</button>
+                <button type="submit" className="btn" style={{ flex: 'none' }}>Xác minh &amp; Bật bảo mật 2 lớp</button>
               </form>
             </div>
           )}
@@ -352,7 +353,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
                 onChange={(e) => setDisablePwd(e.target.value)}
                 placeholder="Mật khẩu hiện tại (tùy chọn)"
               />
-              <button type="button" className="btn danger" onClick={disableMfa}>Tắt MFA</button>
+              <button type="button" className="btn danger" onClick={disableMfa}>Tắt bảo mật 2 lớp</button>
             </div>
           )}
 
@@ -401,7 +402,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
               </thead>
               <tbody>
                 {mySessions.map((s) => (
-                  <tr key={s.id}>
+                  <tr key={s.id} {...dblRow(setDetail, s)}>
                     <td>
                       <strong>{s.deviceOsBrowser}</strong>
                       {s.isCurrent && <span className="pill" style={{ marginLeft: 6 }}>Phiên hiện tại</span>}
@@ -411,7 +412,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
                       <div>{s.geoLocation}</div>
                       <div className="mono muted" style={{ fontSize: 11.5 }}>{s.ipAddress || '—'}</div>
                     </td>
-                    <td>{s.mfaVerified ? <Badge text="MFA Verified" css="success" /> : <Badge text="Password" css="info" />}</td>
+                    <td>{s.mfaVerified ? <Badge text="Đã xác minh 2 lớp" css="success" /> : <Badge text="Mật khẩu" css="info" />}</td>
                     <td className="mono" style={{ fontSize: 12 }}>{fmtDateTime(s.lastActivityAt)}</td>
                     <td>
                       {s.isActive && !s.isExpired
@@ -460,7 +461,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
                 <thead>
                   <tr>
                     <th>Tên gợi nhớ</th>
-                    <th>Mã Token (Đã che)</th>
+                    <th>Mã khóa (Đã che)</th>
                     <th>Scopes</th>
                     <th>Hết hạn</th>
                     <th>Trạng thái</th>
@@ -469,7 +470,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
                 </thead>
                 <tbody>
                   {tokens.map((t) => (
-                    <tr key={t.id}>
+                    <tr key={t.id} {...dblRow(setDetail, t)}>
                       <td><strong>{t.tokenName}</strong></td>
                       <td className="mono">{t.tokenMasked}</td>
                       <td className="muted">{t.scopes}</td>
@@ -510,7 +511,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
                     </tr>
                   ))}
                   {tokens.length === 0 && (
-                    <tr><td colSpan={6} className="muted" style={{ padding: 24, textAlign: 'center' }}>Chưa có Personal API Token nào.</td></tr>
+                    <tr><td colSpan={6} className="muted" style={{ padding: 24, textAlign: 'center' }}>Chưa có khóa truy cập cá nhân nào.</td></tr>
                   )}
                 </tbody>
               </table>
@@ -540,7 +541,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
                 </div>
                 <div className="row" style={{ marginTop: 16 }}>
                   <button type="button" className="btn gray" onClick={() => setShowCreateToken(false)}>Hủy</button>
-                  <button type="submit" className="btn">Tạo Token</button>
+                  <button type="submit" className="btn">Tạo khóa</button>
                 </div>
               </form>
             </Modal>
@@ -549,7 +550,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
           {createdPlainToken && (
             <Modal title="Personal API Token (Chỉ hiện 1 lần)" onClose={() => setCreatedPlainToken('')}>
               <p className="muted" style={{ fontSize: 13 }}>
-                Sao chép ngay giá trị Token này — hệ thống chỉ lưu bản băm SHA-256 và không thể xem lại.
+                Sao chép ngay giá trị khóa này — hệ thống chỉ lưu bản mã hóa một chiều và không thể xem lại.
               </p>
               <div className="secret-box">{createdPlainToken}</div>
               <div className="row" style={{ marginTop: 12 }}>
@@ -562,6 +563,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
           )}
         </>
       )}
+      <RowDetail title="Chi tiết" item={detail} onClose={() => setDetail(null)} />
     </>
   )
 }

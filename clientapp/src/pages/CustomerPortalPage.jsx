@@ -316,7 +316,7 @@ export default function CustomerPortalPage() {
                 <h3>4. Ký Hợp đồng điện tử</h3>
               </div>
             </div>
-            <p className="cp-card-desc">Xem trước nội dung và thực hiện ký kết hợp đồng từ xa qua OTP hoặc USB Token.</p>
+            <p className="cp-card-desc">Xem trước nội dung và thực hiện ký kết hợp đồng từ xa qua OTP hoặc chữ ký số USB.</p>
             <div className="cp-card-actions">
               <a className="cp-btn primary grow" href={`${urls.minicontract}/#/esign-portal`} target="_blank" rel="noopener noreferrer">Mở Cổng Ký Hợp đồng ↗</a>
             </div>

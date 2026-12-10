@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
-import { Badge, Flash } from '../components/Ui'
+import { Badge, Flash, RowDetail, dblRow } from '../components/Ui'
 import { VinaAvatar, VinaImageUploader } from '../vinacore-ui/index.js'
 
 const REL_LABEL = { PARENT_SUBSIDIARY: 'Công ty mẹ - con', DISTRIBUTOR: 'Đại lý phân phối', JOINT_VENTURE: 'Liên doanh' }
@@ -15,6 +15,7 @@ export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) 
   const [msg, setMsg] = useState(null)
   const [nets, setNets] = useState([])
   const [rf, setRf] = useState(null)
+  const [sub, setSub] = useState(null)
   const [orgs, setOrgs] = useState([])
 
   const load = useCallback(() => api.orgDetail(unitId).then((r) => setD(r.data)).catch((e) => setMsg({ ok: false, text: e.message })), [unitId])
@@ -79,7 +80,7 @@ export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) 
               <>
                 <h3 style={{ margin: '4px 0 6px', fontSize: 14 }}>Công ty con / đơn vị trực thuộc ({d.children.length})</h3>
                 <div className="table-wrap"><table><thead><tr><th>Mã</th><th>Tên</th><th>MST</th><th>Trạng thái</th></tr></thead><tbody>
-                  {d.children.map((c) => <tr key={c.id}><td className="mono">{c.code}</td><td>{c.name}</td><td>{c.taxCode || '—'}</td><td>{c.lifecycleState}</td></tr>)}
+                  {d.children.map((c) => <tr key={c.id} {...dblRow(setSub, c)}><td className="mono">{c.code}</td><td>{c.name}</td><td>{c.taxCode || '—'}</td><td>{c.lifecycleState}</td></tr>)}
                   {d.children.length === 0 && <tr><td colSpan={4} className="muted">Không có đơn vị trực thuộc.</td></tr>}
                 </tbody></table></div>
                 <div className="row" style={{ alignItems: 'center', margin: '14px 0 6px' }}>
@@ -88,7 +89,7 @@ export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) 
                 </div>
                 <div className="table-wrap"><table><thead><tr><th>Loại</th><th>Chiều</th><th>Tổ chức liên kết</th><th>Mạng lưới</th><th>Sở hữu</th><th>Hiệu lực</th><th /></tr></thead><tbody>
                   {d.relationships.map((r) => (
-                    <tr key={r.id}>
+                    <tr key={r.id} {...dblRow(setSub, r)}>
                       <td><Badge text={REL_LABEL[r.relationType] || r.relationType} css="primary" /></td>
                       <td>{r.direction === 'OUT' ? 'Đến →' : '← Từ'}</td>
                       <td>{r.otherName}</td><td>{r.networkName}</td>
@@ -116,7 +117,7 @@ export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) 
             {tab === 'staff' && (
               <div className="table-wrap"><table><thead><tr><th>Họ tên</th><th>Email</th><th>Chức danh</th><th>Mã NV</th><th>Trạng thái</th></tr></thead><tbody>
                 {d.users.map((m) => (
-                  <tr key={m.id}>
+                  <tr key={m.id} {...dblRow(setSub, m)}>
                     <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><VinaAvatar src={m.avatarUrl} name={m.fullName || m.email} size={26} />{m.fullName}</span></td>
                     <td className="mono">{m.email}</td><td>{m.jobTitle || '—'}</td><td>{m.employeeCode || '—'}</td>
                     <td><Badge text={m.isActive ? 'Hoạt động' : 'Đã khóa'} css={m.isActive ? 'success' : 'dark'} /></td>
@@ -141,6 +142,7 @@ export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) 
             )}
           </>
         )}
+        <RowDetail title="Chi tiết" item={sub} onClose={() => setSub(null)} />
       </div>
     </div>
   )

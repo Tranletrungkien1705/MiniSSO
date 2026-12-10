@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
-import { Badge, ExportToolbarButtons, Flash, Pagination, fmtDateTime } from '../components/Ui'
+import { Badge, ExportToolbarButtons, Flash, Pagination, fmtDateTime, RowDetail, dblRow } from '../components/Ui'
 
 export default function SecurityPage({ onExport, exporting }) {
+  const [detail, setDetail] = useState(null)
   const [tab, setTab] = useState('sessions')
   const [msg, setMsg] = useState(null)
 
@@ -56,7 +57,7 @@ export default function SecurityPage({ onExport, exporting }) {
   }
 
   const revokeAllForUser = async (s) => {
-    if (!window.confirm(`Thu hồi TOÀN BỘ phiên và refresh token của ${s.userEmail}?`)) return
+    if (!window.confirm(`Thu hồi TOÀN BỘ phiên và quyền gia hạn phiên của ${s.userEmail}?`)) return
     try {
       await api.revokeAllUserSessions(s.userId)
       setMsg({ ok: true, text: `Đã thu hồi toàn bộ phiên của ${s.userEmail}.` })
@@ -113,14 +114,14 @@ export default function SecurityPage({ onExport, exporting }) {
                     <th>Thiết bị / Trình duyệt</th>
                     <th>IP / Vị trí địa lý</th>
                     <th>Hoạt động cuối</th>
-                    <th>Refresh Tokens</th>
+                    <th>Quyền gia hạn phiên</th>
                     <th>Trạng thái</th>
                     <th className="right">Thu hồi</th>
                   </tr>
                 </thead>
                 <tbody>
                   {sessions.map((s) => (
-                    <tr key={s.id}>
+                    <tr key={s.id} {...dblRow(setDetail, s)}>
                       <td className="mono">{s.userEmail}</td>
                       <td>
                         <div style={{ fontWeight: 600 }}>{s.deviceOsBrowser || 'Browser'}</div>
@@ -129,7 +130,7 @@ export default function SecurityPage({ onExport, exporting }) {
                         </div>
                       </td>
                       <td>
-                        <div>{s.geoLocation || 'Local'} {s.mfaVerified && <Badge text="MFA" css="success" />}</div>
+                        <div>{s.geoLocation || 'Local'} {s.mfaVerified && <Badge text="2 lớp" css="success" />}</div>
                         <div className="mono muted" style={{ fontSize: 11.5 }}>{s.ipAddress || '—'}</div>
                       </td>
                       <td className="muted" style={{ fontSize: 12.5 }}>{fmtDateTime(s.lastActivityAt)}</td>
@@ -197,7 +198,7 @@ export default function SecurityPage({ onExport, exporting }) {
                 </thead>
                 <tbody>
                   {logs.map((a) => (
-                    <tr key={a.id}>
+                    <tr key={a.id} {...dblRow(setDetail, a)}>
                       <td className="muted" style={{ fontSize: 12.5 }}>{fmtDateTime(a.createdAt)}</td>
                       <td>
                         <Badge
@@ -228,6 +229,7 @@ export default function SecurityPage({ onExport, exporting }) {
           </div>
         </>
       )}
+      <RowDetail title="Chi tiết" item={detail} onClose={() => setDetail(null)} />
     </>
   )
 }

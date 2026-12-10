@@ -130,7 +130,7 @@ export default function PortalPage({ authUser = null }) {
   const [ssoStatus, setSsoStatus] = useState({
     text: 'Chưa kiểm tra',
     color: '#f8fafc',
-    sub: 'RS256 + CORS *.onrender.com'
+    sub: 'Chữ ký số & kết nối an toàn'
   })
   const [toast, setToast] = useState('')
   const [exporting, setExporting] = useState('')
@@ -154,7 +154,7 @@ export default function PortalPage({ authUser = null }) {
           if (a.lastHealthStatus) {
             const isPending = a.lastHealthStatus === 'Chờ deploy Render' || a.slug === 'miniveloca' || a.slug === 'minihcc' || a.slug === 'minidevhub'
             initial[a.id] = {
-              status: a.lastHealthStatus === 'Healthy' ? 'ready' : (isPending ? 'pending' : 'fail'),
+              status: a.lastHealthStatus === 'ổn định' ? 'ready' : (isPending ? 'pending' : 'fail'),
               ms: a.lastLatencyMs,
               note: isPending ? 'Chờ deploy Render' : a.lastHealthStatus
             }
@@ -221,7 +221,7 @@ export default function PortalPage({ authUser = null }) {
               [id]: {
                 status: ok2 ? 'ready' : (stillWaking ? 'pending' : 'fail'),
                 ms: r2.data?.ms,
-                note: ok2 ? 'Healthy' : (stillWaking ? 'Đang khởi động (bấm Kiểm tra lại)' : r2.data?.status)
+                note: ok2 ? 'ổn định' : (stillWaking ? 'Đang khởi động (bấm Kiểm tra lại)' : r2.data?.status)
               }
             }))
           } catch {}
@@ -296,9 +296,9 @@ export default function PortalPage({ authUser = null }) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const doc = await res.json()
       setSsoStatus({
-        text: 'OIDC + CORS OK',
+        text: 'Kết nối an toàn',
         color: '#10b981',
-        sub: `Issuer: ${doc.issuer}`
+        sub: `Địa chỉ: ${doc.issuer}`
       })
       showToast('MiniSSO hoạt động tốt!')
     } catch (e) {
@@ -332,6 +332,7 @@ export default function PortalPage({ authUser = null }) {
           </div>
         </div>
         <div className="vp-actions">
+          <Link className="vp-btn ok" to="/org-chart">🗂️ Sơ đồ Tổ chức</Link>
           <Link className="vp-btn ok" to="/customer">Trung tâm Khách hàng ↗</Link>
           <button type="button" className="vp-btn primary" onClick={wakeAll}>Kiểm tra toàn hệ thống</button>
           <button type="button" className="vp-btn" onClick={checkSso}>Kiểm tra MiniSSO</button>
@@ -341,7 +342,7 @@ export default function PortalPage({ authUser = null }) {
           <button type="button" className="vp-btn sky" disabled={!!exporting} onClick={() => handleExport('pdf')}>
             {exporting === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
           </button>
-          {!authUser && <Link className="vp-btn" to="/login">Đăng nhập IdP</Link>}
+          {!authUser && <Link className="vp-btn" to="/login">Đăng nhập</Link>}
         </div>
       </header>
 
@@ -363,7 +364,7 @@ export default function PortalPage({ authUser = null }) {
             <div className="sub">Đồng bộ trạng thái dịch vụ</div>
           </div>
           <div className="vp-kpi">
-            <div className="label">MiniSSO OIDC</div>
+            <div className="label">Đăng nhập tập trung</div>
             <div className="val" style={{ fontSize: 16, marginTop: 8, color: ssoStatus.color }}>{ssoStatus.text}</div>
             <div className="sub">{ssoStatus.sub}</div>
           </div>
@@ -375,17 +376,18 @@ export default function PortalPage({ authUser = null }) {
 
         <VinaWorkflowMap
           compact
-          title="Luồng Định danh Doanh nghiệp & Cổng 39 Ứng dụng VinaCore (7 Bước)"
-          subtitle="Theo dõi luồng từ Mạng lưới & Công ty → Người dùng → Bảo mật 2 lớp → Cổng 39 App → Bảo mật Phiên → Bản quyền → Giám sát kết nối."
+          title="Luồng Định danh Doanh nghiệp & Cổng 39 Ứng dụng VinaCore (8 Bước)"
+          subtitle="Theo dõi luồng từ Sơ đồ Tổ chức → Mạng lưới & Công ty → Người dùng → Bảo mật 2 lớp → Cổng 39 Ứng dụng → Bảo mật Phiên → Bản quyền → Giám sát kết nối."
           activeStepId={activeWfStep}
           steps={[
-            { id: 'sso-b1-clients', stepNo: 1, phase: 'input', title: 'Mạng lưới & Công ty', subtitle: 'Ứng dụng kết nối', role: 'Quản trị', countLabel: 'ứng dụng', route: '/clients' },
-            { id: 'sso-b2-users', stepNo: 2, phase: 'input', title: 'Người dùng & Đồng thuận NĐ 13/2023', subtitle: 'Quản lý danh bạ & đồng thuận 2 mức v2026.1', role: 'HR/Admin', countLabel: 'NĐ 13', route: '/users' },
-            { id: 'sso-b3-mfa', stepNo: 3, phase: 'process', title: 'Xác thực SSO, Bảo mật 2 lớp & Khóa truy cập', subtitle: 'Bảo vệ tài khoản bằng mã xác thực & khóa truy cập', role: 'Người dùng', countLabel: 'MFA', route: '/identity-hub' },
-            { id: 'sso-b4-portal', stepNo: 4, phase: 'process', title: 'Cổng Truy cập 39 Ứng dụng VinaCore', subtitle: 'Điều hướng một cửa toàn bộ hệ sinh thái', role: 'Tất cả', count: apps.length || 39, countLabel: 'app', status: 'ok', route: '/portal' },
-            { id: 'sso-b5-security', stepNo: 5, phase: 'approve', title: 'Giám sát Phiên, Thu hồi Token & Bảo mật', subtitle: 'Theo dõi phiên sống & thu hồi token tức thì', role: 'Bảo mật', countLabel: 'Audit', route: '/security' },
-            { id: 'sso-b6-licenses', stepNo: 6, phase: 'finance', phaseLabel: '4. Bản quyền & SaaS', title: 'Quản lý Bản quyền SaaS & Seat Overage', subtitle: 'Kiểm soát license & vượt hạn mức người dùng', role: 'Kinh doanh', countLabel: 'SaaS', route: '/licenses' },
-            { id: 'sso-b7-oidc', stepNo: 7, phase: 'done', title: 'Báo cáo & Giám sát kết nối', subtitle: 'Kiểm tra kết nối ứng dụng & xuất báo cáo kiểm toán', role: 'Quản lý', count: readyCount, countLabel: 'Healthy', status: 'ok', route: '/oidc' }
+            { id: 'sso-b0-org', stepNo: 1, phase: 'input', title: 'Sơ đồ Tổ chức & Đa Mạng lưới', subtitle: 'Dựng cây tổ chức & phân quyền', role: 'Quản trị', countLabel: 'đơn vị', route: '/org-chart' },
+            { id: 'sso-b1-clients', stepNo: 2, phase: 'input', title: 'Mạng lưới & Công ty', subtitle: 'Ứng dụng kết nối', role: 'Quản trị', countLabel: 'ứng dụng', route: '/clients' },
+            { id: 'sso-b2-users', stepNo: 3, phase: 'input', title: 'Người dùng & Đồng thuận NĐ 13/2023', subtitle: 'Quản lý danh bạ & đồng thuận 2 mức v2026.1', role: 'HR/Admin', countLabel: 'NĐ 13', route: '/users' },
+            { id: 'sso-b3-mfa', stepNo: 4, phase: 'process', title: 'Xác thực SSO, Bảo mật 2 lớp & Khóa truy cập', subtitle: 'Bảo vệ tài khoản bằng mã xác thực & khóa truy cập', role: 'Người dùng', countLabel: '2 lớp', route: '/identity-hub' },
+            { id: 'sso-b4-portal', stepNo: 5, phase: 'process', title: 'Cổng Truy cập 39 Ứng dụng VinaCore', subtitle: 'Điều hướng một cửa toàn bộ hệ sinh thái', role: 'Tất cả', count: apps.length || 39, countLabel: 'ứng dụng', status: 'ok', route: '/portal' },
+            { id: 'sso-b5-security', stepNo: 6, phase: 'approve', title: 'Giám sát Phiên, Thu hồi quyền & Bảo mật', subtitle: 'Theo dõi phiên sống & thu hồi quyền tức thì', role: 'Bảo mật', countLabel: 'Nhật ký', route: '/security' },
+            { id: 'sso-b6-licenses', stepNo: 7, phase: 'finance', phaseLabel: '4. Bản quyền sử dụng', title: 'Quản lý Bản quyền sử dụng & Hạn mức người dùng', subtitle: 'Kiểm soát bản quyền & vượt hạn mức người dùng', role: 'Kinh doanh', countLabel: 'bản quyền', route: '/licenses' },
+            { id: 'sso-b7-oidc', stepNo: 8, phase: 'done', title: 'Báo cáo & Giám sát kết nối', subtitle: 'Kiểm tra kết nối ứng dụng & xuất báo cáo kiểm toán', role: 'Quản lý', count: readyCount, countLabel: 'ổn định', status: 'ok', route: '/oidc' }
           ]}
           onSelectStep={(step) => {
             setActiveWfStep(step.id)

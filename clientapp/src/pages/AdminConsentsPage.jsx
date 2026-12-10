@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { consentApi } from '../api'
-import { Badge, ExportToolbarButtons, Flash, Pagination, fmtDateTime } from '../components/Ui'
+import { Badge, ExportToolbarButtons, Flash, Pagination, fmtDateTime, RowDetail, dblRow } from '../components/Ui'
 
 export default function AdminConsentsPage({ onExport, exporting }) {
+  const [detail, setDetail] = useState(null)
   const [rows, setRows] = useState([])
   const [total, setTotal] = useState(0)
   const [stats, setStats] = useState({})
@@ -96,7 +97,7 @@ export default function AdminConsentsPage({ onExport, exporting }) {
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.id}>
+                <tr key={r.id} {...dblRow(setDetail, r)}>
                   <td>
                     <div className="mono">{r.email}</div>
                     <div className="muted" style={{ fontSize: 12 }}>{r.fullName}</div>
@@ -136,6 +137,7 @@ export default function AdminConsentsPage({ onExport, exporting }) {
           onPageSizeChange={(ps) => { setPageSize(ps); setPage(1) }}
         />
       </div>
+      <RowDetail title="Chi tiết" item={detail} onClose={() => setDetail(null)} />
     </>
   )
 }

@@ -224,7 +224,7 @@ export function VinaAppRail({
           </div>
           <div className="vc-rail-session-info">
             <div><strong>Tổ chức:</strong> {companyName}</div>
-            <div><strong>Cơ chế bảo vệ:</strong> OIDC RS256 · Phiên bền vững 72h</div>
+            <div><strong>Cơ chế bảo vệ:</strong> Chữ ký số · Phiên bền vững 72h</div>
           </div>
           <div className="vc-rail-session-actions">
             <a className="vc-btn vc-btn-primary" href="https://minisso.onrender.com/users">Đổi ảnh đại diện & Hồ sơ</a>

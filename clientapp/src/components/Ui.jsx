@@ -86,3 +86,21 @@ export function ExportToolbarButtons({ exporting, onExport }) {
 
 export const fmtDate = (s) => (s ? new Date(s).toLocaleDateString('vi-VN') : '—')
 export const fmtDateTime = (s) => (s ? new Date(s).toLocaleString('vi-VN') : '—')
+
+// Nhấp đúp vào dòng bảng → mở modal chi tiết (xem toàn bộ trường của dòng).
+export const dblRow = (setter, row) => ({ className: 'dbl', title: 'Nhấp đúp để xem chi tiết', onDoubleClick: () => setter(row) })
+
+export function RowDetail({ title = 'Chi tiết', item, onClose }) {
+  if (!item) return null
+  const show = (v) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v))
+  return (
+    <Modal title={title} onClose={onClose}>
+      <table><tbody>
+        {Object.entries(item).map(([k, v]) => (
+          <tr key={k}><td className="muted" style={{ width: 180, fontWeight: 600 }}>{k}</td><td style={{ wordBreak: 'break-all' }}>{show(v)}</td></tr>
+        ))}
+      </tbody></table>
+      <div className="modal-actions"><button type="button" className="btn gray" onClick={onClose}>Đóng</button></div>
+    </Modal>
+  )
+}

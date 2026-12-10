@@ -77,7 +77,7 @@ export default function LoginPage({ onLoggedIn }) {
       <div className="auth-box">
         <div className="auth-brand">🔐 Mini<span>SSO</span></div>
         <p className="muted" style={{ fontSize: 13.5, marginTop: 0, marginBottom: 14 }}>
-          Đăng nhập tập trung OIDC / OAuth2 cho toàn hệ sinh thái VinaCore (39 ứng dụng)
+          Đăng nhập một lần cho toàn hệ sinh thái VinaCore (39 ứng dụng)
         </p>
 
         <div style={{ display: 'flex', gap: 6, background: '#f1f5f9', padding: 4, borderRadius: 10, marginBottom: 16 }}>
@@ -163,9 +163,9 @@ export default function LoginPage({ onLoggedIn }) {
         ) : (
           <form onSubmit={submitMfa}>
             <div className="flash ok" style={{ fontSize: 13 }}>
-              Tài khoản đã bật bảo mật 2 lớp (<strong>{mfaStep.friendlyName}</strong>). Nhập mã TOTP 6 số hoặc mã khôi phục.
+              Tài khoản đã bật bảo mật 2 lớp (<strong>{mfaStep.friendlyName}</strong>). Nhập mã 6 số hoặc mã khôi phục.
             </div>
-            <label htmlFor="login-mfa">Mã xác thực MFA / Mã khôi phục</label>
+            <label htmlFor="login-mfa">Mã bảo mật 2 lớp / Mã khôi phục</label>
             <input
               id="login-mfa"
               type="text"
@@ -180,7 +180,7 @@ export default function LoginPage({ onLoggedIn }) {
                 Quay lại
               </button>
               <button type="submit" className="btn" disabled={busy}>
-                {busy ? 'Đang kiểm tra...' : 'Xác minh MFA'}
+                {busy ? 'Đang kiểm tra...' : 'Xác minh bảo mật 2 lớp'}
               </button>
             </div>
           </form>

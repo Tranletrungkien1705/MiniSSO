@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react'
 import { api } from '../api'
-import { Flash } from '../components/Ui'
+import { Flash, RowDetail, dblRow } from '../components/Ui'
 
-const SCOPE_LABEL = { NONE: 'Không', SELF: 'Chỉ mình', ORG: 'Công ty/Tổ chức', NETWORK: 'Network', ALL: 'Toàn hệ thống' }
+const SCOPE_LABEL = { NONE: 'Không', SELF: 'Chỉ mình', ORG: 'Công ty/Tổ chức', NETWORK: 'Mạng lưới', ALL: 'Toàn hệ thống' }
 
 export default function RbacPage() {
   const [m, setM] = useState(null)
   const [grid, setGrid] = useState({})
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [detail, setDetail] = useState(null)
 
   useEffect(() => {
     api.rbacMatrix().then(({ data }) => {
@@ -44,7 +45,7 @@ export default function RbacPage() {
             <thead><tr><th>Quyền</th>{m.roles.map((r) => <th key={r}>{r}</th>)}</tr></thead>
             <tbody>
               {m.permissions.map((p) => (
-                <tr key={p.key}>
+                <tr key={p.key} {...dblRow(setDetail, p)}>
                   <td><strong>{p.label}</strong><div className="muted mono" style={{ fontSize: 11 }}>{p.key}</div></td>
                   {m.roles.map((r) => (
                     <td key={r}>
@@ -59,6 +60,7 @@ export default function RbacPage() {
           </table>
         </div>
       </div>
+      <RowDetail title="Chi tiết quyền" item={detail} onClose={() => setDetail(null)} />
     </>
   )
 }

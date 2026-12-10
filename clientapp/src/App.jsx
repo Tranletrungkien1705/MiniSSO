@@ -85,19 +85,19 @@ function AdminLayout({ authState, onLogout, exportErr }) {
   const navGroups = [
     {
       key: 'tier1',
-      icon: '🏢', label: 'Tầng 1 · Tổ chức & Định danh (Input)',
+      icon: '🏢', label: 'Bước 1 · Tổ chức & Tài khoản',
       items: [
-        { to: '/', icon: '📊', label: 'Tổng quan IdP', end: true },
+        { to: '/org-chart', icon: '🗂️', label: 'Sơ đồ Tổ chức & Đa Mạng lưới' },
+        ...(isAdmin ? [{ to: '/rbac', icon: '🧭', label: 'Cấu hình Phân quyền' }] : []),
+        { to: '/', icon: '📊', label: 'Tổng quan', end: true },
         { to: '/clients', icon: '🏷️', label: 'Mạng lưới & Ứng dụng kết nối' },
         { to: '/users', icon: '👥', label: 'Người dùng & Đồng thuận NĐ 13' },
-        { to: '/org-chart', icon: '🗂️', label: 'Sơ đồ Tổ chức & Lịch sử' },
-        ...(isAdmin ? [{ to: '/rbac', icon: '🧭', label: 'Cấu hình Phân quyền' }] : []),
         { to: '/consents', icon: '📜', label: 'Nhật ký NĐ 13/2023' }
       ]
     },
     {
       key: 'tier2',
-      icon: '🔐', label: 'Tầng 2 · SSO, MFA & Cổng 39 App (Process)',
+      icon: '🔐', label: 'Bước 2 · Đăng nhập & Cổng ứng dụng',
       items: [
         { to: '/identity-hub', icon: '🔑', label: 'Xác thực SSO, Bảo mật 2 lớp & Khóa truy cập' },
         { to: '/privacy-consent', icon: '🙈', label: 'Quyền riêng tư NĐ 13/2023' },
@@ -107,16 +107,16 @@ function AdminLayout({ authState, onLogout, exportErr }) {
     },
     {
       key: 'tier3',
-      icon: '🛡️', label: 'Tầng 3 · Giám sát Phiên & An ninh (Approve)',
+      icon: '🛡️', label: 'Bước 3 · Giám sát & An ninh',
       items: [
         { to: '/security', icon: '🛰️', label: 'Phiên, Thu hồi Token & Bảo mật' }
       ]
     },
     {
       key: 'tier4',
-      icon: '💳', label: 'Tầng 4 · Bản quyền SaaS & OIDC BI (Finance)',
+      icon: '💳', label: 'Bước 4 · Bản quyền & Báo cáo',
       items: [
-        { to: '/licenses', icon: '🧾', label: 'Bản quyền SaaS & Seat Overage' },
+        { to: '/licenses', icon: '🧾', label: 'Bản quyền sử dụng & Hạn mức người dùng' },
         { to: '/oidc', icon: '📈', label: 'Báo cáo & Giám sát kết nối' }
       ]
     }
@@ -287,11 +287,11 @@ function AdminGate({ user, onLogout }) {
     <div className="card" style={{ maxWidth: 540, margin: '40px auto', textAlign: 'center' }}>
       <h2>Tài khoản Chuẩn (Không phải Quản trị Admin)</h2>
       <p className="muted">
-        Tài khoản <strong>{user.email}</strong> có thể quản lý Quyền riêng tư NĐ 13/2023, MFA, Phiên thiết bị, Personal API Token hoặc mở Cổng Ứng dụng.
+        Tài khoản <strong>{user.email}</strong> có thể quản lý Quyền riêng tư NĐ 13/2023, bảo mật 2 lớp, phiên thiết bị, khóa truy cập cá nhân hoặc mở Cổng Ứng dụng.
       </p>
       <div className="row" style={{ justifyContent: 'center', marginTop: 16 }}>
         <Link className="btn" to="/privacy-consent">Trung tâm Quyền riêng tư</Link>
-        <Link className="btn sky" to="/identity-hub">MFA &amp; API Token</Link>
+        <Link className="btn sky" to="/identity-hub">Bảo mật 2 lớp &amp; Khóa truy cập</Link>
         <Link className="btn ghost" to="/portal">Cổng Ứng dụng</Link>
         <button type="button" className="btn gray" onClick={onLogout}>Đăng xuất</button>
       </div>
@@ -303,20 +303,32 @@ function buildSsoWorkflowSteps(d = {}) {
   const alerts = Number(d.securityAlerts24h || 0)
   return [
     {
-      id: 'sso-b1-clients',
+      id: 'sso-b0-org',
       stepNo: 1,
+      phase: 'input',
+      title: 'Sơ đồ Tổ chức & Đa Mạng lưới',
+      subtitle: 'Dựng cây tổ chức, mạng lưới công ty và phân quyền truy cập',
+      role: 'Quản trị',
+      count: d.orgUnitsCount ?? d.tenantsCount ?? 0,
+      countLabel: 'đơn vị',
+      status: 'ok',
+      route: '/org-chart'
+    },
+    {
+      id: 'sso-b1-clients',
+      stepNo: 2,
       phase: 'input',
       title: 'Mạng lưới & Công ty',
       subtitle: 'Khai báo công ty, ứng dụng kết nối và phạm vi truy cập',
       role: 'Quản trị',
       count: d.clients ?? 0,
-      countLabel: 'clients',
+      countLabel: 'ứng dụng',
       status: 'ok',
       route: '/clients'
     },
     {
       id: 'sso-b2-users',
-      stepNo: 2,
+      stepNo: 3,
       phase: 'input',
       title: 'Người dùng & Đồng thuận NĐ 13/2023',
       subtitle: 'Quản lý danh bạ nhân sự & đồng thuận 2 mức v2026.1',
@@ -328,19 +340,19 @@ function buildSsoWorkflowSteps(d = {}) {
     },
     {
       id: 'sso-b3-mfa',
-      stepNo: 3,
+      stepNo: 4,
       phase: 'process',
       title: 'Xác thực SSO, Bảo mật 2 lớp & Khóa truy cập',
-      subtitle: 'Đăng nhập RS256 tập trung, xác thực 2 lớp TOTP & API Token',
+      subtitle: 'Đăng nhập một lần cho mọi ứng dụng, bảo mật 2 lớp & khóa truy cập cá nhân',
       role: 'Người dùng',
       count: d.mfaUsersCount ?? 0,
-      countLabel: 'MFA bật',
+      countLabel: 'bật 2 lớp',
       status: 'ok',
       route: '/identity-hub'
     },
     {
       id: 'sso-b4-portal',
-      stepNo: 4,
+      stepNo: 5,
       phase: 'process',
       title: 'Cổng Truy cập 39 Ứng dụng VinaCore',
       subtitle: 'Điều hướng 1 cửa tới toàn bộ 39 ứng dụng nghiệp vụ Cloud',
@@ -352,10 +364,10 @@ function buildSsoWorkflowSteps(d = {}) {
     },
     {
       id: 'sso-b5-security',
-      stepNo: 5,
+      stepNo: 6,
       phase: 'approve',
       title: 'Giám sát Phiên, Thu hồi Token & Bảo mật',
-      subtitle: 'Theo dõi phiên đăng nhập sống, cảnh báo an ninh & thu hồi RFC 7009',
+      subtitle: 'Theo dõi phiên đăng nhập sống, cảnh báo an ninh & thu hồi quyền truy cập',
       role: 'Bảo mật',
       count: alerts > 0 ? alerts : (d.activeSessions ?? 0),
       countLabel: alerts > 0 ? 'cảnh báo' : 'phiên',
@@ -364,11 +376,11 @@ function buildSsoWorkflowSteps(d = {}) {
     },
     {
       id: 'sso-b6-licenses',
-      stepNo: 6,
+      stepNo: 7,
       phase: 'finance',
-      phaseLabel: '4. Bản quyền & SaaS',
-      title: 'Quản lý Bản quyền SaaS & Seat Overage',
-      subtitle: 'Cấp phát license theo gói Tenant & kiểm soát vượt hạn mức seat',
+      phaseLabel: '4. Bản quyền sử dụng',
+      title: 'Quản lý Bản quyền sử dụng & Hạn mức người dùng',
+      subtitle: 'Cấp bản quyền theo gói công ty & kiểm soát vượt hạn mức người dùng',
       role: 'Kinh doanh',
       count: d.activeLicenses ?? 0,
       countLabel: 'bản quyền',
@@ -377,7 +389,7 @@ function buildSsoWorkflowSteps(d = {}) {
     },
     {
       id: 'sso-b7-oidc',
-      stepNo: 7,
+      stepNo: 8,
       phase: 'done',
       title: 'Báo cáo & Giám sát kết nối',
       subtitle: 'Kiểm tra kết nối ứng dụng & nhật ký đồng thuận',
@@ -398,7 +410,7 @@ function Dashboard({ authState, onExport, exporting }) {
   const [activeStepId, setActiveStepId] = useState('sso-b4-portal')
 
   useEffect(() => {
-    document.title = 'MiniSSO — Bảng điều khiển IdP'
+    document.title = 'MiniSSO — Bảng điều khiển'
     if (authState?.loading || !authState?.user) return
     api.dashboard()
       .then((r) => { setD(r.data); setCache(r.cache) })
@@ -409,8 +421,8 @@ function Dashboard({ authState, onExport, exporting }) {
   if (!authState?.user) {
     return (
       <div className="card" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
-        <h2 style={{ marginTop: 0 }}>VinaCore MiniSSO — Cổng định danh tập trung</h2>
-        <p className="muted">Vui lòng đăng nhập tài khoản quản trị để xem bảng điều khiển IdP, xuất báo cáo Excel/PDF và quản trị 39 ứng dụng trong hệ sinh thái.</p>
+        <h2 style={{ marginTop: 0 }}>VinaCore MiniSSO — Cổng đăng nhập tập trung</h2>
+        <p className="muted">Vui lòng đăng nhập tài khoản quản trị để xem bảng điều khiển, xuất báo cáo Excel/PDF và quản trị 39 ứng dụng trong hệ sinh thái.</p>
         <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', marginTop: 14 }}>
           <Link className="btn primary" to="/login">Đăng nhập MiniSSO</Link>
           <Link className="btn" to="/portal">Mở Cổng 39 Ứng dụng</Link>
@@ -426,8 +438,8 @@ function Dashboard({ authState, onExport, exporting }) {
   return (
     <>
       <VinaWorkflowMap
-        title="Luồng Định danh Doanh nghiệp & Cổng 39 Ứng dụng (7 Bước)"
-        subtitle="Từ Mạng lưới & Công ty → Người dùng NĐ 13 → SSO/MFA/PAT → Cổng 39 App → Giám sát Phiên → Bản quyền SaaS → Báo cáo & Giám sát kết nối."
+        title="Luồng Định danh Doanh nghiệp & Cổng 39 Ứng dụng (8 Bước)"
+        subtitle="Sơ đồ Tổ chức → Mạng lưới & Công ty → Người dùng NĐ 13 → Đăng nhập & Bảo mật 2 lớp → Cổng 39 Ứng dụng → Giám sát Phiên → Bản quyền sử dụng → Báo cáo & Giám sát kết nối."
         steps={workflowSteps}
         activeStepId={activeStepId}
         onSelectStep={(step) => {
@@ -438,8 +450,9 @@ function Dashboard({ authState, onExport, exporting }) {
 
       <div className="toolbar">
         <h1 style={{ margin: 0, flex: 1 }}>
-          Tổng quan IdP {cache && <span className="pill">cache: {cache}</span>}
+          Tổng quan {cache && <span className="pill">cache: {cache}</span>}
         </h1>
+        <Link className="btn primary" to="/org-chart">🗂️ Sơ đồ Tổ chức</Link>
         <ExportToolbarButtons exporting={exporting} onExport={onExport} />
       </div>
 
@@ -447,12 +460,12 @@ function Dashboard({ authState, onExport, exporting }) {
         <div className="kpi">
           <div className="v">{d.activeUsers} / {d.users}</div>
           <div className="l">Người dùng hoạt động</div>
-          <div className="s">{d.mfaUsersCount || 0} tài khoản đã bật MFA</div>
+          <div className="s">{d.mfaUsersCount || 0} tài khoản đã bật bảo mật 2 lớp</div>
         </div>
         <div className="kpi">
           <div className="v">{d.activeClients} / {d.clients}</div>
-          <div className="l">Ứng dụng OAuth2 / OIDC</div>
-          <div className="s">{d.tenantsCount || 3} Tenants · {d.scopesCount || 7} Scopes</div>
+          <div className="l">Ứng dụng kết nối</div>
+          <div className="s">{d.tenantsCount || 3} công ty · {d.scopesCount || 7} phạm vi quyền</div>
         </div>
         <div className="kpi">
           <div className="v">{d.activeSessions}</div>
@@ -466,7 +479,7 @@ function Dashboard({ authState, onExport, exporting }) {
         </div>
         <div className="kpi">
           <div className="v">{d.activeLicenses} / {d.totalLicenses}</div>
-          <div className="l">Bản quyền SaaS ({d.ecosystemAppsCount || 39} App)</div>
+          <div className="l">Bản quyền sử dụng ({d.ecosystemAppsCount || 39} App)</div>
           <div className="s">{d.licenseChecks24h} lượt check 24h qua</div>
         </div>
         <div className="kpi">
@@ -474,15 +487,15 @@ function Dashboard({ authState, onExport, exporting }) {
             {d.securityAlerts24h}
           </div>
           <div className="l">Cảnh báo an ninh (24h)</div>
-          <div className="s">Brute-force / Token reuse</div>
+          <div className="s">Dò mật khẩu / Dùng lại phiên</div>
         </div>
       </div>
 
       <div className="card">
-        <h2>Issuer &amp; Kiến trúc Bảo mật</h2>
+        <h2>Địa chỉ hệ thống &amp; Bảo mật</h2>
         <p className="mono" style={{ fontSize: 13.5, wordBreak: 'break-all' }}>{d.issuer}</p>
         <p className="muted" style={{ marginBottom: 0 }}>
-          IdP OAuth2/OIDC thuần React SPA + .NET 8 — JWT ký RS256, ép PKCE S256, MFA TOTP RFC 6238, Personal API Token Vault, Đồng thuận 2 mức NĐ 13/2023/NĐ-CP &amp; Cổng 39 ứng dụng VinaCore.
+          Đăng nhập một lần cho toàn hệ sinh thái — chữ ký số bảo vệ phiên, bắt buộc xác minh an toàn, bảo mật 2 lớp, kho khóa truy cập cá nhân, đồng thuận 2 mức NĐ 13/2023/NĐ-CP &amp; Cổng 39 ứng dụng VinaCore.
         </p>
       </div>
     </>
@@ -501,20 +514,20 @@ function OidcPage() {
   if (!o) return <p className="muted">Đang tải…</p>
 
   const rows = [
-    ['Issuer', o.issuer],
-    ['Discovery', o.discovery],
-    ['JWKS', o.jwks],
-    ['Authorize (PKCE S256)', o.authorize],
-    ['Token endpoint', o.token],
-    ['UserInfo', o.userinfo],
-    ['Revoke (RFC 7009)', o.revocation_endpoint || o.revoke],
-    ['Logout (SLO)', o.end_session_endpoint || o.logout]
+    ['Địa chỉ hệ thống', o.issuer],
+    ['Tài liệu kết nối', o.discovery],
+    ['Khóa xác thực công khai', o.jwks],
+    ['Địa chỉ cấp quyền', o.authorize],
+    ['Địa chỉ cấp phiên', o.token],
+    ['Thông tin người dùng', o.userinfo],
+    ['Thu hồi quyền', o.revocation_endpoint || o.revoke],
+    ['Đăng xuất tập trung', o.end_session_endpoint || o.logout]
   ]
 
   return (
     <>
-      <h1>Tích hợp OIDC / OAuth2</h1>
-      <p className="muted">Các ứng dụng trong hệ sinh thái tích hợp chuẩn OIDC RS256 qua các endpoint sau:</p>
+      <h1>Báo cáo &amp; Giám sát kết nối</h1>
+      <p className="muted">Các ứng dụng trong hệ sinh thái kết nối an toàn qua các địa chỉ sau:</p>
       <div className="card" style={{ padding: 0 }}>
         <div className="table-wrap">
           <table>
@@ -530,7 +543,7 @@ function OidcPage() {
         </div>
       </div>
       <div className="card">
-        <h2>Luồng khuyến nghị (Authorization Code + PKCE S256)</h2>
+        <h2>Luồng kết nối khuyến nghị</h2>
         <pre className="mono" style={{ background: '#f8fafc', padding: 12, borderRadius: 8, overflow: 'auto', margin: 0 }}>{`GET ${o.authorize}?response_type=code&client_id=<CLIENT_ID>&redirect_uri=<REDIRECT_URI>&scope=openid%20profile%20email&state=<STATE>&code_challenge=<S256_CHALLENGE>&code_challenge_method=S256
 
 POST ${o.token}

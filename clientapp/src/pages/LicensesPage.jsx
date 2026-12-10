@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
-import { Badge, ExportToolbarButtons, Field, Flash, Modal, Pagination, fmtDateTime } from '../components/Ui'
+import { Badge, ExportToolbarButtons, Field, Flash, Modal, Pagination, fmtDateTime, RowDetail, dblRow } from '../components/Ui'
 
 export default function LicensesPage({ onExport, exporting }) {
   const [tab, setTab] = useState('licenses')
+  const [detail, setDetail] = useState(null)
   const [msg, setMsg] = useState(null)
 
   // Licenses state
@@ -90,7 +91,7 @@ export default function LicensesPage({ onExport, exporting }) {
   return (
     <>
       <div className="toolbar">
-        <h1 style={{ margin: 0, flex: 1 }}>Bản quyền SaaS &amp; Nhật ký Kiểm tra</h1>
+        <h1 style={{ margin: 0, flex: 1 }}>Bản quyền sử dụng &amp; Nhật ký Kiểm tra</h1>
         <ExportToolbarButtons exporting={exporting} onExport={onExport} />
         {tab === 'licenses' && (
           <button type="button" className="btn sm" onClick={() => setShowIssue(true)}>+ Cấp bản quyền</button>
@@ -104,7 +105,7 @@ export default function LicensesPage({ onExport, exporting }) {
           Danh sách Bản quyền ({licTotal})
         </button>
         <button type="button" className={`tab-btn ${tab === 'logs' ? 'active' : ''}`} onClick={() => setTab('logs')}>
-          Nhật ký License Check
+          Nhật ký kiểm tra bản quyền
         </button>
       </div>
 
@@ -141,7 +142,7 @@ export default function LicensesPage({ onExport, exporting }) {
                 </thead>
                 <tbody>
                   {licenses.map((l) => (
-                    <tr key={l.id}>
+                    <tr key={l.id} className="dbl" title="Nhấp đúp để xem chi tiết" onDoubleClick={() => setEditLic(l)}>
                       <td className="mono">{l.licenseKeyMasked}</td>
                       <td><strong>{l.ownerName}</strong></td>
                       <td><span className="pill">{l.planName}</span></td>
@@ -223,7 +224,7 @@ export default function LicensesPage({ onExport, exporting }) {
                 </thead>
                 <tbody>
                   {logs.map((log) => (
-                    <tr key={log.id}>
+                    <tr key={log.id} {...dblRow(setDetail, log)}>
                       <td className="muted" style={{ fontSize: 12.5 }}>{fmtDateTime(log.checkedAt)}</td>
                       <td className="mono">{log.appSlug || '—'}</td>
                       <td className="mono">{log.licenseKeyMasked}</td>
@@ -298,6 +299,7 @@ export default function LicensesPage({ onExport, exporting }) {
           </div>
         </Modal>
       )}
+      <RowDetail title="Chi tiết" item={detail} onClose={() => setDetail(null)} />
     </>
   )
 }
@@ -342,7 +344,7 @@ function LicenseModal({ license, onClose, onSaved }) {
   }
 
   return (
-    <Modal title={isEdit ? `Sửa bản quyền: ${license.licenseKeyMasked}` : 'Cấp bản quyền SaaS mới'} onClose={onClose} wide>
+    <Modal title={isEdit ? `Sửa bản quyền: ${license.licenseKeyMasked}` : 'Cấp bản quyền sử dụng mới'} onClose={onClose} wide>
       {err && <Flash msg={{ ok: false, text: err }} />}
       <div className="row">
         <Field label="Chủ sở hữu / Tổ chức *"><input value={f.ownerName} onChange={(e) => up('ownerName', e.target.value)} /></Field>
@@ -363,7 +365,7 @@ function LicenseModal({ license, onClose, onSaved }) {
       </Field>
       <div className="row" style={{ marginTop: 16 }}>
         <button type="button" className="btn gray" onClick={onClose}>Hủy</button>
-        <button type="button" className="btn" onClick={save}>{isEdit ? 'Lưu thay đổi' : 'Cấp License Key'}</button>
+        <button type="button" className="btn" onClick={save}>{isEdit ? 'Lưu thay đổi' : 'Cấp mã bản quyền'}</button>
       </div>
     </Modal>
   )
