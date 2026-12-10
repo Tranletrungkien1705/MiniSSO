@@ -4,11 +4,12 @@ import { Badge, Flash, RowDetail, dblRow } from '../components/Ui'
 import { VinaAvatar, VinaImageUploader } from '../vinacore-ui/index.js'
 
 const REL_LABEL = { PARENT_SUBSIDIARY: 'Công ty mẹ - con', DISTRIBUTOR: 'Đại lý phân phối', JOINT_VENTURE: 'Liên doanh' }
+const ORG_TYPE = { TapDoan: 'Tập đoàn / Công ty mẹ', CongTyCon: 'Công ty con', ChiNhanh: 'Chi nhánh', DaiLy: 'Đại lý / Đối tác', PhongBan: 'Phòng ban / Khối' }
 const CHANGE_TYPE = { ESTABLISH: 'Thành lập', RENAME: 'Đổi tên', REPARENT: 'Đổi cấp trên', CHANGE_HEAD: 'Đổi trưởng đơn vị', UPDATE_INFO: 'Cập nhật thông tin', MERGE: 'Sáp nhập', DISSOLVE: 'Giải thể' }
 const TABS = [['info', 'Thông tin & Logo'], ['rel', 'Công ty con & Quan hệ liên kết'], ['staff', 'Nhân sự'], ['hist', 'Lịch sử Tổ chức']]
 const d10 = (s) => (s ? String(s).slice(0, 10) : '—')
 
-/** Màn chi tiết Tổ chức (mở bằng double-click) – 4 tab. */
+/** Màn chi tiết Tổ chức (mở bằng double-click) – 4 tab, cho phép sửa trực tiếp hồ sơ doanh nghiệp. */
 export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) {
   const [d, setD] = useState(null)
   const [tab, setTab] = useState('info')
@@ -17,6 +18,8 @@ export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) 
   const [rf, setRf] = useState(null)
   const [sub, setSub] = useState(null)
   const [orgs, setOrgs] = useState([])
+  const [editInfo, setEditInfo] = useState(null)
+  const [savingInfo, setSavingInfo] = useState(false)
 
   const load = useCallback(() => api.orgDetail(unitId).then((r) => setD(r.data)).catch((e) => setMsg({ ok: false, text: e.message })), [unitId])
   useEffect(() => { load() }, [load])
@@ -57,22 +60,109 @@ export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) 
 
             {tab === 'info' && (
               <>
-                {isAdmin && (
-                  <VinaImageUploader label="Logo tổ chức" shape="rounded" value={u.logoUrl || ''} removable={true} uploadEndpoint="/api/v1/media/upload"
-                    ownerType="org" ownerId={u.id} onChange={() => { load(); onChanged?.() }} onRemove={() => { load(); onChanged?.() }} />
+                <div className="row" style={{ alignItems: 'center', marginBottom: 10 }}>
+                  <div style={{ flex: 1 }}>
+                    {isAdmin && (
+                      <VinaImageUploader label="Logo tổ chức" shape="rounded" value={u.logoUrl || ''} removable={true} uploadEndpoint="/api/v1/media/upload"
+                        ownerType="org" ownerId={u.id} onChange={() => { load(); onChanged?.() }} onRemove={() => { load(); onChanged?.() }} />
+                    )}
+                  </div>
+                  {isAdmin && !editInfo && u.lifecycleState !== 'Dissolved' && (
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => setEditInfo({
+                        name: u.name || '',
+                        legalName: u.legalName || '',
+                        orgType: u.orgType || 'PhongBan',
+                        networkId: u.networkId || '',
+                        taxCode: u.taxCode || '',
+                        address: u.address || '',
+                        phone: u.phone || '',
+                        email: u.email || '',
+                        website: u.website || '',
+                        representativeName: u.representativeName || '',
+                        headName: u.headName || '',
+                        headJobTitle: u.headJobTitle || '',
+                        costCenterCode: u.costCenterCode || '',
+                        seatCount: u.seatCount ?? 0,
+                        reason: 'Cập nhật hồ sơ tổ chức'
+                      })}
+                    >
+                      ✏️ Sửa thông tin tổ chức
+                    </button>
+                  )}
+                </div>
+
+                {editInfo ? (
+                  <form
+                    className="oc-form"
+                    onSubmit={async (e) => {
+                      e.preventDefault()
+                      setSavingInfo(true)
+                      setMsg(null)
+                      try {
+                        await api.updateOrgUnit(u.id, {
+                          ...editInfo,
+                          networkId: editInfo.networkId || null,
+                          seatCount: Number(editInfo.seatCount) || 0,
+                          effectiveDate: new Date().toISOString().slice(0, 10)
+                        })
+                        setEditInfo(null)
+                        setMsg({ ok: true, text: 'Đã lưu hồ sơ tổ chức vào DB và ghi nhận lịch sử.' })
+                        await load()
+                        onChanged?.()
+                      } catch (err) {
+                        setMsg({ ok: false, text: err.message || 'Không thể lưu hồ sơ tổ chức.' })
+                      } finally {
+                        setSavingInfo(false)
+                      }
+                    }}
+                  >
+                    <div><label>Tên đơn vị *</label><input required value={editInfo.name} onChange={(e) => setEditInfo({ ...editInfo, name: e.target.value })} /></div>
+                    <div><label>Tên pháp nhân</label><input value={editInfo.legalName} onChange={(e) => setEditInfo({ ...editInfo, legalName: e.target.value })} /></div>
+                    <div><label>Loại hình tổ chức</label>
+                      <select value={editInfo.orgType} onChange={(e) => setEditInfo({ ...editInfo, orgType: e.target.value })}>
+                        {Object.entries(ORG_TYPE).map(([k, lbl]) => <option key={k} value={k}>{lbl}</option>)}
+                      </select></div>
+                    <div><label>Mạng lưới</label>
+                      <select value={editInfo.networkId} onChange={(e) => setEditInfo({ ...editInfo, networkId: e.target.value })}>
+                        <option value="">— Chọn mạng lưới —</option>
+                        {nets.map((n) => <option key={n.id} value={n.id}>{n.name} ({n.code})</option>)}
+                      </select></div>
+                    <div><label>Mã số thuế (MST)</label><input value={editInfo.taxCode} onChange={(e) => setEditInfo({ ...editInfo, taxCode: e.target.value })} /></div>
+                    <div><label>Người đại diện pháp luật</label><input value={editInfo.representativeName} onChange={(e) => setEditInfo({ ...editInfo, representativeName: e.target.value })} /></div>
+                    <div><label>Số điện thoại</label><input value={editInfo.phone} onChange={(e) => setEditInfo({ ...editInfo, phone: e.target.value })} /></div>
+                    <div><label>Email liên hệ</label><input type="email" value={editInfo.email} onChange={(e) => setEditInfo({ ...editInfo, email: e.target.value })} /></div>
+                    <div><label>Website</label><input value={editInfo.website} onChange={(e) => setEditInfo({ ...editInfo, website: e.target.value })} /></div>
+                    <div><label>Mã trung tâm chi phí</label><input value={editInfo.costCenterCode} onChange={(e) => setEditInfo({ ...editInfo, costCenterCode: e.target.value })} /></div>
+                    <div><label>Trưởng đơn vị</label><input value={editInfo.headName} onChange={(e) => setEditInfo({ ...editInfo, headName: e.target.value })} /></div>
+                    <div><label>Chức danh trưởng đơn vị</label><input value={editInfo.headJobTitle} onChange={(e) => setEditInfo({ ...editInfo, headJobTitle: e.target.value })} /></div>
+                    <div style={{ gridColumn: '1 / -1' }}><label>Địa chỉ trụ sở</label><input value={editInfo.address} onChange={(e) => setEditInfo({ ...editInfo, address: e.target.value })} /></div>
+                    <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8 }}>
+                      <button type="submit" className="btn sm" disabled={savingInfo}>{savingInfo ? 'Đang lưu...' : 'Lưu hồ sơ tổ chức'}</button>
+                      <button type="button" className="btn gray sm" onClick={() => setEditInfo(null)}>Hủy</button>
+                    </div>
+                  </form>
+                ) : (
+                  <dl className="detail-grid">
+                    <div><dt>Tên pháp nhân</dt><dd>{u.legalName || u.name}</dd></div>
+                    <div><dt>Loại hình tổ chức</dt><dd>{ORG_TYPE[u.orgType] || u.orgType || '—'}</dd></div>
+                    <div><dt>Mã số thuế</dt><dd>{u.taxCode || '—'}</dd></div>
+                    <div><dt>Người đại diện pháp luật</dt><dd>{u.representativeName || '—'}</dd></div>
+                    <div><dt>Địa chỉ trụ sở</dt><dd>{u.address || '—'}</dd></div>
+                    <div><dt>Số điện thoại</dt><dd>{u.phone || '—'}</dd></div>
+                    <div><dt>Email liên hệ</dt><dd>{u.email || '—'}</dd></div>
+                    <div><dt>Website</dt><dd>{u.website || '—'}</dd></div>
+                    <div><dt>Mạng lưới</dt><dd>{d.network ? `${d.network.name} (${d.network.code})` : '—'}</dd></div>
+                    <div><dt>Công ty / đơn vị cấp trên</dt><dd>{d.parent ? `${d.parent.name} (${d.parent.code})` : '— (đơn vị gốc)'}</dd></div>
+                    <div><dt>Trưởng đơn vị</dt><dd>{u.headName || '—'}{u.headJobTitle ? ` · ${u.headJobTitle}` : ''}</dd></div>
+                    <div><dt>Mã trung tâm chi phí</dt><dd>{u.costCenterCode || '—'}</dd></div>
+                    <div><dt>Định biên</dt><dd>{d.users.length} / {u.seatCount}</dd></div>
+                    <div><dt>Trạng thái</dt><dd>{u.lifecycleState === 'Dissolved' ? 'Đã giải thể' : u.lifecycleState === 'Scheduled' ? 'Sắp hiệu lực' : 'Đang hoạt động'}</dd></div>
+                    <div><dt>Hiệu lực từ</dt><dd>{d10(u.effectiveDate)}</dd></div>
+                  </dl>
                 )}
-                <dl className="detail-grid">
-                  <div><dt>Tên pháp nhân</dt><dd>{u.legalName || u.name}</dd></div>
-                  <div><dt>Mã số thuế</dt><dd>{u.taxCode || '—'}</dd></div>
-                  <div><dt>Địa chỉ</dt><dd>{u.address || '—'}</dd></div>
-                  <div><dt>Mạng lưới</dt><dd>{d.network ? `${d.network.name} (${d.network.code})` : '—'}</dd></div>
-                  <div><dt>Công ty / đơn vị cấp trên</dt><dd>{d.parent ? `${d.parent.name} (${d.parent.code})` : '— (đơn vị gốc)'}</dd></div>
-                  <div><dt>Trưởng đơn vị</dt><dd>{u.headName || '—'}{u.headJobTitle ? ` · ${u.headJobTitle}` : ''}</dd></div>
-                  <div><dt>Mã trung tâm chi phí</dt><dd>{u.costCenterCode || '—'}</dd></div>
-                  <div><dt>Định biên</dt><dd>{d.users.length} / {u.seatCount}</dd></div>
-                  <div><dt>Trạng thái</dt><dd>{u.lifecycleState === 'Dissolved' ? 'Đã giải thể' : u.lifecycleState === 'Scheduled' ? 'Sắp hiệu lực' : 'Đang hoạt động'}</dd></div>
-                  <div><dt>Hiệu lực từ</dt><dd>{d10(u.effectiveDate)}</dd></div>
-                </dl>
               </>
             )}
 

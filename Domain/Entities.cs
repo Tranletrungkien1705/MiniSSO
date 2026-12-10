@@ -315,6 +315,11 @@ public class OrgUnit
     public string? LogoUrl { get; set; }
     public Guid? NetworkId { get; set; }
     public string? LegalName { get; set; }
+    public string? Phone { get; set; }
+    public string? Email { get; set; }
+    public string? Website { get; set; }
+    public string? RepresentativeName { get; set; }
+    public string? OrgType { get; set; }                        // TapDoan | CongTyCon | ChiNhanh | DaiLy | PhongBan
 }
 
 /// <summary>Lịch sử đơn vị theo thời điểm (effective dating) – lưu full snapshot mỗi phiên bản.</summary>

@@ -9,8 +9,9 @@ const addDays = (iso, n) => { const d = new Date(iso); d.setDate(d.getDate() + n
 const dayDiff = (iso) => Math.round((new Date(iso) - new Date(today())) / 86400000)
 const initials = (n) => (n || '?').trim().split(/\s+/).slice(-2).map((w) => w[0]).join('').toUpperCase()
 const HEAD_STATE = { Stable: 'Đương nhiệm', Concurrent: 'Kiêm nhiệm', Interim: 'Tạm quyền', Vacant: 'Khuyết' }
+const ORG_TYPE = { TapDoan: 'Tập đoàn / Công ty mẹ', CongTyCon: 'Công ty con', ChiNhanh: 'Chi nhánh', DaiLy: 'Đại lý / Đối tác', PhongBan: 'Phòng ban / Khối' }
 const CHANGE_TYPE = { ESTABLISH: 'Thành lập', RENAME: 'Đổi tên', REPARENT: 'Đổi cấp trên', CHANGE_HEAD: 'Đổi trưởng đơn vị', UPDATE_INFO: 'Cập nhật thông tin', MERGE: 'Sáp nhập', DISSOLVE: 'Giải thể' }
-const EMPTY = { code: '', name: '', shortName: '', parentId: '', classification: 'STANDARD', seatCount: 0, headName: '', headJobTitle: '', headState: 'Vacant', costCenterCode: '', effectiveDate: today(), decisionNo: '', reason: '' }
+const EMPTY = { code: '', name: '', shortName: '', legalName: '', orgType: 'PhongBan', networkId: '', taxCode: '', address: '', phone: '', email: '', website: '', representativeName: '', parentId: '', classification: 'STANDARD', seatCount: 0, headName: '', headJobTitle: '', headState: 'Vacant', costCenterCode: '', effectiveDate: today(), decisionNo: '', reason: '' }
 
 function OrgCard({ node, isAdmin, zoomed, hl, onMenu, menuId, setMenuId }) {
   const tier = Math.min(node.orgLevel, 3)
@@ -23,7 +24,14 @@ function OrgCard({ node, isAdmin, zoomed, hl, onMenu, menuId, setMenuId }) {
           {node.logoUrl && <VinaAvatar src={node.logoUrl} name={node.name} size={30} shape="rounded" />}
           <div style={{ minWidth: 0, flex: 1 }}>
             <div className="oc-name" title={node.name}>{node.name}</div>
-            <div className="oc-code">{node.code}{node.classification === 'FTE_PLAN' ? ' · Kế hoạch' : ''}{dissolved ? ' · Đã giải thể' : ''}</div>
+            <div className="oc-code">
+              {node.code}
+              {node.orgType ? ` · ${ORG_TYPE[node.orgType] || node.orgType}` : ''}
+              {node.taxCode ? ` · MST: ${node.taxCode}` : ''}
+              {node.networkName ? ` · ${node.networkName}` : ''}
+              {node.classification === 'FTE_PLAN' ? ' · Kế hoạch' : ''}
+              {dissolved ? ' · Đã giải thể' : ''}
+            </div>
           </div>
           <div className="oc-menu-wrap">
             <button type="button" className="oc-dots" aria-label="Thao tác đơn vị" onClick={() => setMenuId(menuId === node.id ? null : node.id)}>⋮</button>
@@ -104,6 +112,11 @@ export default function OrgChartFlexPage({ authUser }) {
   const [pick, setPick] = useState('')
   const [busy, setBusy] = useState(false)
   const [detailId, setDetailId] = useState(null)
+  const [networks, setNetworks] = useState([])
+
+  useEffect(() => {
+    api.networks().then((r) => setNetworks(r.data || [])).catch(() => {})
+  }, [])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -153,7 +166,7 @@ export default function OrgChartFlexPage({ authUser }) {
   const submitForm = async (e) => {
     e.preventDefault()
     const v = form.v
-    const body = { ...v, parentId: v.parentId || null, seatCount: Number(v.seatCount) || 0 }
+    const body = { ...v, parentId: v.parentId || null, networkId: v.networkId || null, seatCount: Number(v.seatCount) || 0 }
     const ok = await run(() => (form.mode === 'add' ? api.createOrgUnit(body) : api.updateOrgUnit(form.unit.id, body)),
       form.mode === 'add' ? 'Đã thêm đơn vị và ghi lịch sử v1 (Thành lập).' : 'Đã cập nhật đơn vị và ghi phiên bản lịch sử mới.')
     if (ok) setForm(null)
@@ -241,7 +254,23 @@ export default function OrgChartFlexPage({ authUser }) {
             )}
             {form.mode === 'add' && <div><label>Mã đơn vị *</label><input required value={form.v.code} onChange={setF('code')} /></div>}
             <div><label>Tên đơn vị *</label><input required value={form.v.name} onChange={setF('name')} /></div>
+            <div><label>Tên pháp nhân (đầy đủ)</label><input value={form.v.legalName || ''} onChange={setF('legalName')} placeholder="Công ty Cổ phần..." /></div>
             <div><label>Tên viết tắt</label><input value={form.v.shortName || ''} onChange={setF('shortName')} /></div>
+            <div><label>Loại hình tổ chức</label>
+              <select value={form.v.orgType || 'PhongBan'} onChange={setF('orgType')}>
+                {Object.entries(ORG_TYPE).map(([k, lbl]) => <option key={k} value={k}>{lbl}</option>)}
+              </select></div>
+            <div><label>Mạng lưới tổ chức</label>
+              <select value={form.v.networkId || ''} onChange={setF('networkId')}>
+                <option value="">— Chọn mạng lưới —</option>
+                {networks.map((n) => <option key={n.id} value={n.id}>{n.name} ({n.code})</option>)}
+              </select></div>
+            <div><label>Mã số thuế (MST)</label><input value={form.v.taxCode || ''} onChange={setF('taxCode')} placeholder="010xxxxxxx" /></div>
+            <div><label>Người đại diện pháp luật</label><input value={form.v.representativeName || ''} onChange={setF('representativeName')} placeholder="Họ tên đại diện PL" /></div>
+            <div><label>Số điện thoại</label><input value={form.v.phone || ''} onChange={setF('phone')} placeholder="024 / 09xx..." /></div>
+            <div><label>Email liên hệ</label><input type="email" value={form.v.email || ''} onChange={setF('email')} placeholder="contact@company.vn" /></div>
+            <div><label>Website</label><input value={form.v.website || ''} onChange={setF('website')} placeholder="https://..." /></div>
+            <div style={{ gridColumn: '1 / -1' }}><label>Địa chỉ trụ sở</label><input value={form.v.address || ''} onChange={setF('address')} placeholder="Số nhà, đường, phường/xã, tỉnh/thành phố" /></div>
             <div><label>Đơn vị cấp trên</label>
               <select value={form.v.parentId} onChange={setF('parentId')}>
                 <option value="">— Không (đơn vị gốc) —</option>

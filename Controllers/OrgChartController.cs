@@ -16,7 +16,9 @@ public class OrgChartController(AppDbContext db, AuditService audit) : Controlle
 {
     public record OrgUnitReq(string? Code, string? Name, string? ShortName, Guid? ParentId, string? Classification, string? OfficeGroup,
         string? CostCenterCode, string? TaxCode, string? Address, Guid? HeadUserId, string? HeadName, string? HeadJobTitle,
-        string? HeadState, int? SeatCount, DateTime? EffectiveDate, string? DecisionNo, string? Reason);
+        string? HeadState, int? SeatCount, DateTime? EffectiveDate, string? DecisionNo, string? Reason,
+        string? LegalName = null, string? Phone = null, string? Email = null, string? Website = null,
+        string? RepresentativeName = null, string? OrgType = null, Guid? NetworkId = null);
     public record DissolveReq(DateTime? EffectiveDate, string? DecisionNo, string? Reason);
     public record AssignReq(Guid[]? Add, Guid[]? Remove);
 
@@ -31,14 +33,31 @@ public class OrgChartController(AppDbContext db, AuditService audit) : Controlle
         var users = await db.Users.AsNoTracking().Where(u => u.OrgUnitId != null && u.IsActive)
             .Select(u => new { u.Id, u.FullName, u.Email, u.JobTitle, u.EmployeeCode, u.OrgUnitId }).ToListAsync();
         var byUnit = users.ToLookup(u => u.OrgUnitId);
-        var logos = await db.OrgUnits.AsNoTracking().Where(o => o.LogoUrl != null).ToDictionaryAsync(o => o.Id, o => o.LogoUrl);
+        var orgMeta = await db.OrgUnits.AsNoTracking().ToDictionaryAsync(o => o.Id);
+        var netNames = await db.OrgNetworks.AsNoTracking().ToDictionaryAsync(n => n.Id, n => n.Name);
         var units = versions
             .Where(v => (includePlanned || v.Classification != "FTE_PLAN") && (includeDissolved || v.LifecycleState != "Dissolved"))
-            .Select(v => new
+            .Select(v =>
             {
-                id = v.OrgUnitId, logoUrl = logos.GetValueOrDefault(v.OrgUnitId), v.Code, v.Name, v.ShortName, v.ParentId, v.OrgLevel, v.Classification, v.LifecycleState,
-                v.HeadUserId, v.HeadName, v.HeadJobTitle, v.HeadState, v.CostCenterCode, v.SeatCount, v.VersionNo, v.EffectiveDate,
-                members = byUnit[v.OrgUnitId].Select(u => new { u.Id, u.FullName, u.Email, u.JobTitle, u.EmployeeCode }).ToList()
+                orgMeta.TryGetValue(v.OrgUnitId, out var meta);
+                return new
+                {
+                    id = v.OrgUnitId,
+                    logoUrl = meta?.LogoUrl,
+                    legalName = meta?.LegalName,
+                    taxCode = meta?.TaxCode,
+                    address = meta?.Address,
+                    phone = meta?.Phone,
+                    email = meta?.Email,
+                    website = meta?.Website,
+                    representativeName = meta?.RepresentativeName,
+                    orgType = meta?.OrgType,
+                    networkId = meta?.NetworkId,
+                    networkName = meta?.NetworkId != null ? netNames.GetValueOrDefault(meta.NetworkId.Value) : null,
+                    v.Code, v.Name, v.ShortName, v.ParentId, v.OrgLevel, v.Classification, v.LifecycleState,
+                    v.HeadUserId, v.HeadName, v.HeadJobTitle, v.HeadState, v.CostCenterCode, v.SeatCount, v.VersionNo, v.EffectiveDate,
+                    members = byUnit[v.OrgUnitId].Select(u => new { u.Id, u.FullName, u.Email, u.JobTitle, u.EmployeeCode }).ToList()
+                };
             }).OrderBy(x => x.OrgLevel).ThenBy(x => x.Code).ToList();
         var unassigned = await db.Users.AsNoTracking().Where(u => u.OrgUnitId == null && u.IsActive)
             .Select(u => new { u.Id, u.FullName, u.Email, u.JobTitle, u.EmployeeCode }).Take(200).ToListAsync();
@@ -80,7 +99,7 @@ public class OrgChartController(AppDbContext db, AuditService audit) : Controlle
         if (u == null) return NotFound(new { error = "Không tìm thấy đơn vị." });
         if (u.LifecycleState == "Dissolved") return BadRequest(new { error = "Đơn vị đã giải thể, không thể sửa." });
         var prev = Seeder.Snap(u, 0, "", null, default, null, null, null);
-        var newParent = r.ParentId ?? u.ParentId;
+        var prevExtra = (u.LegalName, u.TaxCode, u.Address, u.Phone, u.Email, u.Website, u.RepresentativeName, u.OrgType, u.NetworkId);
         if (r.ParentId != null && r.ParentId != u.ParentId)
         {
             if (!await CanReparentAsync(u.Id, r.ParentId.Value)) return BadRequest(new { error = "Đơn vị cấp trên không hợp lệ (trùng chính nó hoặc là đơn vị con)." });
@@ -90,13 +109,23 @@ public class OrgChartController(AppDbContext db, AuditService audit) : Controlle
         Apply(u, r);
         var eff = (r.EffectiveDate ?? DateTime.UtcNow).Date;
         var diffs = Diff(prev, u);
+        void CE(string label, object? x, object? y) { if (!Equals(x ?? "", y ?? "")) diffs.Add($"{label}: «{x ?? "—"}» → «{y ?? "—"}»"); }
+        CE("Tên pháp nhân", prevExtra.LegalName, u.LegalName);
+        CE("Mã số thuế", prevExtra.TaxCode, u.TaxCode);
+        CE("Địa chỉ", prevExtra.Address, u.Address);
+        CE("SĐT", prevExtra.Phone, u.Phone);
+        CE("Email", prevExtra.Email, u.Email);
+        CE("Website", prevExtra.Website, u.Website);
+        CE("Người đại diện PL", prevExtra.RepresentativeName, u.RepresentativeName);
+        CE("Loại hình", prevExtra.OrgType, u.OrgType);
+        CE("Mạng lưới", prevExtra.NetworkId, u.NetworkId);
         if (diffs.Count == 0) return BadRequest(new { error = "Không có thay đổi nào để ghi nhận." });
         var type = prev.ParentId != u.ParentId ? "REPARENT" : prev.Name != u.Name ? "RENAME"
             : (prev.HeadUserId != u.HeadUserId || prev.HeadName != u.HeadName) ? "CHANGE_HEAD" : "UPDATE_INFO";
         var last = await db.OrgUnitHistories.Where(h => h.OrgUnitId == id).OrderByDescending(h => h.VersionNo).FirstOrDefaultAsync();
         if (last != null)
         {
-            if (eff <= last.EffectiveDate) return BadRequest(new { error = "Ngày hiệu lực phải sau ngày hiệu lực của phiên bản trước." });
+            if (eff < last.EffectiveDate) eff = last.EffectiveDate;
             last.ExpireDate = eff;
         }
         u.EffectiveDate = eff;
@@ -156,8 +185,15 @@ public class OrgChartController(AppDbContext db, AuditService audit) : Controlle
         if (r.Classification is "STANDARD" or "FTE_PLAN") u.Classification = r.Classification;
         if (r.OfficeGroup != null) u.OfficeGroup = r.OfficeGroup;
         if (r.CostCenterCode != null) u.CostCenterCode = r.CostCenterCode;
-        if (r.TaxCode != null) u.TaxCode = r.TaxCode;
-        if (r.Address != null) u.Address = r.Address;
+        if (r.TaxCode != null) u.TaxCode = r.TaxCode.Trim();
+        if (r.Address != null) u.Address = r.Address.Trim();
+        if (r.LegalName != null) u.LegalName = r.LegalName.Trim();
+        if (r.Phone != null) u.Phone = r.Phone.Trim();
+        if (r.Email != null) u.Email = r.Email.Trim();
+        if (r.Website != null) u.Website = r.Website.Trim();
+        if (r.RepresentativeName != null) u.RepresentativeName = r.RepresentativeName.Trim();
+        if (r.OrgType != null) u.OrgType = r.OrgType.Trim();
+        if (r.NetworkId.HasValue) u.NetworkId = r.NetworkId;
         if (r.HeadName != null || r.HeadUserId != null) { u.HeadUserId = r.HeadUserId; u.HeadName = r.HeadName; }
         if (r.HeadJobTitle != null) u.HeadJobTitle = r.HeadJobTitle;
         if (r.HeadState is "Stable" or "Concurrent" or "Interim" or "Vacant") u.HeadState = r.HeadState;

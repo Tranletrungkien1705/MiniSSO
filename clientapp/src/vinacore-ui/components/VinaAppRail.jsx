@@ -37,10 +37,7 @@ export const VINACORE_RAIL_APPS = [
   { key: 'DROPSHIP', slug: 'dropshipopsvn', label: 'Dropship · DropshipOpsVN', short: 'Dropship', url: 'https://dropshipopsvn.onrender.com' },
 ];
 
-const DEFAULT_NOTIFS = [
-  { id: 'n1', level: 'info', title: 'Đồng bộ định danh MiniSSO', desc: 'Phiên đăng nhập hợp lệ 72 giờ · Có thể cập nhật ảnh đại diện & logo công ty tại MiniSSO.', href: 'https://minisso-pw2f.onrender.com/users', time: 'Vừa xong' },
-  { id: 'n2', level: 'ok',   title: 'Sơ đồ Tổ chức & Phân quyền', desc: 'Quản lý cây phòng ban, lịch sử tổ chức & logo thương hiệu tập trung.', href: 'https://minisso-pw2f.onrender.com/org-chart', time: 'Hệ thống' },
-];
+const DEFAULT_NOTIFS = [];
 
 /**
  * Thanh App Rail dọc chuẩn SkyCS (78px, xanh đậm #00703c) có Icon SVG + Nhãn tiếng Việt rõ ràng + Chuông Thông báo + Logo Công ty + Avatar User.
@@ -363,7 +360,7 @@ export function VinaAppRail({
           </div>
           <div className="vc-rail-session-info">
             <div><strong>Tổ chức:</strong> {companyName}</div>
-            <div><strong>Cơ chế bảo vệ:</strong> OIDC RS256 · Phiên bền vững 72h</div>
+            <div><strong>Cơ chế bảo vệ:</strong> Đăng nhập một lần (SSO) an toàn · Phiên 72h</div>
           </div>
           <div className="vc-rail-session-actions">
             <a className="vc-btn vc-btn-primary" href="https://minisso-pw2f.onrender.com/users">Đổi ảnh đại diện & Hồ sơ</a>

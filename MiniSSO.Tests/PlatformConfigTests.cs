@@ -33,10 +33,10 @@ public class PlatformConfigTests(MiniSsoFactory factory) : IClassFixture<MiniSso
         var cfgJson = await cfgRes.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("VinaCore Group", cfgJson.GetProperty("config").GetProperty("branding.company_name").GetString());
 
-        // 4. Active System Notifications from DB
+        // 4. Active System Notifications from DB (clean default — no fake seeded notifications)
         var notifRes = await client.GetAsync("/api/v1/system/notifications");
         Assert.Equal(HttpStatusCode.OK, notifRes.StatusCode);
         var notifList = await notifRes.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.True(notifList.GetArrayLength() >= 2);
+        Assert.Equal(JsonValueKind.Array, notifList.ValueKind);
     }
 }

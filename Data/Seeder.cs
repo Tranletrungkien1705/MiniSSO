@@ -613,6 +613,11 @@ public static class Seeder
             "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"NetworkId\" uuid NULL",
             "ALTER TABLE minisso.\"OrgUnits\" ADD COLUMN IF NOT EXISTS \"NetworkId\" uuid NULL",
             "ALTER TABLE minisso.\"OrgUnits\" ADD COLUMN IF NOT EXISTS \"LegalName\" text NULL",
+            "ALTER TABLE minisso.\"OrgUnits\" ADD COLUMN IF NOT EXISTS \"Phone\" text NULL",
+            "ALTER TABLE minisso.\"OrgUnits\" ADD COLUMN IF NOT EXISTS \"Email\" text NULL",
+            "ALTER TABLE minisso.\"OrgUnits\" ADD COLUMN IF NOT EXISTS \"Website\" text NULL",
+            "ALTER TABLE minisso.\"OrgUnits\" ADD COLUMN IF NOT EXISTS \"RepresentativeName\" text NULL",
+            "ALTER TABLE minisso.\"OrgUnits\" ADD COLUMN IF NOT EXISTS \"OrgType\" text NULL",
             // Nền tảng DB-driven: Đa ngôn ngữ, Cấu hình hệ thống, Thông báo toàn hệ
             "CREATE TABLE IF NOT EXISTS minisso.\"I18nEntries\" (\"Id\" uuid PRIMARY KEY, \"LangCode\" text NOT NULL DEFAULT 'vi', \"Namespace\" text NOT NULL DEFAULT 'common', \"Key\" text NOT NULL DEFAULT '', \"Value\" text NOT NULL DEFAULT '', \"UpdatedAtUtc\" timestamp NOT NULL DEFAULT now(), \"UpdatedBy\" text NULL)",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_I18nEntries_Lang_Ns_Key\" ON minisso.\"I18nEntries\" (\"LangCode\", \"Namespace\", \"Key\")",
@@ -669,7 +674,7 @@ public static class Seeder
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_RoleGrants_Role_Permission\" ON \"RoleGrants\" (\"Role\", \"Permission\")"
         }, ct);
         await EnsureSqliteColumnsAsync(db, "Users", new (string, string)[] { ("NetworkId", "TEXT NULL") }, ct);
-        await EnsureSqliteColumnsAsync(db, "OrgUnits", new (string, string)[] { ("NetworkId", "TEXT NULL"), ("LegalName", "TEXT NULL") }, ct);
+        await EnsureSqliteColumnsAsync(db, "OrgUnits", new (string, string)[] { ("NetworkId", "TEXT NULL"), ("LegalName", "TEXT NULL"), ("Phone", "TEXT NULL"), ("Email", "TEXT NULL"), ("Website", "TEXT NULL"), ("RepresentativeName", "TEXT NULL"), ("OrgType", "TEXT NULL") }, ct);
         await ExecuteDdlStatementsAsync(db, new[]
         {
             "CREATE TABLE IF NOT EXISTS \"I18nEntries\" (\"Id\" TEXT PRIMARY KEY, \"LangCode\" TEXT NOT NULL DEFAULT 'vi', \"Namespace\" TEXT NOT NULL DEFAULT 'common', \"Key\" TEXT NOT NULL DEFAULT '', \"Value\" TEXT NOT NULL DEFAULT '', \"UpdatedAtUtc\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \"UpdatedBy\" TEXT NULL)",
@@ -700,30 +705,16 @@ public static class Seeder
             await db.SaveChangesAsync(ct);
         }
 
-        if (!await db.SystemNotifications.AnyAsync(ct))
+        // Xóa các thông báo mẫu tự bịa trước đây (bảng SystemNotifications chỉ chứa thông báo thật do Admin tạo)
+        var fakeTitles = new[]
         {
-            db.SystemNotifications.AddRange(
-                new SystemNotification
-                {
-                    Title = "Đồng bộ định danh MiniSSO tập trung",
-                    Body = "Phiên đăng nhập hợp lệ 72 giờ · Có thể cập nhật ảnh đại diện & logo công ty trực tiếp tại MiniSSO.",
-                    Level = "info",
-                    Href = "/users",
-                    TargetApps = "*",
-                    IsActive = true,
-                    CreatedBy = "Hệ thống"
-                },
-                new SystemNotification
-                {
-                    Title = "Nền tảng Đa ngôn ngữ (VI/EN) & Cấu hình DB đã sẵn sàng",
-                    Body = "Quản trị viên có thể cập nhật URL 39 ứng dụng, từ điển VI/EN, thương hiệu và thông báo trực tiếp tại mục Cấu hình Hệ thống.",
-                    Level = "ok",
-                    Href = "/system-config",
-                    TargetApps = "*",
-                    IsActive = true,
-                    CreatedBy = "Hệ thống"
-                }
-            );
+            "Đồng bộ định danh MiniSSO tập trung",
+            "Nền tảng Đa ngôn ngữ (VI/EN) & Cấu hình DB đã sẵn sàng"
+        };
+        var fakeNotifs = await db.SystemNotifications.Where(n => fakeTitles.Contains(n.Title)).ToListAsync(ct);
+        if (fakeNotifs.Count > 0)
+        {
+            db.SystemNotifications.RemoveRange(fakeNotifs);
             await db.SaveChangesAsync(ct);
         }
 
