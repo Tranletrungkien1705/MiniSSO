@@ -22,6 +22,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<SecurityAuditLog> SecurityAuditLogs => Set<SecurityAuditLog>();
     public DbSet<EcosystemApp> EcosystemApps => Set<EcosystemApp>();
 
+    public DbSet<OrgUnit> OrgUnits => Set<OrgUnit>();
+    public DbSet<OrgUnitHistory> OrgUnitHistories => Set<OrgUnitHistory>();
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         if (Database.IsNpgsql()) b.HasDefaultSchema("minisso");
@@ -82,6 +85,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasIndex(x => x.CreatedAt);
             e.HasIndex(x => x.Severity);
         });
+        b.Entity<OrgUnit>(e => e.HasIndex(x => x.Code).IsUnique());
+        b.Entity<OrgUnitHistory>(e => e.HasIndex(x => new { x.OrgUnitId, x.VersionNo }));
         b.Entity<EcosystemApp>(e =>
         {
             e.HasIndex(x => x.Slug).IsUnique();

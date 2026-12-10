@@ -109,6 +109,14 @@ export const api = {
   revokeAllUserSessions: (userId) => req(`${base}/sessions/user/${userId}/revoke-all`, { method: 'POST' }),
   auditLogs: (params) => req(`${base}/audit-logs${qs(params)}`),
 
+  orgChart: (params) => req(`${base}/org-units/chart${qs(params)}`),
+  orgUnits: () => req(`${base}/org-units`),
+  createOrgUnit: (b) => req(`${base}/org-units`, { method: 'POST', body: b }),
+  updateOrgUnit: (id, b) => req(`${base}/org-units/${id}`, { method: 'PUT', body: b }),
+  dissolveOrgUnit: (id, b) => req(`${base}/org-units/${id}/dissolve`, { method: 'POST', body: b }),
+  orgHistory: (id) => req(`${base}/org-units/${id}/history`),
+  assignOrgUsers: (id, b) => req(`${base}/org-units/${id}/users`, { method: 'PUT', body: b }),
+
   oidc: () => req(`${base}/oidc-info`),
 
   portalApps: (scope) => req(`${base}/portal/apps${qs({ scope })}`),

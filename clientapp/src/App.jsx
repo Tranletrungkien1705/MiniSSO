@@ -9,6 +9,7 @@ import ClientsPage from './pages/ClientsPage.jsx'
 import ConsentPage from './pages/ConsentPage.jsx'
 import CustomerPortalPage from './pages/CustomerPortalPage.jsx'
 import LicensesPage from './pages/LicensesPage.jsx'
+import OrgChartFlexPage from './pages/OrgChartFlexPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import PortalPage from './pages/PortalPage.jsx'
 import PrivacyConsentPage from './pages/PrivacyConsentPage.jsx'
@@ -87,6 +88,7 @@ function AdminLayout({ authState, onLogout, exportErr }) {
         { to: '/', label: 'Tổng quan IdP', end: true },
         { to: '/clients', label: 'Tenant, Clients & Scopes' },
         { to: '/users', label: 'Người dùng & Đồng thuận NĐ 13' },
+        { to: '/org-chart', label: 'Sơ đồ Tổ chức & Lịch sử' },
         { to: '/consents', label: 'Nhật ký NĐ 13/2023' }
       ]
     },
@@ -580,6 +582,7 @@ export default function App() {
         <Route path="/" element={<AdminLayout authState={authState} exportErr={exportErr} onLogout={() => setAuthState({ loading: false, user: null })} />}>
           <Route index element={<Dashboard authState={authState} onExport={(t) => triggerExport(t, 'sso', 'minisso-tong-quan-idp')} exporting={exporting} />} />
           <Route path="users" element={<UsersPage onExport={(t) => triggerExport(t, 'users', 'minisso-nguoi-dung')} exporting={exporting} />} />
+          <Route path="org-chart" element={<OrgChartFlexPage authUser={authState.user} />} />
           <Route path="clients" element={<ClientsPage onExport={(t) => triggerExport(t, 'clients', 'minisso-oidc-clients')} exporting={exporting} />} />
           <Route path="licenses" element={<LicensesPage onExport={(t) => triggerExport(t, 'licenses', 'minisso-ban-quyen-saas')} exporting={exporting} />} />
           <Route path="security" element={<SecurityPage onExport={(t) => triggerExport(t, 'security', 'minisso-nhat-ky-an-ninh')} exporting={exporting} />} />

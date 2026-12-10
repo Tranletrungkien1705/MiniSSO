@@ -18,6 +18,7 @@ public static class Seeder
         {
             await EnsureSqliteSchemaAsync(db, ct);
         }
+        await SeedOrgAsync(db, ct);
 
         if (!await db.Licenses.AnyAsync(ct))
         {
@@ -235,6 +236,48 @@ public static class Seeder
         }
     }
 
+    /// <summary>Seed cây tổ chức 3 cấp (Tổng Công ty → 3 Khối → 4 Phòng ban) + 2 bản ghi lịch sử mẫu. Chỉ chạy khi bảng trống.</summary>
+    private static async Task SeedOrgAsync(AppDbContext db, CancellationToken ct)
+    {
+        if (await db.OrgUnits.AnyAsync(ct)) return;
+        var t0 = new DateTime(2024, 1, 1);
+        OrgUnit U(string code, string name, int lvl, Guid? parent, string head, string title, int seats, string og) => new()
+        {
+            Code = code, Name = name, ShortName = code, OrgLevel = lvl, ParentId = parent, OfficeGroup = og,
+            HeadName = head, HeadJobTitle = title, HeadState = "Stable", SeatCount = seats, CostCenterCode = "CC-" + code, EffectiveDate = t0
+        };
+        var root = U("VINACORE", "Tổng Công ty VinaCore", 1, null, "Nguyễn Văn An", "Tổng Giám đốc", 3, "Middle");
+        var kdv = U("KVH", "Khối Vận hành", 2, root.Id, "Trần Thị Bình", "Giám đốc Khối", 6, "Back");
+        var kkd = U("KKD", "Khối Kinh doanh", 2, root.Id, "Lê Minh Cường", "Giám đốc Khối", 8, "Front");
+        var kns = U("KNS", "Khối Nhân sự & Hành chính", 2, root.Id, "Phạm Thu Dung", "Giám đốc Khối", 5, "Back");
+        var p1 = U("CNTT", "Phòng Công nghệ thông tin", 3, kdv.Id, "Hoàng Quốc Huy", "Trưởng phòng", 6, "Back");
+        var p2 = U("CSKH", "Phòng Chăm sóc khách hàng", 3, kkd.Id, "Vũ Ngọc Lan", "Trưởng phòng", 8, "Front");
+        var p3 = U("BANHANG", "Phòng Bán hàng", 3, kkd.Id, "Đặng Hữu Nghĩa", "Trưởng phòng", 8, "Front");
+        var p4 = U("NHANSU", "Phòng Nhân sự", 3, kns.Id, "Bùi Thanh Mai", "Trưởng phòng", 4, "Back");
+        // Đơn vị đã đổi tên (v1 → v2) & đổi trưởng đơn vị (v1 → v2) để demo timeline.
+        var all = new[] { root, kdv, kkd, kns, p1, p2, p3, p4 };
+        db.OrgUnits.AddRange(all);
+        foreach (var u in all) db.OrgUnitHistories.Add(Snap(u, 1, "ESTABLISH", "QĐ-2024/001", t0, "Thành lập đơn vị", null, "Hệ thống"));
+        // p2: v1 tên cũ "Phòng Dịch vụ khách hàng" (2024-01-01 → 2025-06-30), v2 đổi tên từ 2025-07-01.
+        var h1 = db.OrgUnitHistories.Local.First(h => h.OrgUnitId == p2.Id);
+        h1.Name = "Phòng Dịch vụ khách hàng"; h1.ExpireDate = new DateTime(2025, 7, 1);
+        db.OrgUnitHistories.Add(Snap(p2, 2, "RENAME", "QĐ-2025/045", new DateTime(2025, 7, 1), "Chuẩn hóa tên theo mô hình CSKH", "Tên: «Phòng Dịch vụ khách hàng» → «Phòng Chăm sóc khách hàng»", "Hệ thống"));
+        // p3: v1 trưởng cũ, v2 đổi trưởng từ 2026-03-01.
+        var h3 = db.OrgUnitHistories.Local.First(h => h.OrgUnitId == p3.Id);
+        h3.HeadName = "Ngô Văn Phúc"; h3.ExpireDate = new DateTime(2026, 3, 1);
+        db.OrgUnitHistories.Add(Snap(p3, 2, "CHANGE_HEAD", "QĐ-2026/012", new DateTime(2026, 3, 1), "Luân chuyển nhân sự quản lý", "Trưởng đơn vị: «Ngô Văn Phúc» → «Đặng Hữu Nghĩa»", "Hệ thống"));
+        await db.SaveChangesAsync(ct);
+    }
+
+    internal static OrgUnitHistory Snap(OrgUnit u, int ver, string type, string? decision, DateTime eff, string? reason, string? diff, string? by) => new()
+    {
+        OrgUnitId = u.Id, VersionNo = ver, ChangeType = type, DecisionNo = decision, EffectiveDate = eff,
+        Code = u.Code, Name = u.Name, ShortName = u.ShortName, ParentId = u.ParentId, OrgLevel = u.OrgLevel, Classification = u.Classification,
+        HeadUserId = u.HeadUserId, HeadName = u.HeadName, HeadJobTitle = u.HeadJobTitle, HeadState = u.HeadState,
+        CostCenterCode = u.CostCenterCode, SeatCount = u.SeatCount, LifecycleState = u.LifecycleState,
+        Reason = reason, DiffSummary = diff, ChangedBy = by, ChangedAt = DateTime.UtcNow
+    };
+
     private static async Task UpsertGlobalAdminsAsync(AppDbContext db, CancellationToken ct)
     {
         const string kienAdminHash = "100000.vBr7V9fxjZEmA59zkOvmGA==.p6PSzQq5IdaPwnOJDXqfUoe+lSQE+Agm1+POLorDeqQ=";
@@ -364,6 +407,13 @@ public static class Seeder
             "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"LastLoginIp\" text NULL",
             "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"FailedLoginCount\" integer NOT NULL DEFAULT 0",
             "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"LockoutEndUtc\" timestamp NULL",
+            "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"OrgUnitId\" uuid NULL",
+            "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"JobTitle\" text NULL",
+            "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"EmployeeCode\" text NULL",
+            "CREATE TABLE IF NOT EXISTS minisso.\"OrgUnits\" (\"Id\" uuid PRIMARY KEY, \"Code\" text NOT NULL DEFAULT '', \"Name\" text NOT NULL DEFAULT '', \"ShortName\" text NULL, \"ParentId\" uuid NULL, \"OrgLevel\" integer NOT NULL DEFAULT 1, \"Classification\" text NOT NULL DEFAULT 'STANDARD', \"LifecycleState\" text NOT NULL DEFAULT 'Active', \"OfficeGroup\" text NULL, \"CostCenterCode\" text NULL, \"TaxCode\" text NULL, \"Address\" text NULL, \"HeadUserId\" uuid NULL, \"HeadName\" text NULL, \"HeadJobTitle\" text NULL, \"HeadState\" text NOT NULL DEFAULT 'Vacant', \"SeatCount\" integer NOT NULL DEFAULT 0, \"EffectiveDate\" timestamp NOT NULL DEFAULT now(), \"DissolvedDate\" timestamp NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_OrgUnits_Code\" ON minisso.\"OrgUnits\" (\"Code\")",
+            "CREATE TABLE IF NOT EXISTS minisso.\"OrgUnitHistories\" (\"Id\" uuid PRIMARY KEY, \"OrgUnitId\" uuid NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000', \"VersionNo\" integer NOT NULL DEFAULT 1, \"ChangeType\" text NOT NULL DEFAULT 'ESTABLISH', \"DecisionNo\" text NULL, \"EffectiveDate\" timestamp NOT NULL DEFAULT now(), \"ExpireDate\" timestamp NULL, \"Code\" text NOT NULL DEFAULT '', \"Name\" text NOT NULL DEFAULT '', \"ShortName\" text NULL, \"ParentId\" uuid NULL, \"OrgLevel\" integer NOT NULL DEFAULT 1, \"Classification\" text NOT NULL DEFAULT 'STANDARD', \"HeadUserId\" uuid NULL, \"HeadName\" text NULL, \"HeadJobTitle\" text NULL, \"HeadState\" text NOT NULL DEFAULT 'Vacant', \"CostCenterCode\" text NULL, \"SeatCount\" integer NOT NULL DEFAULT 0, \"LifecycleState\" text NOT NULL DEFAULT 'Active', \"Reason\" text NULL, \"DiffSummary\" text NULL, \"ChangedBy\" text NULL, \"ChangedAt\" timestamp NOT NULL DEFAULT now())",
+            "CREATE INDEX IF NOT EXISTS \"IX_OrgUnitHistories_OrgUnitId_VersionNo\" ON minisso.\"OrgUnitHistories\" (\"OrgUnitId\", \"VersionNo\")",
             // Clients columns
             "ALTER TABLE minisso.\"Clients\" ADD COLUMN IF NOT EXISTS \"OwnerTenantCode\" text NULL",
             "ALTER TABLE minisso.\"Clients\" ADD COLUMN IF NOT EXISTS \"AccessTokenTtlMinutes\" integer NOT NULL DEFAULT 15",
@@ -431,12 +481,16 @@ public static class Seeder
 
     private static async Task EnsureSqliteSchemaAsync(AppDbContext db, CancellationToken ct)
     {
-        await EnsureSqliteColumnsAsync(db, "Users", new (string, string)[] { ("Phone", "TEXT NULL") }, ct);
+        await EnsureSqliteColumnsAsync(db, "Users", new (string, string)[] { ("Phone", "TEXT NULL"), ("OrgUnitId", "TEXT NULL"), ("JobTitle", "TEXT NULL"), ("EmployeeCode", "TEXT NULL") }, ct);
         await EnsureSqliteColumnsAsync(db, "Clients", new (string, string)[] { ("OwnerTenantCode", "TEXT NULL"), ("AccessTokenTtlMinutes", "INTEGER NOT NULL DEFAULT 15") }, ct);
         await EnsureSqliteColumnsAsync(db, "UserSessions", new (string, string)[] { ("DeviceOsBrowser", "TEXT NULL"), ("GeoLocation", "TEXT NULL"), ("MfaVerified", "INTEGER NOT NULL DEFAULT 0") }, ct);
 
         var createStmts = new[]
         {
+            "CREATE TABLE IF NOT EXISTS \"OrgUnits\" (\"Id\" TEXT PRIMARY KEY, \"Code\" TEXT NOT NULL DEFAULT '', \"Name\" TEXT NOT NULL DEFAULT '', \"ShortName\" TEXT NULL, \"ParentId\" TEXT NULL, \"OrgLevel\" INTEGER NOT NULL DEFAULT 1, \"Classification\" TEXT NOT NULL DEFAULT 'STANDARD', \"LifecycleState\" TEXT NOT NULL DEFAULT 'Active', \"OfficeGroup\" TEXT NULL, \"CostCenterCode\" TEXT NULL, \"TaxCode\" TEXT NULL, \"Address\" TEXT NULL, \"HeadUserId\" TEXT NULL, \"HeadName\" TEXT NULL, \"HeadJobTitle\" TEXT NULL, \"HeadState\" TEXT NOT NULL DEFAULT 'Vacant', \"SeatCount\" INTEGER NOT NULL DEFAULT 0, \"EffectiveDate\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \"DissolvedDate\" TEXT NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_OrgUnits_Code\" ON \"OrgUnits\" (\"Code\")",
+            "CREATE TABLE IF NOT EXISTS \"OrgUnitHistories\" (\"Id\" TEXT PRIMARY KEY, \"OrgUnitId\" TEXT NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000', \"VersionNo\" INTEGER NOT NULL DEFAULT 1, \"ChangeType\" TEXT NOT NULL DEFAULT 'ESTABLISH', \"DecisionNo\" TEXT NULL, \"EffectiveDate\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \"ExpireDate\" TEXT NULL, \"Code\" TEXT NOT NULL DEFAULT '', \"Name\" TEXT NOT NULL DEFAULT '', \"ShortName\" TEXT NULL, \"ParentId\" TEXT NULL, \"OrgLevel\" INTEGER NOT NULL DEFAULT 1, \"Classification\" TEXT NOT NULL DEFAULT 'STANDARD', \"HeadUserId\" TEXT NULL, \"HeadName\" TEXT NULL, \"HeadJobTitle\" TEXT NULL, \"HeadState\" TEXT NOT NULL DEFAULT 'Vacant', \"CostCenterCode\" TEXT NULL, \"SeatCount\" INTEGER NOT NULL DEFAULT 0, \"LifecycleState\" TEXT NOT NULL DEFAULT 'Active', \"Reason\" TEXT NULL, \"DiffSummary\" TEXT NULL, \"ChangedBy\" TEXT NULL, \"ChangedAt\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+            "CREATE INDEX IF NOT EXISTS \"IX_OrgUnitHistories_OrgUnitId_VersionNo\" ON \"OrgUnitHistories\" (\"OrgUnitId\", \"VersionNo\")",
             "CREATE TABLE IF NOT EXISTS \"UserConsents\" (\"Id\" TEXT PRIMARY KEY, \"UserId\" TEXT NULL, \"Email\" TEXT NOT NULL DEFAULT '', \"FullName\" TEXT NOT NULL DEFAULT '', \"Phone\" TEXT NULL, \"Role\" TEXT NULL, \"SystemCode\" TEXT NOT NULL DEFAULT 'MiniSSO', \"ConsentProfileAndLogin\" INTEGER NOT NULL DEFAULT 0, \"ConsentPreferencesAndAiHistory\" INTEGER NOT NULL DEFAULT 0, \"PolicyVersion\" TEXT NOT NULL DEFAULT '2026.1', \"AcceptedAtUtc\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \"IpAddress\" TEXT NULL, \"UserAgent\" TEXT NULL, \"RevokedAtUtc\" TEXT NULL)",
             "CREATE INDEX IF NOT EXISTS \"IX_UserConsents_UserId\" ON \"UserConsents\" (\"UserId\")",
             "CREATE INDEX IF NOT EXISTS \"IX_UserConsents_Email\" ON \"UserConsents\" (\"Email\")",

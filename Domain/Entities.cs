@@ -16,6 +16,9 @@ public class AppUser
     public string? LastLoginIp { get; set; }
     public int FailedLoginCount { get; set; }
     public DateTime? LockoutEndUtc { get; set; }
+    public Guid? OrgUnitId { get; set; }
+    public string? JobTitle { get; set; }
+    public string? EmployeeCode { get; set; }
 
     public string[] RoleList => string.IsNullOrWhiteSpace(Roles)
         ? []
@@ -270,4 +273,58 @@ public class EcosystemApp
     public string? LastHealthStatus { get; set; }
     public int? LastLatencyMs { get; set; }
     public DateTime? LastCheckedAt { get; set; }
+}
+
+
+/// <summary>Đơn vị tổ chức (cây không giới hạn cấp) – trạng thái hiện hành.</summary>
+public class OrgUnit
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? ShortName { get; set; }
+    public Guid? ParentId { get; set; }
+    public int OrgLevel { get; set; } = 1;
+    public string Classification { get; set; } = "STANDARD";   // STANDARD | FTE_PLAN
+    public string LifecycleState { get; set; } = "Active";      // Active | Dissolved | Scheduled
+    public string? OfficeGroup { get; set; }                    // Front | Middle | Back
+    public string? CostCenterCode { get; set; }
+    public string? TaxCode { get; set; }
+    public string? Address { get; set; }
+    public Guid? HeadUserId { get; set; }
+    public string? HeadName { get; set; }
+    public string? HeadJobTitle { get; set; }
+    public string HeadState { get; set; } = "Vacant";           // Stable | Concurrent | Interim | Vacant
+    public int SeatCount { get; set; }
+    public DateTime EffectiveDate { get; set; } = DateTime.UtcNow.Date;
+    public DateTime? DissolvedDate { get; set; }
+}
+
+/// <summary>Lịch sử đơn vị theo thời điểm (effective dating) – lưu full snapshot mỗi phiên bản.</summary>
+public class OrgUnitHistory
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrgUnitId { get; set; }
+    public int VersionNo { get; set; }
+    public string ChangeType { get; set; } = "ESTABLISH";       // ESTABLISH|RENAME|REPARENT|CHANGE_HEAD|UPDATE_INFO|MERGE|DISSOLVE
+    public string? DecisionNo { get; set; }
+    public DateTime EffectiveDate { get; set; }
+    public DateTime? ExpireDate { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? ShortName { get; set; }
+    public Guid? ParentId { get; set; }
+    public int OrgLevel { get; set; } = 1;
+    public string Classification { get; set; } = "STANDARD";
+    public Guid? HeadUserId { get; set; }
+    public string? HeadName { get; set; }
+    public string? HeadJobTitle { get; set; }
+    public string HeadState { get; set; } = "Vacant";
+    public string? CostCenterCode { get; set; }
+    public int SeatCount { get; set; }
+    public string LifecycleState { get; set; } = "Active";
+    public string? Reason { get; set; }
+    public string? DiffSummary { get; set; }
+    public string? ChangedBy { get; set; }
+    public DateTime ChangedAt { get; set; } = DateTime.UtcNow;
 }
