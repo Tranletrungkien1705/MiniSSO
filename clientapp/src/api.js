@@ -120,6 +120,7 @@ export const api = {
   createNetwork: (b) => req('/api/org-chart/networks', { method: 'POST', body: b }),
   relationships: (params) => req(`/api/org-chart/relationships${qs(params)}`),
   createRelationship: (b) => req('/api/org-chart/relationships', { method: 'POST', body: b }),
+  updateRelationship: (id, b) => req(`/api/org-chart/relationships/${id}`, { method: 'PUT', body: b }),
   deleteRelationship: (id) => req(`/api/org-chart/relationships/${id}`, { method: 'DELETE' }),
   orgDetail: (id) => req(`/api/org-chart/units/${id}/detail`),
   rbacMatrix: () => req('/api/rbac/matrix'),

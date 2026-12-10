@@ -87,7 +87,7 @@ function AdminLayout({ authState, onLogout, exportErr }) {
   const navGroups = [
     {
       key: 'tier1',
-      icon: '🏢', label: t('menu.tier1', 'Bước 1 · Tổ chức & Tài khoản'),
+      icon: '🏢', label: t('menu.tier1', 'Tổ chức & Tài khoản'),
       items: [
         { to: '/org-chart', icon: '🗂️', label: t('menu.org_chart', 'Sơ đồ Tổ chức & Đa Mạng lưới') },
         ...(isAdmin ? [{ to: '/rbac', icon: '🧭', label: t('menu.rbac', 'Cấu hình Phân quyền') }] : []),
@@ -99,28 +99,28 @@ function AdminLayout({ authState, onLogout, exportErr }) {
     },
     {
       key: 'tier2',
-      icon: '🔐', label: t('menu.tier2', 'Bước 2 · Đăng nhập & Cổng ứng dụng'),
+      icon: '🔐', label: t('menu.tier2', 'Đăng nhập & Cổng ứng dụng'),
       items: [
-        { to: '/identity-hub', icon: '🔑', label: t('menu.identity_hub', 'Xác thực SSO, Bảo mật 2 lớp & Khóa truy cập') },
+        { to: '/identity-hub', icon: '🔑', label: t('menu.identity_hub', 'Xác thực SSO, Bảo mật 2 lớp & Khóa đăng nhập') },
         { to: '/privacy-consent', icon: '🙈', label: t('menu.privacy', 'Quyền riêng tư NĐ 13/2023') },
-        { to: '/portal', icon: '🧩', label: t('menu.portal', 'Cổng Ứng dụng (39 App)') },
+        { to: '/portal', icon: '🧩', label: t('menu.portal', 'Cổng Ứng dụng') },
         { to: '/customer', icon: '🤝', label: t('menu.customer_portal', 'Cổng Khách hàng') }
       ]
     },
     {
       key: 'tier3',
-      icon: '🛡️', label: t('menu.tier3', 'Bước 3 · Giám sát & An ninh'),
+      icon: '🛡️', label: t('menu.tier3', 'Giám sát & An ninh'),
       items: [
-        { to: '/security', icon: '🛰️', label: t('menu.security', 'Phiên, Thu hồi Token & Bảo mật') }
+        { to: '/security', icon: '🛰️', label: t('menu.security', 'Phiên đăng nhập & Bảo mật') }
       ]
     },
     {
       key: 'tier4',
-      icon: '💳', label: t('menu.tier4', 'Bước 4 · Bản quyền, Cấu hình & Báo cáo'),
+      icon: '💳', label: t('menu.tier4', 'Bản quyền, Cấu hình & Báo cáo'),
       items: [
         ...(isAdmin ? [{ to: '/system-config', icon: '🌐', label: t('menu.system_config', 'Cấu hình Hệ thống & Đa ngôn ngữ') }] : []),
         { to: '/licenses', icon: '🧾', label: t('menu.licenses', 'Bản quyền sử dụng & Hạn mức người dùng') },
-        { to: '/oidc', icon: '📈', label: t('menu.oidc', 'Báo cáo & Giám sát kết nối') }
+        { to: '/oidc', icon: '📈', label: t('menu.oidc', 'Báo cáo kết nối') }
       ]
     }
   ]
@@ -346,7 +346,7 @@ function buildSsoWorkflowSteps(d = {}) {
       id: 'sso-b3-mfa',
       stepNo: 4,
       phase: 'process',
-      title: 'Xác thực SSO, Bảo mật 2 lớp & Khóa truy cập',
+      title: 'Xác thực SSO, Bảo mật 2 lớp & Khóa đăng nhập',
       subtitle: 'Đăng nhập một lần cho mọi ứng dụng, bảo mật 2 lớp & khóa truy cập cá nhân',
       role: 'Người dùng',
       count: d.mfaUsersCount ?? 0,
@@ -358,10 +358,10 @@ function buildSsoWorkflowSteps(d = {}) {
       id: 'sso-b4-portal',
       stepNo: 5,
       phase: 'process',
-      title: 'Cổng Truy cập 39 Ứng dụng VinaCore',
-      subtitle: 'Điều hướng 1 cửa tới toàn bộ 39 ứng dụng nghiệp vụ Cloud',
+      title: `Cổng Truy cập ${d.ecosystemAppsCount ?? ''} Ứng dụng VinaCore`.replace('  ', ' '),
+      subtitle: 'Điều hướng 1 cửa tới toàn bộ ứng dụng nghiệp vụ Cloud',
       role: 'Tất cả',
-      count: d.ecosystemAppsCount ?? 39,
+      count: d.ecosystemAppsCount ?? 0,
       countLabel: 'ứng dụng',
       status: 'ok',
       route: '/portal'
@@ -395,7 +395,7 @@ function buildSsoWorkflowSteps(d = {}) {
       id: 'sso-b7-oidc',
       stepNo: 8,
       phase: 'done',
-      title: 'Báo cáo & Giám sát kết nối',
+      title: 'Báo cáo kết nối',
       subtitle: 'Kiểm tra kết nối ứng dụng & nhật ký đồng thuận',
       role: 'Quản lý',
       count: d.consentsCount ?? 0,

@@ -30,6 +30,35 @@ public class PlatformConfigController(AppDbContext db) : ControllerBase
 
     // ── 1. ĐA NGÔN NGỮ (I18N) ────────────────────────────────────────────────
 
+    [HttpGet("i18n/languages")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetLanguages(CancellationToken ct)
+    {
+        var configured = await db.SystemSettings.AsNoTracking()
+            .Where(s => s.SettingKey == "i18n.supported_langs")
+            .Select(s => s.SettingValue)
+            .FirstOrDefaultAsync(ct);
+
+        var dbLangs = await db.I18nEntries.AsNoTracking()
+            .Select(x => x.LangCode)
+            .Distinct()
+            .ToListAsync(ct);
+
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            foreach (var part in configured.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                if (part.Length is >= 2 and <= 10) set.Add(part.ToLowerInvariant());
+        }
+        foreach (var l in dbLangs)
+            if (!string.IsNullOrWhiteSpace(l)) set.Add(l.Trim().ToLowerInvariant());
+        if (set.Count == 0) { set.Add("vi"); set.Add("en"); }
+
+        var ordered = set.OrderBy(x => x == "vi" ? 0 : x == "en" ? 1 : 2).ThenBy(x => x).ToList();
+        Response.Headers.CacheControl = "public, max-age=60";
+        return Ok(new { languages = ordered, defaultLang = ordered.Contains("vi") ? "vi" : ordered[0] });
+    }
+
     [HttpGet("i18n/{lang}")]
     [AllowAnonymous]
     public async Task<IActionResult> GetDictionary(string lang, [FromQuery] string? ns, CancellationToken ct)

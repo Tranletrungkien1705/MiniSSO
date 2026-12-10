@@ -168,7 +168,7 @@ export default function ClientsPage({ onExport, exporting }) {
                       <td className="mono">{c.clientId}</td>
                       <td>{c.name}</td>
                       <td>
-                        <span className="pill">{c.ownerTenantCode || 'GLOBAL'}</span>{' '}
+                        <span className="pill">{c.ownerTenantCode || 'Toàn hệ thống'}</span>{' '}
                         <span className="muted" style={{ fontSize: 12 }}>{c.accessTokenTtlMinutes || 15}p</span>
                       </td>
                       <td><span className="pill">{c.isPublic ? 'Công khai' : 'Bảo mật'}</span></td>
@@ -313,7 +313,7 @@ export default function ClientsPage({ onExport, exporting }) {
                             onClick={async () => {
                               if (!window.confirm(`Xóa tổ chức '${t.tenantCode}'?`)) return
                               await api.deleteTenant(t.id)
-                              setMsg({ ok: true, text: `Đã xóa tenant ${t.tenantCode}.` })
+                              setMsg({ ok: true, text: `Đã xóa công ty ${t.tenantCode}.` })
                               loadTenants()
                             }}
                           >
@@ -340,7 +340,7 @@ export default function ClientsPage({ onExport, exporting }) {
       {showCreate && (
         <ClientModal
           onClose={() => setShowCreate(false)}
-          onSaved={() => { setShowCreate(false); setMsg({ ok: true, text: 'Đã đăng ký client OAuth mới.' }); loadClients() }}
+          onSaved={(created) => { setShowCreate(false); setMsg({ ok: true, text: 'Đã đăng ký ứng dụng kết nối mới.' }); if (created) setRotatedSecret(created); loadClients() }}
         />
       )}
       {editClient && (
@@ -392,7 +392,7 @@ function ClientModal({ client, onClose, onSaved }) {
   const [f, setF] = useState({
     clientId: client?.clientId || '',
     name: client?.name || '',
-    ownerTenantCode: client?.ownerTenantCode || 'VINACORE',
+    ownerTenantCode: client?.ownerTenantCode || '',
     accessTokenTtlMinutes: client?.accessTokenTtlMinutes || 15,
     appCategory: client?.appCategory || '',
     redirectUris: client?.redirectUris || '',
@@ -417,6 +417,8 @@ function ClientModal({ client, onClose, onSaved }) {
         await api.updateClient(client.id, payload)
       } else {
         await api.createClient(payload)
+        onSaved(payload.secret ? { clientId: payload.clientId, secret: payload.secret } : undefined)
+        return
       }
       onSaved()
     } catch (e) {
@@ -436,7 +438,7 @@ function ClientModal({ client, onClose, onSaved }) {
         </Field>
       </div>
       <div className="row">
-        <Field label="Công ty sở hữu">
+        <Field label="Mã công ty sở hữu (để trống = toàn hệ thống)">
           <input value={f.ownerTenantCode} onChange={(e) => up('ownerTenantCode', e.target.value)} />
         </Field>
         <Field label="Access Token TTL (phút)">

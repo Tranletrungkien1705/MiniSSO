@@ -1,12 +1,17 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 const STORAGE_LANG_KEY = 'vc_lang';
-const CACHE_PREFIX = 'vc_i18n_cache_v1_';
-const CONFIG_CACHE_KEY = 'vc_sys_config_cache_v1';
+const CACHE_PREFIX = 'vc_i18n_cache_v2_';
+const CONFIG_CACHE_KEY = 'vc_sys_config_cache_v2';
+const LANGS_CACHE_KEY = 'vc_i18n_langs_cache_v2';
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const DEFAULT_SSO_ORIGIN =
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SSO_ORIGIN) ||
+  'https://minisso-pw2f.onrender.com';
 
 const I18nContext = createContext({
   lang: 'vi',
+  languages: ['vi', 'en'],
   setLang: () => {},
   t: (_key, fallback) => fallback || '',
   config: {},
@@ -16,25 +21,41 @@ const I18nContext = createContext({
 function resolveSsoApiOrigin(ssoOrigin) {
   if (ssoOrigin) return String(ssoOrigin).replace(/\/+$/, '');
   if (typeof window !== 'undefined') {
+    if (window.__VINACORE_CONFIG__?.ssoBaseUrl) {
+      return String(window.__VINACORE_CONFIG__.ssoBaseUrl).replace(/\/+$/, '');
+    }
     const h = window.location.hostname;
     const isLocalSso = (h === '127.0.0.1' || h === 'localhost') && window.location.port === '5099';
     if (h.includes('minisso') || isLocalSso) return '';
   }
-  return 'https://minisso-pw2f.onrender.com';
+  return DEFAULT_SSO_ORIGIN;
 }
 
 export function VinaI18nProvider({ children, ssoOrigin = '', defaultLang = 'vi' }) {
   const [lang, setLangState] = useState(() => {
     try {
-      const saved = window.localStorage.getItem(STORAGE_LANG_KEY);
-      if (saved === 'vi' || saved === 'en') return saved;
+      const saved = (window.localStorage.getItem(STORAGE_LANG_KEY) || '').trim().toLowerCase();
+      if (/^[a-z]{2,8}(-[a-z]{2,4})?$/.test(saved)) return saved;
     } catch {}
     return defaultLang;
   });
 
+  const [languages, setLanguages] = useState(() => {
+    try {
+      const raw = window.sessionStorage.getItem(LANGS_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.ts && Date.now() - parsed.ts < CACHE_TTL_MS && Array.isArray(parsed.languages) && parsed.languages.length > 0) {
+          return parsed.languages;
+        }
+      }
+    } catch {}
+    return ['vi', 'en'];
+  });
+
   const [messages, setMessages] = useState(() => {
     try {
-      const savedLang = window.localStorage.getItem(STORAGE_LANG_KEY) || defaultLang;
+      const savedLang = (window.localStorage.getItem(STORAGE_LANG_KEY) || defaultLang).trim().toLowerCase();
       const raw = window.sessionStorage.getItem(CACHE_PREFIX + savedLang);
       if (raw) {
         const parsed = JSON.parse(raw);
@@ -62,7 +83,23 @@ export function VinaI18nProvider({ children, ssoOrigin = '', defaultLang = 'vi' 
   const base = resolveSsoApiOrigin(ssoOrigin);
 
   const loadAll = useCallback(async (targetLang, bypassCache = false) => {
-    const code = targetLang === 'en' ? 'en' : 'vi';
+    const code = /^[a-z]{2,8}(-[a-z]{2,4})?$/i.test(String(targetLang || ''))
+      ? String(targetLang).trim().toLowerCase()
+      : 'vi';
+
+    try {
+      const resLangs = await fetch(`${base}/api/v1/i18n/languages`, { credentials: 'omit' });
+      if (resLangs.ok) {
+        const dataL = await resLangs.json();
+        if (Array.isArray(dataL?.languages) && dataL.languages.length > 0) {
+          setLanguages(dataL.languages);
+          try {
+            window.sessionStorage.setItem(LANGS_CACHE_KEY, JSON.stringify({ ts: Date.now(), languages: dataL.languages }));
+          } catch {}
+        }
+      }
+    } catch {}
+
     try {
       if (!bypassCache) {
         const cached = window.sessionStorage.getItem(CACHE_PREFIX + code);
@@ -73,7 +110,7 @@ export function VinaI18nProvider({ children, ssoOrigin = '', defaultLang = 'vi' 
           }
         }
       }
-      const res = await fetch(`${base}/api/v1/i18n/${code}`, { credentials: 'omit' });
+      const res = await fetch(`${base}/api/v1/i18n/${encodeURIComponent(code)}`, { credentials: 'omit' });
       if (res.ok) {
         const data = await res.json();
         if (data && data.messages) {
@@ -105,19 +142,20 @@ export function VinaI18nProvider({ children, ssoOrigin = '', defaultLang = 'vi' 
   }, [lang, loadAll]);
 
   const setLang = useCallback((nextLang) => {
-    const code = nextLang === 'en' ? 'en' : 'vi';
+    const code = String(nextLang || 'vi').trim().toLowerCase();
+    if (!/^[a-z]{2,8}(-[a-z]{2,4})?$/.test(code)) return;
     setLangState(code);
     try { window.localStorage.setItem(STORAGE_LANG_KEY, code); } catch {}
   }, []);
 
   const refreshI18n = useCallback(async () => {
     try {
-      window.sessionStorage.removeItem(CACHE_PREFIX + 'vi');
-      window.sessionStorage.removeItem(CACHE_PREFIX + 'en');
+      window.sessionStorage.removeItem(LANGS_CACHE_KEY);
       window.sessionStorage.removeItem(CONFIG_CACHE_KEY);
+      languages.forEach((l) => window.sessionStorage.removeItem(CACHE_PREFIX + l));
     } catch {}
     await loadAll(lang, true);
-  }, [lang, loadAll]);
+  }, [lang, languages, loadAll]);
 
   const t = useCallback((key, fallback = '') => {
     if (key && messages && Object.prototype.hasOwnProperty.call(messages, key) && messages[key]) {
@@ -126,7 +164,7 @@ export function VinaI18nProvider({ children, ssoOrigin = '', defaultLang = 'vi' 
     return fallback || key || '';
   }, [messages]);
 
-  const value = useMemo(() => ({ lang, setLang, t, config, refreshI18n }), [lang, setLang, t, config, refreshI18n]);
+  const value = useMemo(() => ({ lang, languages, setLang, t, config, refreshI18n }), [lang, languages, setLang, t, config, refreshI18n]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
@@ -135,10 +173,37 @@ export function useVinaI18n() {
 }
 
 /**
- * Nút chuyển ngôn ngữ VI / EN gắn trực tiếp lên Topbar (dùng chung cho toàn bộ 39 ứng dụng).
+ * Nút chuyển ngôn ngữ ĐỘNG đọc trực tiếp từ DB MiniSSO (hỗ trợ thêm bất kỳ ngôn ngữ nào: VI, EN, ZH, JA, KO...).
  */
 export function VinaLanguageSwitcher({ style = null }) {
-  const { lang, setLang } = useVinaI18n();
+  const { lang, languages, setLang } = useVinaI18n();
+  const list = Array.isArray(languages) && languages.length > 0 ? languages : ['vi', 'en'];
+
+  if (list.length > 3) {
+    return (
+      <select
+        aria-label="Chọn ngôn ngữ / Select language"
+        value={lang}
+        onChange={(e) => setLang(e.target.value)}
+        style={{
+          border: '1px solid #cbd5e1',
+          borderRadius: 8,
+          background: '#f8fafc',
+          color: '#0f172a',
+          padding: '4px 8px',
+          fontSize: 12,
+          fontWeight: 700,
+          cursor: 'pointer',
+          ...(style || {}),
+        }}
+      >
+        {list.map((code) => (
+          <option key={code} value={code}>{code.toUpperCase()}</option>
+        ))}
+      </select>
+    );
+  }
+
   return (
     <div
       role="group"
@@ -155,38 +220,25 @@ export function VinaLanguageSwitcher({ style = null }) {
         ...(style || {}),
       }}
     >
-      <button
-        type="button"
-        onClick={() => setLang('vi')}
-        aria-pressed={lang === 'vi'}
-        style={{
-          border: 'none',
-          padding: '5px 9px',
-          cursor: 'pointer',
-          background: lang === 'vi' ? '#0f766e' : 'transparent',
-          color: lang === 'vi' ? '#ffffff' : '#334155',
-          fontWeight: 700,
-          fontSize: 12,
-        }}
-      >
-        VI
-      </button>
-      <button
-        type="button"
-        onClick={() => setLang('en')}
-        aria-pressed={lang === 'en'}
-        style={{
-          border: 'none',
-          padding: '5px 9px',
-          cursor: 'pointer',
-          background: lang === 'en' ? '#0f766e' : 'transparent',
-          color: lang === 'en' ? '#ffffff' : '#334155',
-          fontWeight: 700,
-          fontSize: 12,
-        }}
-      >
-        EN
-      </button>
+      {list.map((code) => (
+        <button
+          key={code}
+          type="button"
+          onClick={() => setLang(code)}
+          aria-pressed={lang === code}
+          style={{
+            border: 'none',
+            padding: '5px 9px',
+            cursor: 'pointer',
+            background: lang === code ? '#0f766e' : 'transparent',
+            color: lang === code ? '#ffffff' : '#334155',
+            fontWeight: 700,
+            fontSize: 12,
+          }}
+        >
+          {code.toUpperCase()}
+        </button>
+      ))}
     </div>
   );
 }

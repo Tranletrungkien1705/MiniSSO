@@ -4,7 +4,7 @@ import { Flash } from '../components/Ui'
 import { useVinaI18n } from '../vinacore-ui'
 
 export default function SystemConfigPage() {
-  const { t, refreshI18n } = useVinaI18n()
+  const { t, languages, refreshI18n } = useVinaI18n()
   const [tab, setTab] = useState('i18n')
   const [msg, setMsg] = useState(null)
 
@@ -12,6 +12,7 @@ export default function SystemConfigPage() {
   const [entries, setEntries] = useState([])
   const [langFilter, setLangFilter] = useState('')
   const [qFilter, setQFilter] = useState('')
+  const [newLangCode, setNewLangCode] = useState('')
   const [i18nForm, setI18nForm] = useState({ langCode: 'vi', namespace: 'common', key: '', value: '' })
 
   // Tab 2: SystemSettings
@@ -48,6 +49,23 @@ export default function SystemConfigPage() {
     else if (tab === 'config') loadSettings()
     else if (tab === 'notifs') loadNotifs()
   }, [tab, langFilter])
+
+  const addNewLanguage = async (e) => {
+    e.preventDefault()
+    const code = newLangCode.trim().toLowerCase()
+    if (!/^[a-z]{2,8}(-[a-z]{2,4})?$/.test(code)) {
+      setMsg({ ok: false, text: 'Mã ngôn ngữ không hợp lệ (vd: zh, ja, ko, fr, th).' })
+      return
+    }
+    try {
+      const merged = Array.from(new Set([...(languages || ['vi', 'en']), code])).join(',')
+      await api.upsertSystemSetting({ groupCode: 'i18n', settingKey: 'i18n.supported_langs', settingValue: merged, description: 'Danh sách mã ngôn ngữ đang bật', isPublic: true })
+      setNewLangCode('')
+      setI18nForm((f) => ({ ...f, langCode: code }))
+      setMsg({ ok: true, text: `Đã thêm ngôn ngữ mới [${code.toUpperCase()}] vào hệ thống.` })
+      await refreshI18n()
+    } catch (err) { setMsg({ ok: false, text: err.message }) }
+  }
 
   const saveI18n = async (e) => {
     e.preventDefault()
@@ -129,22 +147,27 @@ export default function SystemConfigPage() {
 
       {tab === 'i18n' && (
         <div className="card">
+          <form onSubmit={addNewLanguage} className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 12, paddingBottom: 12, borderBottom: '1px solid #e2e8f0', alignItems: 'center' }}>
+            <strong>Ngôn ngữ đang bật ({(languages || ['vi', 'en']).length}):</strong>
+            {(languages || ['vi', 'en']).map((c) => <span key={c} className="pill">{c.toUpperCase()}</span>)}
+            <input value={newLangCode} onChange={(e) => setNewLangCode(e.target.value)} placeholder="Thêm mã (vd: zh, ja, ko, fr)" style={{ width: 190 }} />
+            <button type="submit" className="btn sm">+ Thêm ngôn ngữ</button>
+          </form>
+
           <form onSubmit={saveI18n} className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-            <select value={i18nForm.langCode} onChange={(e) => setI18nForm({ ...i18nForm, langCode: e.target.value })} style={{ width: 90 }}>
-              <option value="vi">VI</option>
-              <option value="en">EN</option>
+            <select value={i18nForm.langCode} onChange={(e) => setI18nForm({ ...i18nForm, langCode: e.target.value })} style={{ width: 95 }}>
+              {(languages || ['vi', 'en']).map((c) => <option key={c} value={c}>{c.toUpperCase()}</option>)}
             </select>
-            <input value={i18nForm.namespace} onChange={(e) => setI18nForm({ ...i18nForm, namespace: e.target.value })} placeholder="Namespace (menu/common)" style={{ width: 150 }} />
-            <input value={i18nForm.key} onChange={(e) => setI18nForm({ ...i18nForm, key: e.target.value })} placeholder="Key (vd: menu.overview)" style={{ width: 200 }} required />
+            <input value={i18nForm.namespace} onChange={(e) => setI18nForm({ ...i18nForm, namespace: e.target.value })} placeholder="Namespace (menu/common/invoice)" style={{ width: 180 }} />
+            <input value={i18nForm.key} onChange={(e) => setI18nForm({ ...i18nForm, key: e.target.value })} placeholder="Key (vd: invoice.title)" style={{ width: 200 }} required />
             <input value={i18nForm.value} onChange={(e) => setI18nForm({ ...i18nForm, value: e.target.value })} placeholder="Nội dung hiển thị..." style={{ flex: 1, minWidth: 220 }} required />
             <button type="submit" className="btn">{t('common.save', 'Lưu thay đổi')}</button>
           </form>
 
           <div className="row" style={{ gap: 8, marginBottom: 10 }}>
-            <select value={langFilter} onChange={(e) => setLangFilter(e.target.value)} style={{ width: 120 }}>
-              <option value="">Tất cả (VI+EN)</option>
-              <option value="vi">Tiếng Việt (VI)</option>
-              <option value="en">English (EN)</option>
+            <select value={langFilter} onChange={(e) => setLangFilter(e.target.value)} style={{ width: 150 }}>
+              <option value="">Tất cả ngôn ngữ</option>
+              {(languages || ['vi', 'en']).map((c) => <option key={c} value={c}>{c.toUpperCase()}</option>)}
             </select>
             <input value={qFilter} onChange={(e) => setQFilter(e.target.value)} placeholder={t('common.search', 'Tìm kiếm...')} style={{ flex: 1 }} />
             <button type="button" className="btn ghost" onClick={loadI18n}>Lọc</button>

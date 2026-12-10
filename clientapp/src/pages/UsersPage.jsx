@@ -209,7 +209,8 @@ function UserModal({ user, onClose, onSaved, onRefresh }) {
   const save = async () => {
     try {
       if (!f.email.trim()) { setErr('Vui lòng nhập email.'); return }
-      if (!isEdit && f.password.trim().length < 6) { setErr('Mật khẩu tối thiểu 6 ký tự.'); return }
+      if (!isEdit && !f.password.trim()) { setErr('Vui lòng nhập mật khẩu.'); return }
+      // Chính sách độ mạnh mật khẩu do máy chủ quyết định; lỗi trả về sẽ hiển thị ở đây.
       if (isEdit) {
         await api.updateUser(user.id, { email: f.email, fullName: f.fullName, roles: f.roles, tenant: f.tenant, isActive: f.isActive })
       } else {
@@ -233,7 +234,7 @@ function UserModal({ user, onClose, onSaved, onRefresh }) {
         <Field label="Họ tên"><input value={f.fullName} onChange={(e) => up('fullName', e.target.value)} /></Field>
       </div>
       {!isEdit && (
-        <Field label="Mật khẩu * (tối thiểu 6 ký tự)">
+        <Field label="Mật khẩu *">
           <input type="password" value={f.password} onChange={(e) => up('password', e.target.value)} />
         </Field>
       )}

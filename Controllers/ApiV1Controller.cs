@@ -1035,8 +1035,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         var targetBase = app.Url.TrimEnd('/');
         var healthPath = string.IsNullOrWhiteSpace(app.HealthPath) ? "/healthz" : app.HealthPath;
         var targetUrl = $"{targetBase}{healthPath}";
-        var edgeProbeUrl = Environment.GetEnvironmentVariable("EDGE_PORTAL_PING_URL")
-            ?? "https://vinacore-edge-gateway.kientlt59.workers.dev/edge/portal-ping";
+        var edgeProbeUrl = Environment.GetEnvironmentVariable("EDGE_PORTAL_PING_URL") ?? string.Empty;
 
         var started = System.Diagnostics.Stopwatch.StartNew();
         try

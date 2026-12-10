@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { Badge, Flash, RowDetail, dblRow } from '../components/Ui'
-import { VinaAvatar, VinaImageUploader } from '../vinacore-ui/index.js'
+import { VinaAvatar, VinaImageUploader, useVinaI18n } from '../vinacore-ui/index.js'
 
 const REL_LABEL = { PARENT_SUBSIDIARY: 'Công ty mẹ - con', DISTRIBUTOR: 'Đại lý phân phối', JOINT_VENTURE: 'Liên doanh' }
+const LIFECYCLE_LABEL = { Dissolved: 'Đã giải thể', Scheduled: 'Sắp hiệu lực', Active: 'Đang hoạt động' }
 const ORG_TYPE = { TapDoan: 'Tập đoàn / Công ty mẹ', CongTyCon: 'Công ty con', ChiNhanh: 'Chi nhánh', DaiLy: 'Đại lý / Đối tác', PhongBan: 'Phòng ban / Khối' }
 const CHANGE_TYPE = { ESTABLISH: 'Thành lập', RENAME: 'Đổi tên', REPARENT: 'Đổi cấp trên', CHANGE_HEAD: 'Đổi trưởng đơn vị', UPDATE_INFO: 'Cập nhật thông tin', MERGE: 'Sáp nhập', DISSOLVE: 'Giải thể' }
 const TABS = [['info', 'Thông tin & Logo'], ['rel', 'Công ty con & Quan hệ liên kết'], ['staff', 'Nhân sự'], ['hist', 'Lịch sử Tổ chức']]
@@ -11,6 +12,7 @@ const d10 = (s) => (s ? String(s).slice(0, 10) : '—')
 
 /** Màn chi tiết Tổ chức (mở bằng double-click) – 4 tab, cho phép sửa trực tiếp hồ sơ doanh nghiệp. */
 export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) {
+  const { t: tr } = useVinaI18n()
   const [d, setD] = useState(null)
   const [tab, setTab] = useState('info')
   const [msg, setMsg] = useState(null)
@@ -29,11 +31,16 @@ export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) 
     e.preventDefault()
     try {
       const out = rf.dir === 'OUT'
-      await api.createRelationship({
+      const common = {
+        ownershipPercent: rf.ownershipPercent === '' ? null : Number(rf.ownershipPercent), note: rf.note,
+        effectiveDate: rf.effectiveDate || null, expireDate: rf.expireDate || null
+      }
+      if (rf.id) await api.updateRelationship(rf.id, common)
+      else await api.createRelationship({
         networkId: rf.networkId, sourceOrgId: out ? unitId : rf.otherId, targetOrgId: out ? rf.otherId : unitId,
-        relationType: rf.relationType, ownershipPercent: rf.ownershipPercent === '' ? null : Number(rf.ownershipPercent), note: rf.note
+        relationType: rf.relationType, ...common
       })
-      setRf(null); setMsg({ ok: true, text: 'Đã thêm quan hệ liên kết.' }); load()
+      setRf(null); setMsg({ ok: true, text: rf.id ? 'Đã cập nhật quan hệ liên kết.' : 'Đã thêm quan hệ liên kết.' }); load()
     } catch (err) { setMsg({ ok: false, text: err.message }) }
   }
   const delRel = async (id) => {
@@ -159,7 +166,7 @@ export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) 
                     <div><dt>Trưởng đơn vị</dt><dd>{u.headName || '—'}{u.headJobTitle ? ` · ${u.headJobTitle}` : ''}</dd></div>
                     <div><dt>Mã trung tâm chi phí</dt><dd>{u.costCenterCode || '—'}</dd></div>
                     <div><dt>Định biên</dt><dd>{d.users.length} / {u.seatCount}</dd></div>
-                    <div><dt>Trạng thái</dt><dd>{u.lifecycleState === 'Dissolved' ? 'Đã giải thể' : u.lifecycleState === 'Scheduled' ? 'Sắp hiệu lực' : 'Đang hoạt động'}</dd></div>
+                    <div><dt>Trạng thái</dt><dd>{tr(`org.lifecycle.${u.lifecycleState}`, LIFECYCLE_LABEL[u.lifecycleState] || 'Đang hoạt động')}</dd></div>
                     <div><dt>Hiệu lực từ</dt><dd>{d10(u.effectiveDate)}</dd></div>
                   </dl>
                 )}
@@ -170,12 +177,12 @@ export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) 
               <>
                 <h3 style={{ margin: '4px 0 6px', fontSize: 14 }}>Công ty con / đơn vị trực thuộc ({d.children.length})</h3>
                 <div className="table-wrap"><table><thead><tr><th>Mã</th><th>Tên</th><th>MST</th><th>Trạng thái</th></tr></thead><tbody>
-                  {d.children.map((c) => <tr key={c.id} {...dblRow(setSub, c)}><td className="mono">{c.code}</td><td>{c.name}</td><td>{c.taxCode || '—'}</td><td>{c.lifecycleState}</td></tr>)}
+                  {d.children.map((c) => <tr key={c.id} {...dblRow(setSub, c)}><td className="mono">{c.code}</td><td>{c.name}</td><td>{c.taxCode || '—'}</td><td>{tr(`org.lifecycle.${c.lifecycleState}`, LIFECYCLE_LABEL[c.lifecycleState] || c.lifecycleState)}</td></tr>)}
                   {d.children.length === 0 && <tr><td colSpan={4} className="muted">Không có đơn vị trực thuộc.</td></tr>}
                 </tbody></table></div>
                 <div className="row" style={{ alignItems: 'center', margin: '14px 0 6px' }}>
                   <h3 style={{ margin: 0, fontSize: 14, flex: 1 }}>Quan hệ liên kết ({d.relationships.length})</h3>
-                  {isAdmin && <button type="button" className="btn sm" style={{ flex: 'none' }} onClick={() => setRf({ dir: 'OUT', networkId: d.network?.id || nets[0]?.id || '', otherId: '', relationType: 'PARENT_SUBSIDIARY', ownershipPercent: '', note: '' })}>+ Thêm quan hệ</button>}
+                  {isAdmin && <button type="button" className="btn sm" style={{ flex: 'none' }} onClick={() => setRf({ dir: 'OUT', networkId: d.network?.id || nets[0]?.id || '', otherId: '', relationType: 'PARENT_SUBSIDIARY', ownershipPercent: '', note: '', effectiveDate: new Date().toISOString().slice(0, 10), expireDate: '' })}>+ Thêm quan hệ</button>}
                 </div>
                 <div className="table-wrap"><table><thead><tr><th>Loại</th><th>Chiều</th><th>Tổ chức liên kết</th><th>Mạng lưới</th><th>Sở hữu</th><th>Hiệu lực</th><th /></tr></thead><tbody>
                   {d.relationships.map((r) => (
@@ -185,7 +192,9 @@ export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) 
                       <td>{r.otherName}</td><td>{r.networkName}</td>
                       <td>{r.ownershipPercent != null ? `${r.ownershipPercent}%` : '—'}</td>
                       <td className="muted">{d10(r.effectiveDate)}{r.expireDate ? ` → ${d10(r.expireDate)}` : ''}</td>
-                      <td className="right">{isAdmin && <button type="button" className="btn danger sm" onClick={() => delRel(r.id)}>Xóa</button>}</td>
+                      <td className="right">{isAdmin && <>
+                        <button type="button" className="btn gray sm" onClick={() => setRf({ id: r.id, dir: r.direction, networkId: r.networkId, otherId: r.otherId, relationType: r.relationType, ownershipPercent: r.ownershipPercent ?? '', note: r.note || '', effectiveDate: d10(r.effectiveDate) === '—' ? '' : d10(r.effectiveDate), expireDate: d10(r.expireDate) === '—' ? '' : d10(r.expireDate) })}>Sửa</button>{' '}
+                        <button type="button" className="btn danger sm" onClick={() => delRel(r.id)}>Xóa</button></>}</td>
                     </tr>
                   ))}
                   {d.relationships.length === 0 && <tr><td colSpan={7} className="muted">Chưa có quan hệ liên kết.</td></tr>}
@@ -197,6 +206,8 @@ export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) 
                     <div><label>Tổ chức liên kết *</label><select required value={rf.otherId} onChange={(e) => setRf({ ...rf, otherId: e.target.value })}><option value="">— Chọn —</option>{orgs.filter((o) => o.id !== unitId).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></div>
                     <div><label>Mạng lưới *</label><select required value={rf.networkId} onChange={(e) => setRf({ ...rf, networkId: e.target.value })}>{nets.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}</select></div>
                     <div><label>Tỷ lệ sở hữu (%)</label><input type="number" min="0" max="100" step="0.01" value={rf.ownershipPercent} onChange={(e) => setRf({ ...rf, ownershipPercent: e.target.value })} /></div>
+                    <div><label>Hiệu lực từ</label><input type="date" value={rf.effectiveDate || ''} onChange={(e) => setRf({ ...rf, effectiveDate: e.target.value })} /></div>
+                    <div><label>Hết hạn</label><input type="date" value={rf.expireDate || ''} onChange={(e) => setRf({ ...rf, expireDate: e.target.value })} /></div>
                     <div><label>Ghi chú</label><input value={rf.note} onChange={(e) => setRf({ ...rf, note: e.target.value })} /></div>
                     <div style={{ gridColumn: '1 / -1' }}><button className="btn sm">Lưu quan hệ</button> <button type="button" className="btn gray sm" onClick={() => setRf(null)}>Hủy</button></div>
                   </form>

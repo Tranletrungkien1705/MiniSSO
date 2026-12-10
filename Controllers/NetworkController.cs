@@ -80,6 +80,23 @@ public class NetworkController(AppDbContext db, ScopeService scope, AuditService
         return Ok(rel);
     }
 
+    [HttpPut("api/org-chart/relationships/{id:guid}"), Authorize(Roles = AdminRoles)]
+    public async Task<IActionResult> UpdateRelationship(Guid id, [FromBody] RelationReq r)
+    {
+        var rel = await db.OrgRelationships.FindAsync(id);
+        if (rel == null) return NotFound(new { error = "Không tìm thấy quan hệ." });
+        if (r.OwnershipPercent is < 0 or > 100) return BadRequest(new { error = "Tỷ lệ sở hữu phải từ 0 đến 100." });
+        var eff = (r.EffectiveDate ?? rel.EffectiveDate).Date;
+        if (r.ExpireDate != null && r.ExpireDate <= eff) return BadRequest(new { error = "Ngày hết hạn phải sau ngày hiệu lực." });
+        rel.OwnershipPercent = r.OwnershipPercent;
+        rel.EffectiveDate = eff;
+        rel.ExpireDate = r.ExpireDate;
+        rel.Note = r.Note;
+        audit.Add("ORG_REL_UPDATED", "OrgRelationship", id.ToString(), "INFO", "Cập nhật quan hệ tổ chức.");
+        await db.SaveChangesAsync();
+        return Ok(rel);
+    }
+
     [HttpDelete("api/org-chart/relationships/{id:guid}"), Authorize(Roles = AdminRoles)]
     public async Task<IActionResult> DeleteRelationship(Guid id)
     {

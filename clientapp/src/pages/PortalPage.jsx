@@ -480,7 +480,7 @@ export default function PortalPage({ authUser = null }) {
                         Sửa URL
                       </button>
                     )}
-                    <a className="vp-btn primary sm open" href={a.url} target="_blank" rel="noopener noreferrer">
+                    <a className="vp-btn primary sm open" href={/^https:\/\//i.test(String(a.url || '').trim()) ? a.url.trim() : undefined} aria-disabled={!/^https:\/\//i.test(String(a.url || '').trim())} target="_blank" rel="noopener noreferrer">
                       Mở ứng dụng ↗
                     </a>
                   </div>

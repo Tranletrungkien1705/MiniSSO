@@ -36,7 +36,7 @@ public class ExportController(ISsoExportService exportService) : ControllerBase
     public async Task<IActionResult> ExportPortalExcel(CancellationToken ct)
     {
         var bytes = await exportService.ExportScopedExcelAsync("portal", ct);
-        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"vinacore-portal-39-apps-{DateTime.UtcNow:yyyyMMdd}.xlsx");
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"vinacore-portal-apps-{DateTime.UtcNow:yyyyMMdd}.xlsx");
     }
 
     [HttpGet("portal.pdf")]
@@ -45,13 +45,14 @@ public class ExportController(ISsoExportService exportService) : ControllerBase
     public async Task<IActionResult> ExportPortalPdf(CancellationToken ct)
     {
         var bytes = await exportService.ExportScopedPdfAsync("portal", ct);
-        return File(bytes, "application/pdf", $"vinacore-portal-39-apps-{DateTime.UtcNow:yyyyMMdd}.pdf");
+        return File(bytes, "application/pdf", $"vinacore-portal-apps-{DateTime.UtcNow:yyyyMMdd}.pdf");
     }
 
     [HttpGet("{scope}.xlsx")]
     [Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")]
     public async Task<IActionResult> ExportScopedExcel(string scope, CancellationToken ct)
     {
+        if (!IsValidScope(scope)) return BadRequest(new { error = "invalid_scope", message = "Phạm vi báo cáo không hợp lệ." });
         var safe = NormalizeScope(scope);
         var bytes = await exportService.ExportScopedExcelAsync(safe, ct);
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"minisso-{safe}-{DateTime.UtcNow:yyyyMMdd}.xlsx");
@@ -61,10 +62,14 @@ public class ExportController(ISsoExportService exportService) : ControllerBase
     [Produces("application/pdf")]
     public async Task<IActionResult> ExportScopedPdf(string scope, CancellationToken ct)
     {
+        if (!IsValidScope(scope)) return BadRequest(new { error = "invalid_scope", message = "Phạm vi báo cáo không hợp lệ." });
         var safe = NormalizeScope(scope);
         var bytes = await exportService.ExportScopedPdfAsync(safe, ct);
         return File(bytes, "application/pdf", $"minisso-{safe}-{DateTime.UtcNow:yyyyMMdd}.pdf");
     }
+
+    private static bool IsValidScope(string? scope) => (scope ?? "").Trim().ToLowerInvariant() is
+        "sso" or "users" or "clients" or "licenses" or "security" or "consents" or "portal";
 
     private static string NormalizeScope(string? scope) => (scope ?? "sso").Trim().ToLowerInvariant() switch
     {
