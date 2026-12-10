@@ -91,6 +91,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             roles = u.RoleList,
             rolesCsv = u.Roles,
             u.Tenant,
+            u.AvatarUrl,
             u.IsActive,
             u.FailedLoginCount,
             isLockedOut = u.LockoutEndUtc != null && u.LockoutEndUtc > DateTime.UtcNow,

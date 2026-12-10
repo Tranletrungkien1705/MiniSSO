@@ -159,7 +159,7 @@ function AdminLayout({ authState, onLogout, exportErr }) {
 
   return (
     <div style={{ display: 'flex', width: '100%', minHeight: '100dvh' }}>
-    <VinaAppRail activeKey="SSO" userInitial={(authState.user.email || 'U').charAt(0).toUpperCase()} />
+    <VinaAppRail activeKey="SSO" userInitial={(authState.user.email || 'U').charAt(0).toUpperCase()} userAvatarUrl={authState.user.avatarUrl || ''} companyLogoUrl="/api/v1/media/branding" />
     <div className="vc-shell" style={{ flex: 1, minWidth: 0 }}>
       {mobileNavOpen && (
         <div

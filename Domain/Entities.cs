@@ -19,6 +19,7 @@ public class AppUser
     public Guid? OrgUnitId { get; set; }
     public string? JobTitle { get; set; }
     public string? EmployeeCode { get; set; }
+    public string? AvatarUrl { get; set; }
 
     public string[] RoleList => string.IsNullOrWhiteSpace(Roles)
         ? []
@@ -98,6 +99,18 @@ public class TenantRecord
     public string DefaultRole { get; set; } = "User";
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public string? LogoUrl { get; set; }
+}
+
+/// <summary>Ảnh (avatar/logo) lưu bền vững trong DB dưới dạng base64.</summary>
+public class MediaAsset
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string OwnerType { get; set; } = "";   // user | org | tenant
+    public string OwnerId { get; set; } = "";
+    public string ContentType { get; set; } = "image/png";
+    public string Base64Data { get; set; } = "";
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
 /// <summary>Định nghĩa Scope &amp; Claim Mapping OIDC.</summary>
@@ -298,6 +311,7 @@ public class OrgUnit
     public int SeatCount { get; set; }
     public DateTime EffectiveDate { get; set; } = DateTime.UtcNow.Date;
     public DateTime? DissolvedDate { get; set; }
+    public string? LogoUrl { get; set; }
 }
 
 /// <summary>Lịch sử đơn vị theo thời điểm (effective dating) – lưu full snapshot mỗi phiên bản.</summary>

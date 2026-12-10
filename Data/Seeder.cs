@@ -94,6 +94,7 @@ public static class Seeder
         }
 
         await UpsertGlobalAdminsAsync(db, ct);
+        await SeedMediaAsync(db, ct);
 
         // Seed 2 initial NĐ 13/2023 consent records for Admin & Dealer (leaving sales@minisso.dev without v2026.1 to demo first-login confirmation banner)
         if (!await db.UserConsents.AnyAsync(ct))
@@ -266,6 +267,37 @@ public static class Seeder
         var h3 = db.OrgUnitHistories.Local.First(h => h.OrgUnitId == p3.Id);
         h3.HeadName = "Ngô Văn Phúc"; h3.ExpireDate = new DateTime(2026, 3, 1);
         db.OrgUnitHistories.Add(Snap(p3, 2, "CHANGE_HEAD", "QĐ-2026/012", new DateTime(2026, 3, 1), "Luân chuyển nhân sự quản lý", "Trưởng đơn vị: «Ngô Văn Phúc» → «Đặng Hữu Nghĩa»", "Hệ thống"));
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Seed logo SVG VinaCore Group + avatar SVG cho 3 admin (chỉ khi chưa có ảnh).</summary>
+    private static async Task SeedMediaAsync(AppDbContext db, CancellationToken ct)
+    {
+        const string logoId = "seed-logo-vinacore";
+        const string logoSvg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#00a35a'/><stop offset='1' stop-color='#00532d'/></linearGradient></defs><rect width='128' height='128' rx='28' fill='url(#g)'/><path d='M28 38l36 58 36-58h-16l-20 33-20-33z' fill='#fff'/><circle cx='64' cy='28' r='7' fill='#ffd166'/></svg>";
+        string Put(string id, string ownerType, string ownerId, string svg)
+        {
+            if (!db.MediaAssets.Any(m => m.Id == id))
+                db.MediaAssets.Add(new MediaAsset { Id = id, OwnerType = ownerType, OwnerId = ownerId, ContentType = "image/svg+xml", Base64Data = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(svg)) });
+            return "/api/v1/media/" + id;
+        }
+        var logoUrl = Put(logoId, "tenant", "VINACORE", logoSvg);
+        var tenant = await db.Tenants.FirstOrDefaultAsync(t => t.TenantCode == "VINACORE", ct);
+        if (tenant is { LogoUrl: null }) tenant.LogoUrl = logoUrl;
+        var org = await db.OrgUnits.FirstOrDefaultAsync(o => o.Code == "VINACORE", ct);
+        if (org is { LogoUrl: null }) org.LogoUrl = logoUrl;
+
+        var colors = new[] { ("#00703c", "#0e223d"), ("#1d4ed8", "#0e223d"), ("#b45309", "#0e223d") };
+        var emails = new[] { "admin@minisso.dev", "kientlt59@gmail.com", "tltkien1705@gmail.com" };
+        for (var i = 0; i < emails.Length; i++)
+        {
+            var e = emails[i];
+            var u = await db.Users.FirstOrDefaultAsync(x => x.Email == e, ct);
+            if (u is null || u.AvatarUrl != null) continue;
+            var ini = System.Security.SecurityElement.Escape((string.IsNullOrWhiteSpace(u.FullName) ? e : u.FullName).Trim()[..1].ToUpperInvariant());
+            var svg = $"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='{colors[i].Item1}'/><stop offset='1' stop-color='{colors[i].Item2}'/></linearGradient></defs><circle cx='48' cy='48' r='48' fill='url(#g)'/><text x='48' y='62' font-family='Arial,sans-serif' font-size='44' font-weight='700' fill='#fff' text-anchor='middle'>{ini}</text></svg>";
+            u.AvatarUrl = Put("seed-avatar-" + u.Id.ToString("N"), "user", u.Id.ToString(), svg);
+        }
         await db.SaveChangesAsync(ct);
     }
 
@@ -473,7 +505,13 @@ public static class Seeder
             "CREATE TABLE IF NOT EXISTS minisso.\"Tenants\" (\"Id\" uuid PRIMARY KEY, \"TenantCode\" text NOT NULL, \"Name\" text NOT NULL DEFAULT '', \"TaxCode\" text NULL, \"TenantType\" text NOT NULL DEFAULT 'Enterprise', \"AllowedDomains\" text NOT NULL DEFAULT '', \"DefaultRole\" text NOT NULL DEFAULT 'User', \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAtUtc\" timestamp NOT NULL DEFAULT now())",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_Tenants_TenantCode\" ON minisso.\"Tenants\" (\"TenantCode\")",
             "CREATE TABLE IF NOT EXISTS minisso.\"OAuthScopes\" (\"Id\" uuid PRIMARY KEY, \"ScopeName\" text NOT NULL, \"DisplayNameVi\" text NOT NULL DEFAULT '', \"DescriptionVi\" text NOT NULL DEFAULT '', \"MappedClaims\" text NOT NULL DEFAULT '', \"SensitivityLevel\" text NOT NULL DEFAULT 'Standard', \"IsDefault\" boolean NOT NULL DEFAULT false, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAtUtc\" timestamp NOT NULL DEFAULT now())",
-            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_OAuthScopes_ScopeName\" ON minisso.\"OAuthScopes\" (\"ScopeName\")"
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_OAuthScopes_ScopeName\" ON minisso.\"OAuthScopes\" (\"ScopeName\")",
+            // Media (avatar/logo) lưu trong DB
+            "CREATE TABLE IF NOT EXISTS minisso.\"MediaAssets\" (\"Id\" text PRIMARY KEY, \"OwnerType\" text NOT NULL DEFAULT '', \"OwnerId\" text NOT NULL DEFAULT '', \"ContentType\" text NOT NULL DEFAULT 'image/png', \"Base64Data\" text NOT NULL DEFAULT '', \"UpdatedAtUtc\" timestamp NOT NULL DEFAULT now())",
+            "CREATE INDEX IF NOT EXISTS \"IX_MediaAssets_OwnerType_OwnerId\" ON minisso.\"MediaAssets\" (\"OwnerType\", \"OwnerId\")",
+            "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"AvatarUrl\" text NULL",
+            "ALTER TABLE minisso.\"OrgUnits\" ADD COLUMN IF NOT EXISTS \"LogoUrl\" text NULL",
+            "ALTER TABLE minisso.\"Tenants\" ADD COLUMN IF NOT EXISTS \"LogoUrl\" text NULL"
         };
 
         await ExecuteDdlStatementsAsync(db, statements, ct);
@@ -505,6 +543,14 @@ public static class Seeder
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_OAuthScopes_ScopeName\" ON \"OAuthScopes\" (\"ScopeName\")"
         };
         await ExecuteDdlStatementsAsync(db, createStmts, ct);
+        await ExecuteDdlStatementsAsync(db, new[]
+        {
+            "CREATE TABLE IF NOT EXISTS \"MediaAssets\" (\"Id\" TEXT PRIMARY KEY, \"OwnerType\" TEXT NOT NULL DEFAULT '', \"OwnerId\" TEXT NOT NULL DEFAULT '', \"ContentType\" TEXT NOT NULL DEFAULT 'image/png', \"Base64Data\" TEXT NOT NULL DEFAULT '', \"UpdatedAtUtc\" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+            "CREATE INDEX IF NOT EXISTS \"IX_MediaAssets_OwnerType_OwnerId\" ON \"MediaAssets\" (\"OwnerType\", \"OwnerId\")"
+        }, ct);
+        await EnsureSqliteColumnsAsync(db, "Users", new (string, string)[] { ("AvatarUrl", "TEXT NULL") }, ct);
+        await EnsureSqliteColumnsAsync(db, "OrgUnits", new (string, string)[] { ("LogoUrl", "TEXT NULL") }, ct);
+        await EnsureSqliteColumnsAsync(db, "Tenants", new (string, string)[] { ("LogoUrl", "TEXT NULL") }, ct);
     }
 
     private static async Task EnsureSqliteColumnsAsync(AppDbContext db, string table, (string Col, string Def)[] columns, CancellationToken ct)

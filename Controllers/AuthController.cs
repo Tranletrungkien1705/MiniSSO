@@ -108,6 +108,7 @@ public class AuthController(
                 id = user.Id,
                 email = user.Email,
                 fullName = user.FullName,
+                avatarUrl = user.AvatarUrl,
                 phone = user.Phone,
                 roles = user.RoleList,
                 tenant = user.Tenant

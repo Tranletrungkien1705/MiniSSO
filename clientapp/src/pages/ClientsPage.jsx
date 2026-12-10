@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { VinaAvatar, VinaImageUploader } from '../vinacore-ui/index.js'
 import { Badge, ExportToolbarButtons, Field, Flash, Modal, Pagination } from '../components/Ui'
 
 export default function ClientsPage({ onExport, exporting }) {
@@ -296,7 +297,7 @@ export default function ClientsPage({ onExport, exporting }) {
                 <tbody>
                   {tenants.map((t) => (
                     <tr key={t.id}>
-                      <td className="mono"><strong>{t.tenantCode}</strong></td>
+                      <td className="mono"><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><VinaAvatar src={t.logoUrl} name={t.tenantCode} size={28} shape="rounded" /><strong>{t.tenantCode}</strong></span></td>
                       <td>{t.name}</td>
                       <td className="mono">{t.taxCode || '—'}</td>
                       <td><span className="pill">{t.tenantType}</span></td>
@@ -548,6 +549,7 @@ function TenantModal({ tenant, onClose, onSaved }) {
     defaultRole: tenant?.defaultRole || 'User',
     isActive: tenant ? tenant.isActive : true
   })
+  const [logo, setLogo] = useState(tenant?.logoUrl || '')
   const [err, setErr] = useState('')
   const up = (k, v) => setF({ ...f, [k]: v })
 
@@ -565,6 +567,10 @@ function TenantModal({ tenant, onClose, onSaved }) {
   return (
     <Modal title={isEdit ? `Sửa Tenant: ${tenant.tenantCode}` : 'Thêm Tổ chức Multi-Tenant'} onClose={onClose}>
       {err && <Flash msg={{ ok: false, text: err }} />}
+      {isEdit && (
+        <VinaImageUploader label="Logo tổ chức" shape="rounded" value={logo} removable={false} uploadEndpoint="/api/v1/media/upload"
+          ownerType="tenant" ownerId={tenant.id} onChange={(url) => url && setLogo(url)} />
+      )}
       <div className="row">
         <Field label="Mã Tenant *"><input disabled={isEdit} value={f.tenantCode} onChange={(e) => up('tenantCode', e.target.value)} /></Field>
         <Field label="Mã số thuế (MST)"><input value={f.taxCode} onChange={(e) => up('taxCode', e.target.value)} /></Field>

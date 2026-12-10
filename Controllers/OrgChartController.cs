@@ -31,11 +31,12 @@ public class OrgChartController(AppDbContext db, AuditService audit) : Controlle
         var users = await db.Users.AsNoTracking().Where(u => u.OrgUnitId != null && u.IsActive)
             .Select(u => new { u.Id, u.FullName, u.Email, u.JobTitle, u.EmployeeCode, u.OrgUnitId }).ToListAsync();
         var byUnit = users.ToLookup(u => u.OrgUnitId);
+        var logos = await db.OrgUnits.AsNoTracking().Where(o => o.LogoUrl != null).ToDictionaryAsync(o => o.Id, o => o.LogoUrl);
         var units = versions
             .Where(v => (includePlanned || v.Classification != "FTE_PLAN") && (includeDissolved || v.LifecycleState != "Dissolved"))
             .Select(v => new
             {
-                id = v.OrgUnitId, v.Code, v.Name, v.ShortName, v.ParentId, v.OrgLevel, v.Classification, v.LifecycleState,
+                id = v.OrgUnitId, logoUrl = logos.GetValueOrDefault(v.OrgUnitId), v.Code, v.Name, v.ShortName, v.ParentId, v.OrgLevel, v.Classification, v.LifecycleState,
                 v.HeadUserId, v.HeadName, v.HeadJobTitle, v.HeadState, v.CostCenterCode, v.SeatCount, v.VersionNo, v.EffectiveDate,
                 members = byUnit[v.OrgUnitId].Select(u => new { u.Id, u.FullName, u.Email, u.JobTitle, u.EmployeeCode }).ToList()
             }).OrderBy(x => x.OrgLevel).ThenBy(x => x.Code).ToList();

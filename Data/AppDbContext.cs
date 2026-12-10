@@ -22,6 +22,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<SecurityAuditLog> SecurityAuditLogs => Set<SecurityAuditLog>();
     public DbSet<EcosystemApp> EcosystemApps => Set<EcosystemApp>();
 
+    public DbSet<MediaAsset> MediaAssets => Set<MediaAsset>();
     public DbSet<OrgUnit> OrgUnits => Set<OrgUnit>();
     public DbSet<OrgUnitHistory> OrgUnitHistories => Set<OrgUnitHistory>();
 
@@ -52,6 +53,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasIndex(x => x.TokenHash).IsUnique();
             e.HasIndex(x => new { x.UserId, x.IsActive });
         });
+        b.Entity<MediaAsset>(e => e.HasIndex(x => new { x.OwnerType, x.OwnerId }));
         b.Entity<TenantRecord>(e =>
         {
             e.HasIndex(x => x.TenantCode).IsUnique();

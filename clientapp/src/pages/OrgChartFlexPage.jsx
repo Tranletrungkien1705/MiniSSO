@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { Flash, Modal } from '../components/Ui'
+import { VinaAvatar, VinaImageUploader } from '../vinacore-ui/index.js'
 
 const today = () => new Date().toISOString().slice(0, 10)
 const addDays = (iso, n) => { const d = new Date(iso); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10) }
@@ -18,7 +19,8 @@ function OrgCard({ node, isAdmin, zoomed, hl, onMenu, menuId, setMenuId }) {
     <div className="oc-node">
       <div id={`oc-${node.id}`} className={`oc-card tier-${tier}${dissolved ? ' dissolved' : ''}${node.classification === 'FTE_PLAN' ? ' plan' : ''}${hl === node.id ? ' hl' : ''}`}>
         <div className="oc-card-head">
-          <div style={{ minWidth: 0 }}>
+          {node.logoUrl && <VinaAvatar src={node.logoUrl} name={node.name} size={30} shape="rounded" />}
+          <div style={{ minWidth: 0, flex: 1 }}>
             <div className="oc-name" title={node.name}>{node.name}</div>
             <div className="oc-code">{node.code}{node.classification === 'FTE_PLAN' ? ' · Kế hoạch' : ''}{dissolved ? ' · Đã giải thể' : ''}</div>
           </div>
@@ -225,6 +227,12 @@ export default function OrgChartFlexPage({ authUser }) {
       {form && (
         <Modal title={form.mode === 'add' ? 'Thêm đơn vị tổ chức' : `Quyết định thay đổi cơ cấu: ${form.unit.name}`} wide onClose={() => setForm(null)}>
           <form onSubmit={submitForm} className="oc-form">
+            {form.mode === 'edit' && (
+              <div style={{ gridColumn: '1 / -1' }}>
+                <VinaImageUploader label="Logo đơn vị" shape="rounded" value={form.v.logoUrl || ''} removable={false} uploadEndpoint="/api/v1/media/upload"
+                  ownerType="org" ownerId={form.unit.id} onChange={(url) => { if (url) { setForm((f) => ({ ...f, v: { ...f.v, logoUrl: url } })); load() } }} />
+              </div>
+            )}
             {form.mode === 'add' && <div><label>Mã đơn vị *</label><input required value={form.v.code} onChange={setF('code')} /></div>}
             <div><label>Tên đơn vị *</label><input required value={form.v.name} onChange={setF('name')} /></div>
             <div><label>Tên viết tắt</label><input value={form.v.shortName || ''} onChange={setF('shortName')} /></div>
