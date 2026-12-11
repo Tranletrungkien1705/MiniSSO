@@ -700,5 +700,6 @@ public static class SeederI18nCatalog
         ("wf", "wf.sso-b7-oidc.count_label", "ổn định", "healthy"),
         ("wf", "wf.sso-b7-oidc.badge", "B8", "S8"),
         ("wf", "wf.sso-b7-oidc.stage", "5. Hoàn tất", "5. Complete"),
+        ("org", "org.f.decision_no_ph", "QĐ-2026/...", "DEC-2026/..."),
     ];
 }
