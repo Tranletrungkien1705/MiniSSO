@@ -1,4 +1,6 @@
 import React from 'react'
+import { ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { useVinaI18n } from '../vinacore-ui/i18n/VinaI18nProvider.jsx'
 
 export function Badge({ text, css }) {
   return <span className={`badge ${css || 'secondary'}`}>{text}</span>
@@ -6,16 +8,19 @@ export function Badge({ text, css }) {
 
 export function Flash({ msg }) {
   if (!msg) return null
-  return <div className={`flash ${msg.ok ? 'ok' : 'err'}`}>{msg.text}</div>
+  return <div className={`flash ${msg.ok ? 'ok' : 'err'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</div>
 }
 
 export function Modal({ title, onClose, wide, children }) {
+  const { t } = useVinaI18n()
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal" style={wide ? { maxWidth: 660 } : undefined} onClick={(e) => e.stopPropagation()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} style={wide ? { maxWidth: 660 } : undefined} onClick={(e) => e.stopPropagation()}>
         <div className="row" style={{ marginBottom: 12 }}>
           <h2 style={{ flex: 1, margin: 0 }}>{title}</h2>
-          <button type="button" className="btn gray sm" style={{ flex: 'none' }} onClick={onClose}>Đóng</button>
+          <button type="button" className="btn gray sm" style={{ flex: 'none' }} onClick={onClose} aria-label={t('ui.close', 'Đóng')}>
+            <X size={14} aria-hidden="true" /> {t('ui.close', 'Đóng')}
+          </button>
         </div>
         {children}
       </div>
@@ -33,28 +38,30 @@ export function Field({ label, children }) {
 }
 
 export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChange }) {
+  const { t } = useVinaI18n()
   const totalPages = Math.max(1, Math.ceil((total || 0) / (pageSize || 15)))
+  const perPage = t('ui.perPage', '/ trang')
   return (
     <div className="pager">
       <div>
-        Trang <strong>{page}</strong> / <strong>{totalPages}</strong> · Tổng <strong>{total || 0}</strong> bản ghi
+        {t('ui.page', 'Trang')} <strong>{page}</strong> / <strong>{totalPages}</strong> · {t('ui.total', 'Tổng')} <strong>{total || 0}</strong> {t('ui.records', 'bản ghi')}
       </div>
       <div className="pager-controls">
-        <span>Hiển thị</span>
+        <span>{t('ui.show', 'Hiển thị')}</span>
         <select
-          aria-label="Số dòng mỗi trang"
+          aria-label={t('ui.rowsPerPage', 'Số dòng mỗi trang')}
           value={pageSize}
           onChange={(e) => onPageSizeChange(Number(e.target.value))}
         >
-          <option value={15}>15 / trang</option>
-          <option value={25}>25 / trang</option>
-          <option value={50}>50 / trang</option>
+          <option value={15}>15 {perPage}</option>
+          <option value={25}>25 {perPage}</option>
+          <option value={50}>50 {perPage}</option>
         </select>
         <button type="button" className="btn gray sm" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
-          ‹ Trước
+          <ChevronLeft size={14} aria-hidden="true" /> {t('ui.prev', 'Trước')}
         </button>
         <button type="button" className="btn gray sm" disabled={page >= totalPages} onClick={() => onPageChange(page + 1)}>
-          Sau ›
+          {t('ui.next', 'Sau')} <ChevronRight size={14} aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -62,6 +69,7 @@ export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChan
 }
 
 export function ExportToolbarButtons({ exporting, onExport }) {
+  const { t } = useVinaI18n()
   return (
     <>
       <button
@@ -70,7 +78,7 @@ export function ExportToolbarButtons({ exporting, onExport }) {
         disabled={!!exporting}
         onClick={() => onExport('xlsx')}
       >
-        {exporting === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
+        {exporting === 'xlsx' ? t('ui.exporting', 'Đang xuất...') : t('ui.exportExcel', 'Xuất Excel (.xlsx)')}
       </button>
       <button
         type="button"
@@ -78,7 +86,7 @@ export function ExportToolbarButtons({ exporting, onExport }) {
         disabled={!!exporting}
         onClick={() => onExport('pdf')}
       >
-        {exporting === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
+        {exporting === 'pdf' ? t('ui.creating', 'Đang tạo...') : t('ui.printPdf', 'In / Tải PDF')}
       </button>
     </>
   )
@@ -88,19 +96,21 @@ export const fmtDate = (s) => (s ? new Date(s).toLocaleDateString('vi-VN') : '�
 export const fmtDateTime = (s) => (s ? new Date(s).toLocaleString('vi-VN') : '—')
 
 // Nhấp đúp vào dòng bảng → mở modal chi tiết (xem toàn bộ trường của dòng).
-export const dblRow = (setter, row) => ({ className: 'dbl', title: 'Nhấp đúp để xem chi tiết', onDoubleClick: () => setter(row) })
+// Lưu ý: hàm thuần (không phải hook) nên tooltip chỉ nhận chuỗi tuỳ chọn `hint` để i18n từ nơi gọi.
+export const dblRow = (setter, row, hint) => ({ className: 'dbl', title: hint || 'Nhấp đúp để xem chi tiết', onDoubleClick: () => setter(row) })
 
-export function RowDetail({ title = 'Chi tiết', item, onClose }) {
+export function RowDetail({ title, item, onClose }) {
+  const { t } = useVinaI18n()
   if (!item) return null
   const show = (v) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v))
   return (
-    <Modal title={title} onClose={onClose}>
+    <Modal title={title || t('ui.detail', 'Chi tiết')} onClose={onClose}>
       <table><tbody>
         {Object.entries(item).map(([k, v]) => (
           <tr key={k}><td className="muted" style={{ width: 180, fontWeight: 600 }}>{k}</td><td style={{ wordBreak: 'break-all' }}>{show(v)}</td></tr>
         ))}
       </tbody></table>
-      <div className="modal-actions"><button type="button" className="btn gray" onClick={onClose}>Đóng</button></div>
+      <div className="modal-actions"><button type="button" className="btn gray" onClick={onClose}>{t('ui.close', 'Đóng')}</button></div>
     </Modal>
   )
 }

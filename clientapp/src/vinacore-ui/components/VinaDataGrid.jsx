@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { VinaExportBar } from './VinaExportBar.jsx';
+import { useVinaI18n } from '../i18n/VinaI18nProvider.jsx';
 
 export function VinaDataGrid({
   columns = [],
   rows = [],
   rowKey = (row, idx) => row?.id ?? row?.code ?? idx,
-  searchPlaceholder = 'Tìm kiếm theo mã, tên, số điện thoại...',
+  searchPlaceholder = '',
   defaultPageSize = 15,
   pageSizeOptions = [15, 25, 50],
   onExportExcel,
@@ -18,8 +19,9 @@ export function VinaDataGrid({
   toolbarExtra = null,
   onRowDoubleClick = null,
   onRowClick = null,
-  emptyText = 'Không có bản ghi phù hợp.'
+  emptyText = ''
 }) {
+  const { t } = useVinaI18n();
   const [search, setSearch] = useState('');
   const [pageSize, setPageSize] = useState(defaultPageSize);
   const [page, setPage] = useState(1);
@@ -56,8 +58,8 @@ export function VinaDataGrid({
             className="vc-input vc-search-input"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={searchPlaceholder}
-            aria-label="Tìm kiếm bảng dữ liệu"
+            placeholder={searchPlaceholder || t('grid.searchPlaceholder', 'Tìm kiếm theo mã, tên, số điện thoại...')}
+            aria-label={t('grid.searchAria', 'Tìm kiếm bảng dữ liệu')}
           />
           {filterSlot}
         </div>
@@ -90,7 +92,7 @@ export function VinaDataGrid({
             {pageRows.length === 0 ? (
               <tr>
                 <td colSpan={Math.max(1, columns.length)} style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
-                  {emptyText}
+                  {emptyText || t('grid.empty', 'Không có bản ghi phù hợp.')}
                 </td>
               </tr>
             ) : (
@@ -100,7 +102,7 @@ export function VinaDataGrid({
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
                   onDoubleClick={onRowDoubleClick ? () => onRowDoubleClick(row) : undefined}
                   style={onRowDoubleClick || onRowClick ? { cursor: 'pointer' } : undefined}
-                  title={onRowDoubleClick ? 'Nhấp đúp để mở chi tiết' : undefined}
+                  title={onRowDoubleClick ? t('grid.dblHint', 'Nhấp đúp để mở chi tiết') : undefined}
                 >
                   {columns.map((col) => {
                     const raw = typeof col.accessor === 'function' ? col.accessor(row) : row?.[col.key];
@@ -126,21 +128,21 @@ export function VinaDataGrid({
 
       <div className="vc-pagination">
         <div>
-          Trang <strong>{safePage}</strong> / <strong>{totalPages}</strong> · Tổng{' '}
-          <strong>{filteredRows.length}</strong> bản ghi
+          {t('ui.page', 'Trang')} <strong>{safePage}</strong> / <strong>{totalPages}</strong> · {t('ui.total', 'Tổng')}{' '}
+          <strong>{filteredRows.length}</strong> {t('ui.records', 'bản ghi')}
         </div>
         <div className="vc-pagination-controls">
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <span>Hiển thị</span>
+            <span>{t('ui.show', 'Hiển thị')}</span>
             <select
               className="vc-select"
               value={pageSize}
               onChange={(e) => setPageSize(Number(e.target.value))}
-              aria-label="Số dòng mỗi trang"
+              aria-label={t('ui.rowsPerPage', 'Số dòng mỗi trang')}
             >
               {pageSizeOptions.map((sz) => (
                 <option key={sz} value={sz}>
-                  {sz} dòng
+                  {sz} {t('grid.rows', 'dòng')}
                 </option>
               ))}
             </select>
@@ -151,7 +153,7 @@ export function VinaDataGrid({
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={safePage <= 1}
           >
-            Trước
+            {t('ui.prev', 'Trước')}
           </button>
           <button
             type="button"
@@ -159,7 +161,7 @@ export function VinaDataGrid({
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             disabled={safePage >= totalPages}
           >
-            Sau
+            {t('ui.next', 'Sau')}
           </button>
         </div>
       </div>

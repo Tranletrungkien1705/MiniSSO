@@ -1,22 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, downloadExportFile } from '../api'
-import { Network, Handshake, Activity, ShieldCheck, FileSpreadsheet, FileText, LogIn, ArrowUpRight, RefreshCw, Pencil, Search, Layers } from 'lucide-react'
+import {
+  Network, Handshake, Activity, ShieldCheck, FileSpreadsheet, FileText, LogIn, ArrowUpRight, RefreshCw, Pencil, Search, Layers,
+  LayoutGrid, ShoppingCart, Car, Warehouse, ReceiptText, HeartHandshake, ServerCog, Globe2, Boxes
+} from 'lucide-react'
 import { VinaWorkflowMap, useVinaI18n } from '../vinacore-ui'
 
 const IC = { size: 19, strokeWidth: 1.85, 'aria-hidden': true }
 const IC_SM = { size: 16, strokeWidth: 1.85, 'aria-hidden': true }
 
 const CATEGORY_DEFS = [
-  { id: 'all', title: 'Tất cả' },
-  { id: 'dropship', title: 'TMĐT & Dropshipping' },
-  { id: 'auto', title: 'Ô tô & Đại lý' },
-  { id: 'supply', title: 'Kho & Chuỗi cung ứng' },
-  { id: 'finance', title: 'Hóa đơn & Hợp đồng' },
-  { id: 'crm', title: 'CSKH & Loyalty' },
-  { id: 'infra', title: 'Hạ tầng & SSO' },
-  { id: 'macro', title: 'Vĩ mô & Cá nhân' }
+  { id: 'all', title: 'Tất cả', Icon: LayoutGrid },
+  { id: 'dropship', title: 'TMĐT & Dropshipping', Icon: ShoppingCart },
+  { id: 'auto', title: 'Ô tô & Đại lý', Icon: Car },
+  { id: 'supply', title: 'Kho & Chuỗi cung ứng', Icon: Warehouse },
+  { id: 'finance', title: 'Hóa đơn & Hợp đồng', Icon: ReceiptText },
+  { id: 'crm', title: 'CSKH & Loyalty', Icon: HeartHandshake },
+  { id: 'infra', title: 'Hạ tầng & SSO', Icon: ServerCog },
+  { id: 'macro', title: 'Vĩ mô & Cá nhân', Icon: Globe2 }
 ]
+const CAT_ICON = Object.fromEntries(CATEGORY_DEFS.map((c) => [c.id, c.Icon]))
 
 const PORTAL_CSS = `
 .vp-shell {
@@ -115,10 +119,22 @@ const PORTAL_CSS = `
   .vp-summary { grid-template-columns: 1fr; }
 }
 .vp-card {
-  background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px;
-  display: flex; flex-direction: column; gap: 10px; transition: border-color .15s, box-shadow .15s;
+  background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px;
+  display: flex; flex-direction: column; gap: 10px;
+  transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease;
 }
-.vp-card:hover { border-color: #00703c; box-shadow: 0 6px 18px rgba(0, 112, 60, 0.08); }
+.vp-card:hover { transform: translateY(-3px); border-color: #00703c; box-shadow: 0 12px 28px rgba(0, 112, 60, 0.12); }
+.vp-card-ico { width: 38px; height: 38px; border-radius: 10px; background: #ecfdf5; color: #00703c; display: grid; place-items: center; flex-shrink: 0; }
+.vp-card-head { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
+.vp-tab { display: inline-flex; align-items: center; gap: 6px; transition: background .15s, border-color .15s, color .15s; }
+.vp-tab:hover:not(.active) { border-color: #00703c; color: #00703c; }
+.vp-cat-tag.warn { background: #fffbeb; color: #b45309; }
+.vp-status.idle .dot { background: #94a3b8; }
+.vp-status.ready .dot { background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18); }
+.vp-status.waking .dot { background: #f59e0b; animation: vp-pulse 1.2s ease-in-out infinite; }
+.vp-status.fail .dot { background: #dc2626; }
+@keyframes vp-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .vp-card:hover { transform: none; } .vp-status .dot { animation: none !important; } }
 .vp-card.highlight { border-color: #00703c; background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%); }
 .vp-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .vp-app-name { font-size: 15px; font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; color: #0f172a; }
@@ -185,7 +201,7 @@ export default function PortalPage({ authUser = null }) {
             initial[a.id] = {
               status: a.lastHealthStatus === 'ổn định' ? 'ready' : (isPending ? 'pending' : 'fail'),
               ms: a.lastLatencyMs,
-              note: isPending ? 'Chờ deploy Render' : a.lastHealthStatus
+              note: isPending ? t('portal.st_pending', 'Chờ deploy Render') : a.lastHealthStatus
             }
           }
         })
@@ -201,7 +217,7 @@ export default function PortalPage({ authUser = null }) {
     () =>
       CATEGORY_DEFS.map((c) => {
         const count = c.id === 'all' ? apps.length : apps.filter((a) => a.cat === c.id).length
-        return { ...c, label: `${t(`portal.cat.${c.id}`, c.title)} (${count})` }
+        return { ...c, label: `${t('portal.cat.' + c.id, c.title)} (${count})` }
       }),
     [apps, t]
   )
@@ -225,7 +241,7 @@ export default function PortalPage({ authUser = null }) {
   )
 
   const wakeApp = async (id, allowAutoRecheck = true) => {
-    setStateMap((prev) => ({ ...prev, [id]: { status: 'waking', note: 'Đang ping qua Cloudflare Edge...' } }))
+    setStateMap((prev) => ({ ...prev, [id]: { status: 'waking', note: t('portal.note_ping', 'Đang ping qua Cloudflare Edge...') } }))
     try {
       const r = await api.pingPortalApp(id)
       const ok = Boolean(r.data?.ok)
@@ -250,7 +266,7 @@ export default function PortalPage({ authUser = null }) {
               [id]: {
                 status: ok2 ? 'ready' : (stillWaking ? 'pending' : 'fail'),
                 ms: r2.data?.ms,
-                note: ok2 ? 'ổn định' : (stillWaking ? 'Đang khởi động (bấm Kiểm tra lại)' : r2.data?.status)
+                note: ok2 ? t('portal.note_stable', 'ổn định') : (stillWaking ? t('portal.note_starting_retry', 'Đang khởi động (bấm Kiểm tra lại)') : r2.data?.status)
               }
             }))
           } catch {}
@@ -258,7 +274,7 @@ export default function PortalPage({ authUser = null }) {
       }
       return { ok, waking }
     } catch {
-      setStateMap((prev) => ({ ...prev, [id]: { status: 'pending', note: 'Đang đánh thức qua Cloudflare...' } }))
+      setStateMap((prev) => ({ ...prev, [id]: { status: 'pending', note: t('portal.note_waking_cf', 'Đang đánh thức qua Cloudflare...') } }))
       return { ok: false, waking: true }
     }
   }
@@ -270,8 +286,8 @@ export default function PortalPage({ authUser = null }) {
     const resetMap = {}
     apps.forEach((a) => {
       resetMap[a.id] = pendingSlugs.has(a.slug)
-        ? { status: 'pending', note: 'Chờ deploy Render' }
-        : { status: 'idle', note: 'Đang chờ Cloudflare Edge ping...' }
+        ? { status: 'pending', note: t('portal.st_pending', 'Chờ deploy Render') }
+        : { status: 'idle', note: t('portal.note_wait_ping', 'Đang chờ Cloudflare Edge ping...') }
     })
     setStateMap(resetMap)
 
@@ -306,7 +322,7 @@ export default function PortalPage({ authUser = null }) {
           else {
             setStateMap((prev) => ({
               ...prev,
-              [id]: { status: 'pending', ms: prev[id]?.ms, note: 'Đang khởi động (Render Free)' }
+              [id]: { status: 'pending', ms: prev[id]?.ms, note: t('portal.note_starting', 'Đang khởi động (Render Free)') }
             }))
           }
           await new Promise((r) => setTimeout(r, 150))
@@ -470,14 +486,17 @@ export default function PortalPage({ authUser = null }) {
                   data-app={a.slug}
                 >
                   <div className="vp-card-top">
-                    <div className="vp-app-name">
-                      <span>{a.name}</span>
-                      <span className="vp-cat-tag">{a.catLabel}</span>
-                      {(a.description?.includes('[Sắp triển khai') || a.description?.includes('[Nội bộ / Sẵn sàng GitHub]')) && (
-                        <span className="vp-cat-tag" style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#fcd34d' }}>
-                          {t('portal.badge_internal', 'Sẵn sàng GitHub / Nội bộ')}
-                        </span>
-                      )}
+                    <div className="vp-card-head">
+                      <span className="vp-card-ico">{React.createElement(CAT_ICON[a.cat] || Boxes, { size: 19, strokeWidth: 1.85, 'aria-hidden': true })}</span>
+                      <div className="vp-app-name">
+                        <span>{a.name}</span>
+                        <span className="vp-cat-tag">{t('portal.cat.' + a.cat, a.catLabel)}</span>
+                        {(a.description?.includes('[Sắp triển khai') || a.description?.includes('[Nội bộ / Sẵn sàng GitHub]')) && (
+                          <span className="vp-cat-tag warn">
+                            {t('portal.badge_internal', 'Sẵn sàng GitHub / Nội bộ')}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     {st.status === 'waking' ? (
                       <span className="vp-status waking"><span className="dot" />{t('portal.st_checking', 'Đang kiểm tra...')}</span>
@@ -492,7 +511,7 @@ export default function PortalPage({ authUser = null }) {
                     )}
                   </div>
 
-                  <div className="vp-desc">{a.description}</div>
+                  <div className="vp-desc">{t('portal.app.' + a.slug + '.desc', a.description)}</div>
                   <div className="vp-url-line" title={a.url}>{a.url}</div>
                   <div className="vp-card-actions">
                     <button type="button" className="vp-btn sm" onClick={() => wakeApp(a.id)}><RefreshCw {...IC_SM} />{t('portal.check', 'Kiểm tra')}</button>

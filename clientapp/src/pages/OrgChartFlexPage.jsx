@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Building2, ChevronLeft, ChevronRight, Copy, Eye, FilePenLine, History, Loader2, MoreVertical, Minus, Network, Plus, Printer, RotateCcw, Save, SlidersHorizontal, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react'
+import { Building2, ChevronLeft, ChevronRight, Copy, Eye, FilePenLine, History, Loader2, MoreVertical, Minus, Network, Plus, Printer, RotateCcw, Save, Search, SlidersHorizontal, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react'
 import { api } from '../api'
 import { Flash, Modal } from '../components/Ui'
 import { VinaAvatar, VinaImageUploader, useVinaI18n } from '../vinacore-ui/index.js'
 import OrgDetailModal from './OrgDetailModal.jsx'
 
 const ICON = { size: 18, strokeWidth: 2 }
+const TIER_COLOR = { 0: '#00703c', 1: '#00703c', 2: '#2f9e6b', 3: '#7cc4a0' }
 const today = () => new Date().toISOString().slice(0, 10)
 const addDays = (iso, n) => { const d = new Date(iso); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10) }
 const dayDiff = (iso) => Math.round((new Date(iso) - new Date(today())) / 86400000)
@@ -42,7 +43,7 @@ function OrgCard({ node, isAdmin, zoomed, hl, onMenu, menuId, setMenuId }) {
   ]
   return (
     <div className="oc-node">
-      <div id={`oc-${node.id}`} onDoubleClick={() => onMenu('detail', node)} title={tt('org.dblclick_hint', 'Nhấp đúp để xem chi tiết')} className={`oc-card tier-${tier}${dissolved ? ' dissolved' : ''}${node.classification === 'FTE_PLAN' ? ' plan' : ''}${hl === node.id ? ' hl' : ''}`}>
+      <div id={`oc-${node.id}`} style={{ borderLeft: `4px solid ${TIER_COLOR[tier] || TIER_COLOR[3]}`, borderRadius: 10, boxShadow: '0 1px 3px rgba(15,23,42,.08)' }} onDoubleClick={() => onMenu('detail', node)} title={tt('org.dblclick_hint', 'Nhấp đúp để xem chi tiết')} className={`oc-card tier-${tier}${dissolved ? ' dissolved' : ''}${node.classification === 'FTE_PLAN' ? ' plan' : ''}${hl === node.id ? ' hl' : ''}`}>
         <div className="oc-card-head">
           {node.logoUrl ? <VinaAvatar src={node.logoUrl} name={node.name} size={30} shape="rounded" /> : <Building2 {...ICON} aria-hidden="true" style={{ flex: 'none', color: '#00703c' }} />}
           <div style={{ minWidth: 0, flex: 1 }}>
@@ -244,7 +245,10 @@ export default function OrgChartFlexPage({ authUser }) {
           <label className="oc-check"><input type="checkbox" checked={planned} onChange={(e) => setPlanned(e.target.checked)} /> {tt('org.show_planned', 'Hiện cơ cấu kế hoạch')}</label>
           <label className="oc-check"><input type="checkbox" checked={dissolvedOn} onChange={(e) => setDissolvedOn(e.target.checked)} /> {tt('org.show_dissolved', 'Hiện đơn vị đã giải thể')}</label>
           <label>{tt('org.search_unit', 'Tìm đơn vị')}</label>
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tt('org.search_ph', 'Tên hoặc mã đơn vị...')} />
+          <div style={{ position: 'relative' }}>
+            <Search size={16} aria-hidden="true" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#64748b', pointerEvents: 'none' }} />
+            <input type="text" style={{ paddingLeft: 32, width: '100%', boxSizing: 'border-box' }} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tt('org.search_ph', 'Tên hoặc mã đơn vị...')} />
+          </div>
           <div className="oc-tree">
             {matches.map((u) => (
               <button type="button" key={u.id} className={`oc-tree-item${hl === u.id ? ' on' : ''}`} style={{ paddingLeft: 8 + (u.orgLevel - 1) * 14 }} onClick={() => focus(u.id)} onDoubleClick={() => setDetailId(u.id)}>
@@ -320,7 +324,7 @@ export default function OrgChartFlexPage({ authUser }) {
               </select></div>
             <div><label>{tt('org.f.cost_center', 'Mã trung tâm chi phí')}</label><input value={form.v.costCenterCode || ''} onChange={setF('costCenterCode')} /></div>
             <div><label>{tt('org.f.effective_date', 'Ngày hiệu lực')} *</label><input type="date" required value={form.v.effectiveDate} onChange={setF('effectiveDate')} /></div>
-            <div><label>{tt('org.f.decision_no', 'Số quyết định')}</label><input value={form.v.decisionNo} onChange={setF('decisionNo')} placeholder="QĐ-2026/..." /></div>
+            <div><label>{tt('org.f.decision_no', 'Số quyết định')}</label><input value={form.v.decisionNo} onChange={setF('decisionNo')} placeholder={tt('org.f.decision_no_ph', 'QĐ-2026/...')} /></div>
             <div style={{ gridColumn: '1 / -1' }}><label>{tt('org.f.reason', 'Lý do thay đổi')}</label><input value={form.v.reason} onChange={setF('reason')} /></div>
             <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8 }}>
               <button className="btn" style={btnIcon} disabled={busy}>{busy ? <Loader2 size={18} aria-hidden="true" className="spin" /> : <Save size={18} aria-hidden="true" />}{busy ? tt('common.saving', 'Đang lưu...') : tt('org.save_history', 'Lưu & ghi lịch sử')}</button>

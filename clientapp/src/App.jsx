@@ -27,6 +27,7 @@ import UsersPage from './pages/UsersPage.jsx'
 const IC = { size: 19, strokeWidth: 1.85, 'aria-hidden': true }
 
 function FirstLoginConsentBanner({ user, onConfirmed }) {
+  const { t } = useVinaI18n()
   const [tier1, setTier1] = useState(true)
   const [tier2, setTier2] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -44,7 +45,7 @@ function FirstLoginConsentBanner({ user, onConfirmed }) {
       })
       onConfirmed?.()
     } catch (e) {
-      setErr(e.message || 'Không thể lưu đồng thuận.')
+      setErr(e.message || t('consent.banner.save_fail', 'Không thể lưu đồng thuận.'))
     } finally {
       setBusy(false)
     }
@@ -54,12 +55,12 @@ function FirstLoginConsentBanner({ user, onConfirmed }) {
     <div className="card" style={{ borderColor: '#f59e0b', background: '#fffbeb', marginBottom: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
         <strong style={{ color: '#92400e', fontSize: 14.5 }}>
-          <ShieldAlert {...IC} style={{ verticalAlign: '-4px', marginRight: 6 }} />Xác nhận Chính sách Bảo vệ Dữ liệu Cá nhân v2026.1 (NĐ 13/2023/NĐ-CP)
+          <ShieldAlert {...IC} style={{ verticalAlign: '-4px', marginRight: 6 }} />{t('consent.banner.title', 'Xác nhận Chính sách Bảo vệ Dữ liệu Cá nhân v2026.1 (NĐ 13/2023/NĐ-CP)')}
         </strong>
-        <span className="pill">Tài khoản: {user.email}</span>
+        <span className="pill">{t('consent.banner.account', 'Tài khoản')}: {user.email}</span>
       </div>
       <p style={{ margin: '0 0 10px', fontSize: 13, color: '#78350f' }}>
-        Tài khoản của bạn chưa ghi nhận xác nhận đồng thuận phiên bản <strong>2026.1</strong>. Vui lòng xem xét và xác nhận bên dưới hoặc quản lý chi tiết tại <Link to="/privacy-consent">Trung tâm Quyền riêng tư</Link>.
+        {t('consent.banner.desc_a', 'Tài khoản của bạn chưa ghi nhận xác nhận đồng thuận phiên bản')} <strong>2026.1</strong>. {t('consent.banner.desc_b', 'Vui lòng xem xét và xác nhận bên dưới hoặc quản lý chi tiết tại')} <Link to="/privacy-consent">{t('consent.banner.privacy_center', 'Trung tâm Quyền riêng tư')}</Link>.
       </p>
       {err && <Flash msg={{ ok: false, text: err }} />}
       <TwoTierConsentBox
@@ -71,7 +72,7 @@ function FirstLoginConsentBanner({ user, onConfirmed }) {
       />
       <div style={{ marginTop: 12, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
         <button type="button" className="btn" disabled={!tier1 || busy} onClick={confirmNow}>
-          {busy ? 'Đang ghi nhận...' : 'Xác nhận Đồng thuận v2026.1'}
+          {busy ? t('consent.banner.saving', 'Đang ghi nhận...') : t('consent.banner.confirm', 'Xác nhận Đồng thuận v2026.1')}
         </button>
       </div>
     </div>
@@ -262,7 +263,9 @@ function AdminLayout({ authState, onLogout, exportErr }) {
             </button>
             <VinaAppSwitcherButton />
             <div className="vc-topbar-title">
-              {t('common.app_title', config['branding.company_name'] ? `${config['branding.company_name']} · Quản trị Định danh & Tổ chức` : 'Quản trị Tài khoản, Tổ chức & Bảo mật')}
+              {config['branding.company_name']
+                ? `${config['branding.company_name']} · ${t('common.app_title_short', 'Quản trị Định danh & Tổ chức')}`
+                : t('common.app_title', 'Quản trị Tài khoản, Tổ chức & Bảo mật')}
             </div>
           </div>
 
@@ -291,21 +294,22 @@ function AdminLayout({ authState, onLogout, exportErr }) {
 }
 
 function AdminGate({ user, onLogout }) {
+  const { t } = useVinaI18n()
   const { pathname } = useLocation()
   if (!user) {
     return <Navigate to={`/login?returnUrl=${encodeURIComponent(pathname || '/')}`} replace />
   }
   return (
     <div className="card" style={{ maxWidth: 540, margin: '40px auto', textAlign: 'center' }}>
-      <h2>Tài khoản Chuẩn (Không phải Quản trị Admin)</h2>
+      <h2>{t('gate.title', 'Tài khoản Chuẩn (Không phải Quản trị Admin)')}</h2>
       <p className="muted">
-        Tài khoản <strong>{user.email}</strong> có thể quản lý Quyền riêng tư NĐ 13/2023, bảo mật 2 lớp, phiên thiết bị, khóa truy cập cá nhân hoặc mở Cổng Ứng dụng.
+        {t('gate.account', 'Tài khoản')} <strong>{user.email}</strong> {t('gate.desc', 'có thể quản lý Quyền riêng tư NĐ 13/2023, bảo mật 2 lớp, phiên thiết bị, khóa truy cập cá nhân hoặc mở Cổng Ứng dụng.')}
       </p>
       <div className="row" style={{ justifyContent: 'center', marginTop: 16 }}>
-        <Link className="btn" to="/privacy-consent">Trung tâm Quyền riêng tư</Link>
-        <Link className="btn sky" to="/identity-hub">Bảo mật 2 lớp &amp; Khóa truy cập</Link>
-        <Link className="btn ghost" to="/portal">Cổng Ứng dụng</Link>
-        <button type="button" className="btn gray" onClick={onLogout}>Đăng xuất</button>
+        <Link className="btn" to="/privacy-consent"><EyeOff size={16} strokeWidth={1.85} aria-hidden="true" />{t('gate.privacy', 'Trung tâm Quyền riêng tư')}</Link>
+        <Link className="btn sky" to="/identity-hub"><KeyRound size={16} strokeWidth={1.85} aria-hidden="true" />{t('gate.identity', 'Bảo mật 2 lớp & Khóa truy cập')}</Link>
+        <Link className="btn ghost" to="/portal"><Puzzle size={16} strokeWidth={1.85} aria-hidden="true" />{t('menu.portal', 'Cổng Ứng dụng')}</Link>
+        <button type="button" className="btn gray" onClick={onLogout}><LogOut size={16} strokeWidth={1.85} aria-hidden="true" />{t('common.logout', 'Đăng xuất')}</button>
       </div>
     </div>
   )
@@ -366,8 +370,7 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       id: 'sso-b4-portal',
       stepNo: 5,
       phase: 'process',
-      title: `Cổng Truy cập ${d.ecosystemAppsCount ?? ''} Ứng dụng VinaCore`.replace('  ', ' '),
-      subtitle: 'Điều hướng 1 cửa tới toàn bộ ứng dụng nghiệp vụ Cloud',
+      title: `Cổng Truy cập ${d.ecosystemAppsCount ?? ''} Ứng dụng VinaCore`.replace('  ', ' '),      subtitle: 'Điều hướng 1 cửa tới toàn bộ ứng dụng nghiệp vụ Cloud',
       role: 'Tất cả',
       count: d.ecosystemAppsCount ?? 0,
       countLabel: 'ứng dụng',
@@ -412,14 +415,21 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       route: '/oidc'
     }
   ]
-  return raw.map((s) => ({
-    ...s,
-    title: t(`wf.${s.id}.title`, s.title),
-    subtitle: t(`wf.${s.id}.subtitle`, s.subtitle),
-    role: t(`wf.${s.id}.role`, s.role),
-    countLabel: t(`wf.${s.id}.count_label`, s.countLabel),
-    ...(s.phaseLabel ? { phaseLabel: t(`wf.${s.id}.phase`, s.phaseLabel) } : {})
-  }))
+  return raw.map((s) => {
+    const rawTitle = s.id === 'sso-b4-portal'
+      ? t('wf.sso-b4-portal.title', s.title).replace('{n}', d.ecosystemAppsCount ?? '')
+      : t(`wf.${s.id}.title`, s.title)
+    return {
+      ...s,
+      title: rawTitle,
+      subtitle: t(`wf.${s.id}.subtitle`, s.subtitle),
+      role: t(`wf.${s.id}.role`, s.role),
+      countLabel: t(`wf.${s.id}.count_label`, s.countLabel),
+      badge: t(`wf.${s.id}.badge`, `B${s.stepNo}`),
+      stage: t(`wf.${s.id}.stage`, s.phaseLabel || ''),
+      ...(s.phaseLabel ? { phaseLabel: t(`wf.${s.id}.phase`, s.phaseLabel) } : {})
+    }
+  })
 }
 
 function Dashboard({ authState, onExport, exporting }) {
@@ -471,7 +481,7 @@ function Dashboard({ authState, onExport, exporting }) {
 
       <div className="toolbar">
         <h1 style={{ margin: 0, flex: 1 }}>
-          {t('menu.overview', 'Tổng quan')} {cache && <span className="pill">cache: {cache}</span>}
+          {t('menu.overview', 'Tổng quan')} {cache && <span className="pill">{t('dash.cache', 'bộ nhớ đệm')}: {cache}</span>}
         </h1>
         <Link className="btn primary" to="/org-chart"><Network size={18} strokeWidth={1.85} aria-hidden="true" />{t('dash.org_chart_btn', 'Sơ đồ Tổ chức')}</Link>
         <ExportToolbarButtons exporting={exporting} onExport={onExport} />
@@ -530,6 +540,7 @@ function Dashboard({ authState, onExport, exporting }) {
 }
 
 function OidcPage() {
+  const { t } = useVinaI18n()
   const [o, setO] = useState(null)
   const [err, setErr] = useState('')
 
@@ -538,30 +549,30 @@ function OidcPage() {
   }, [])
 
   if (err) return <Flash msg={{ ok: false, text: err }} />
-  if (!o) return <p className="muted">Đang tải…</p>
+  if (!o) return <p className="muted">{t('common.loading', 'Đang tải…')}</p>
 
   const rows = [
-    ['Địa chỉ hệ thống', o.issuer],
-    ['Tài liệu kết nối', o.discovery],
-    ['Khóa xác thực công khai', o.jwks],
-    ['Địa chỉ cấp quyền', o.authorize],
-    ['Địa chỉ cấp phiên', o.token],
-    ['Thông tin người dùng', o.userinfo],
-    ['Thu hồi quyền', o.revocation_endpoint || o.revoke],
-    ['Đăng xuất tập trung', o.end_session_endpoint || o.logout]
+    [t('oidc.issuer', 'Địa chỉ hệ thống'), o.issuer, Globe2],
+    [t('oidc.discovery', 'Tài liệu kết nối (Discovery)'), o.discovery, Compass],
+    [t('oidc.jwks', 'Khóa xác thực công khai (JWKS)'), o.jwks, KeyRound],
+    [t('oidc.authorize', 'Địa chỉ cấp quyền'), o.authorize, ShieldCheck],
+    [t('oidc.token', 'Địa chỉ cấp phiên'), o.token, LockKeyhole],
+    [t('oidc.userinfo', 'Thông tin người dùng'), o.userinfo, Users],
+    [t('oidc.revoke', 'Thu hồi quyền'), o.revocation_endpoint || o.revoke, ShieldAlert],
+    [t('oidc.logout', 'Đăng xuất tập trung'), o.end_session_endpoint || o.logout, LogOut]
   ]
 
   return (
     <>
-      <h1>Báo cáo &amp; Giám sát kết nối</h1>
-      <p className="muted">Các ứng dụng trong hệ sinh thái kết nối an toàn qua các địa chỉ sau:</p>
+      <h1><LineChart {...IC} style={{ verticalAlign: '-4px', marginRight: 8 }} />{t('oidc.title', 'Báo cáo & Giám sát kết nối')}</h1>
+      <p className="muted">{t('oidc.subtitle', 'Các ứng dụng trong hệ sinh thái kết nối an toàn qua các địa chỉ sau:')}</p>
       <div className="card" style={{ padding: 0 }}>
         <div className="table-wrap">
           <table>
             <tbody>
-              {rows.map(([k, v], i) => (
+              {rows.map(([k, v, RowIcon], i) => (
                 <tr key={i}>
-                  <td className="muted" style={{ width: 200, fontWeight: 600 }}>{k}</td>
+                  <td className="muted" style={{ width: 240, fontWeight: 600 }}><RowIcon size={16} strokeWidth={1.85} aria-hidden="true" style={{ verticalAlign: '-3px', marginRight: 8 }} />{k}</td>
                   <td className="mono" style={{ wordBreak: 'break-all' }}>{v}</td>
                 </tr>
               ))}
@@ -570,7 +581,7 @@ function OidcPage() {
         </div>
       </div>
       <div className="card">
-        <h2>Luồng kết nối khuyến nghị</h2>
+        <h2>{t('oidc.flow_title', 'Luồng kết nối khuyến nghị')}</h2>
         <pre className="mono" style={{ background: '#f8fafc', padding: 12, borderRadius: 8, overflow: 'auto', margin: 0 }}>{`GET ${o.authorize}?response_type=code&client_id=<CLIENT_ID>&redirect_uri=<REDIRECT_URI>&scope=openid%20profile%20email&state=<STATE>&code_challenge=<S256_CHALLENGE>&code_challenge_method=S256
 
 POST ${o.token}
@@ -581,6 +592,15 @@ grant_type=authorization_code&client_id=<CLIENT_ID>&code=<CODE>&redirect_uri=<RE
 }
 
 export default function App() {
+  return (
+    <VinaI18nProvider>
+      <AppInner />
+    </VinaI18nProvider>
+  )
+}
+
+function AppInner() {
+  const { t } = useVinaI18n()
   const navigate = useNavigate()
   const [authState, setAuthState] = useState({ loading: true, user: null })
   const [exporting, setExporting] = useState('')
@@ -610,14 +630,16 @@ export default function App() {
       if (type === 'xlsx') await downloadExportFile(`${scope}.xlsx`, `${fileBase}.xlsx`)
       else await downloadExportFile(`${scope}.pdf`, `${fileBase}.pdf`)
     } catch (err) {
-      setExportErr(err?.message || 'Không thể xuất báo cáo')
+      setExportErr(err?.message || t('common.export_fail', 'Không thể xuất báo cáo'))
     } finally {
       setExporting('')
     }
   }
 
+  const isAdminUser = !!authState.user?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
+
   return (
-    <VinaI18nProvider>
+    <>
       <Routes>
         <Route path="/login" element={<LoginPage onLoggedIn={(u) => { setAuthState({ loading: false, user: u }); refreshMe() }} />} />
         <Route path="/register" element={<RegisterPage />} />
@@ -643,25 +665,25 @@ export default function App() {
         key={authState.user?.id || authState.user?.email || 'guest'}
         botName="SsoAdminCopilot"
         ssoLoginUrl="/login"
-        roleLabel={authState.user?.roles?.join(', ') || 'Khách Portal'}
-        welcomeMessage={authState.user?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
-          ? 'Xin chào Quản trị viên! Tôi là SsoAdminCopilot — hỗ trợ tra cứu 39 dịch vụ Portal, rà soát tài khoản/phiên SSO, kiểm tra tuân thủ NĐ 13/2023 và thu hồi phiên (qua Thẻ Xác Nhận).'
-          : 'Xin chào! Tôi là SsoAdminCopilot — hỗ trợ tra cứu danh mục 39 ứng dụng VinaCore Cloud. Đăng nhập tài khoản Quản trị MiniSSO để sử dụng thêm lệnh giám sát phiên & bảo mật.'}
-        suggestedPrompts={authState.user?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
+        roleLabel={authState.user?.roles?.join(', ') || t('copilot.guest_role', 'Khách Portal')}
+        welcomeMessage={isAdminUser
+          ? t('copilot.welcome_admin', 'Xin chào Quản trị viên! Tôi là SsoAdminCopilot — hỗ trợ tra cứu 39 dịch vụ Portal, rà soát tài khoản/phiên SSO, kiểm tra tuân thủ NĐ 13/2023 và thu hồi phiên (qua Thẻ Xác Nhận).')
+          : t('copilot.welcome_guest', 'Xin chào! Tôi là SsoAdminCopilot — hỗ trợ tra cứu danh mục 39 ứng dụng VinaCore Cloud. Đăng nhập tài khoản Quản trị MiniSSO để sử dụng thêm lệnh giám sát phiên & bảo mật.')}
+        suggestedPrompts={isAdminUser
           ? [
-              'Liệt kê 39 ứng dụng trên Portal VinaCore',
-              'Tra cứu tài khoản và phiên đăng nhập SSO hiện tại',
-              'Báo cáo tuân thủ đồng thuận NĐ 13/2023 v2026.1',
-              'Thu hồi toàn bộ phiên của sales@minisso.dev lý do kiểm tra an ninh'
+              t('copilot.p_list_apps', 'Liệt kê 39 ứng dụng trên Portal VinaCore'),
+              t('copilot.p_lookup_sessions', 'Tra cứu tài khoản và phiên đăng nhập SSO hiện tại'),
+              t('copilot.p_consent_report', 'Báo cáo tuân thủ đồng thuận NĐ 13/2023 v2026.1'),
+              t('copilot.p_revoke', 'Thu hồi toàn bộ phiên của sales@minisso.dev lý do kiểm tra an ninh')
             ]
           : [
-              'Liệt kê 39 ứng dụng trên Portal VinaCore',
-              'Các ứng dụng Ô tô & Đại lý trong hệ sinh thái',
-              'Các ứng dụng Kho & Chuỗi cung ứng',
-              'Các ứng dụng Hóa đơn điện tử & Hợp đồng'
+              t('copilot.p_list_apps', 'Liệt kê 39 ứng dụng trên Portal VinaCore'),
+              t('copilot.p_auto', 'Các ứng dụng Ô tô & Đại lý trong hệ sinh thái'),
+              t('copilot.p_supply', 'Các ứng dụng Kho & Chuỗi cung ứng'),
+              t('copilot.p_invoice', 'Các ứng dụng Hóa đơn điện tử & Hợp đồng')
             ]}
         onActionConfirmed={() => refreshMe()}
       />
-    </VinaI18nProvider>
+    </>
   )
 }

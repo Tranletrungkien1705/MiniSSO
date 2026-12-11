@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import {
+  QrCode, ScanBarcode, ReceiptText, FileSignature, CarFront, Headset, TrendingUp, ShieldCheck, ArrowUpRight, ArrowRight,
+  Search, FileSpreadsheet, FileText, LifeBuoy, Video, Award, Layers, LogIn, Sparkles, BadgeCheck, HelpCircle
+} from 'lucide-react'
 import { api, downloadExportFile } from '../api'
+import { VinaLanguageSwitcher, useVinaI18n } from '../vinacore-ui'
 
 const DEFAULT_URLS = {
   ministamp: 'https://ministamp-adcz.onrender.com',
@@ -14,94 +19,122 @@ const DEFAULT_URLS = {
   macroflowatlas: 'https://macroflowatlas.onrender.com'
 }
 
+const IC = { size: 20, strokeWidth: 1.85, 'aria-hidden': true }
+const IC_SM = { size: 16, strokeWidth: 1.85, 'aria-hidden': true }
+
 const HERO_MODES = {
   warranty: {
-    label: 'Tem bảo hành QR',
-    placeholder: 'Nhập mã tem QR hoặc mã bảo hành trên sản phẩm...',
+    Icon: QrCode,
+    label: ['cust.mode.warranty.label', 'Tem bảo hành QR'],
+    placeholder: ['cust.mode.warranty.ph', 'Nhập mã tem QR hoặc mã bảo hành trên sản phẩm...'],
     sample: 'SP001',
-    sampleLabel: 'Dùng mã gợi ý SP001',
-    hint: 'Chuyển thẳng tới trang kiểm tra hàng chính hãng & kích hoạt bảo hành.'
+    sampleLabel: ['cust.mode.warranty.sample', 'Dùng mã gợi ý SP001'],
+    hint: ['cust.mode.warranty.hint', 'Chuyển thẳng tới trang kiểm tra hàng chính hãng & kích hoạt bảo hành.']
   },
   trace: {
-    label: 'Truy xuất nguồn gốc GS1',
-    placeholder: 'Nhập mã lô / mã vạch GS1 (vd: 89VGC2026001)...',
+    Icon: ScanBarcode,
+    label: ['cust.mode.trace.label', 'Truy xuất nguồn gốc GS1'],
+    placeholder: ['cust.mode.trace.ph', 'Nhập mã lô / mã vạch GS1 (vd: 89VGC2026001)...'],
     sample: '89VGC2026001',
-    sampleLabel: 'Dùng mã gợi ý 89VGC2026001',
-    hint: 'Xem nhật ký hành trình sản phẩm qua từng chặng từ nhà máy đến điểm bán.'
+    sampleLabel: ['cust.mode.trace.sample', 'Dùng mã gợi ý 89VGC2026001'],
+    hint: ['cust.mode.trace.hint', 'Xem nhật ký hành trình sản phẩm qua từng chặng từ nhà máy đến điểm bán.']
   },
   invoice: {
-    label: 'Hóa đơn điện tử TT78',
-    placeholder: 'Nhập mã CQT hoặc mã tra cứu hóa đơn (vd: 0026082500000012)...',
+    Icon: ReceiptText,
+    label: ['cust.mode.invoice.label', 'Hóa đơn điện tử TT78'],
+    placeholder: ['cust.mode.invoice.ph', 'Nhập mã CQT hoặc mã tra cứu hóa đơn (vd: 0026082500000012)...'],
     sample: '0026082500000012',
-    sampleLabel: 'Dùng mã gợi ý CQT',
-    hint: 'Sao chép sẵn mã tra cứu vào bộ nhớ tạm và mở cổng tra cứu Hóa đơn điện tử TT78.'
+    sampleLabel: ['cust.mode.invoice.sample', 'Dùng mã gợi ý CQT'],
+    hint: ['cust.mode.invoice.hint', 'Sao chép sẵn mã tra cứu vào bộ nhớ tạm và mở cổng tra cứu Hóa đơn điện tử TT78.']
   },
   faq: {
-    label: 'Hỏi đáp & Hỗ trợ',
-    placeholder: 'Nhập từ khóa cần tìm trong Câu hỏi thường gặp (vd: bảo hành, hóa đơn)...',
+    Icon: HelpCircle,
+    label: ['cust.mode.faq.label', 'Hỏi đáp & Hỗ trợ'],
+    placeholder: ['cust.mode.faq.ph', 'Nhập từ khóa cần tìm trong Câu hỏi thường gặp (vd: bảo hành, hóa đơn)...'],
     sample: 'bảo hành',
-    sampleLabel: 'Tìm gợi ý: bảo hành',
-    hint: 'Tìm nhanh bài hướng dẫn hoặc gửi phiếu yêu cầu hỗ trợ trực tiếp.'
+    sampleLabel: ['cust.mode.faq.sample', 'Tìm gợi ý: bảo hành'],
+    hint: ['cust.mode.faq.hint', 'Tìm nhanh bài hướng dẫn hoặc gửi phiếu yêu cầu hỗ trợ trực tiếp.']
   }
 }
 
 const CUSTOMER_CSS = `
 .cp-root {
-  --cp-brand: #006837; --cp-brand-dark: #004E29; --cp-brand-soft: #EAF6F0;
-  --cp-bg: #F6F8F7; --cp-surface: #FFFFFF; --cp-surface-muted: #F8FAFC;
-  --cp-border: #E2E8F0; --cp-border-strong: #CBD5E1; --cp-text: #0F172A; --cp-muted: #475569;
+  --cp-brand: #00703c; --cp-brand-dark: #004e29; --cp-brand-soft: #ecf7f1;
+  --cp-bg: #f6f8f7; --cp-surface: #ffffff; --cp-surface-muted: #f8fafc;
+  --cp-border: #e2e8f0; --cp-border-strong: #cbd5e1; --cp-text: #0f172a; --cp-muted: #475569;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   background: var(--cp-bg); color: var(--cp-text); line-height: 1.55; min-height: 100vh; display: flex; flex-direction: column;
 }
-.cp-topbar { position: sticky; top: 0; z-index: 30; background: rgba(0, 92, 49, 0.96); color: #fff; border-bottom: 1px solid rgba(255,255,255,0.12); }
+.cp-root svg { flex-shrink: 0; }
+.cp-root a:focus-visible, .cp-root button:focus-visible, .cp-root input:focus-visible { outline: 2px solid #00703c; outline-offset: 2px; }
+.cp-topbar { position: sticky; top: 0; z-index: 30; background: rgba(0, 92, 49, 0.97); backdrop-filter: blur(8px); color: #fff; border-bottom: 1px solid rgba(255,255,255,0.12); }
 .cp-topbar-inner { max-width: 1220px; margin: 0 auto; padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.cp-brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: #fff; }
-.cp-brand-mark { width: 40px; height: 40px; border-radius: 10px; background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.3); display: grid; place-items: center; font-weight: 800; }
+.cp-brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: #fff; min-width: 0; }
+.cp-brand-mark { width: 40px; height: 40px; border-radius: 10px; background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.3); display: grid; place-items: center; }
 .cp-brand-title { font-size: 16px; font-weight: 700; }
 .cp-brand-sub { font-size: 12px; color: rgba(255,255,255,0.85); }
 .cp-top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cp-top-btn { min-height: 36px; border: 1px solid rgba(255,255,255,0.3); background: rgba(255,255,255,0.12); color: #fff; padding: 6px 13px; border-radius: 9px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+.cp-top-btn { min-height: 36px; border: 1px solid rgba(255,255,255,0.3); background: rgba(255,255,255,0.12); color: #fff; padding: 6px 13px; border-radius: 9px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; transition: background .15s, transform .15s; }
+.cp-top-btn:hover:not(:disabled) { background: rgba(255,255,255,0.22); }
+.cp-top-btn:disabled { opacity: .6; cursor: not-allowed; }
 .cp-top-btn.solid { background: #fff; color: var(--cp-brand-dark); border-color: #fff; }
-.cp-hero { background: linear-gradient(135deg, #006837 0%, #03532E 52%, #053E2C 100%); color: #fff; padding: 34px 20px 42px; }
+.cp-top-btn.solid:hover { background: #ecf7f1; }
+.cp-hero { background: radial-gradient(circle at 85% 0%, rgba(255,255,255,0.10), transparent 45%), linear-gradient(135deg, #00703c 0%, #03532e 52%, #053e2c 100%); color: #fff; padding: 40px 20px 52px; }
 .cp-hero-inner { max-width: 1220px; margin: 0 auto; }
-.cp-hero h1 { margin: 0 0 10px; font-size: clamp(24px, 3.4vw, 34px); font-weight: 800; color: #fff; }
-.cp-hero p { margin: 0 0 20px; max-width: 740px; font-size: 15px; color: rgba(255,255,255,0.92); }
-.cp-hero-search { background: #fff; color: var(--cp-text); border-radius: 16px; padding: 16px; max-width: 880px; }
+.cp-eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 4px 11px; border-radius: 999px; background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.25); margin-bottom: 14px; }
+.cp-hero h1 { margin: 0 0 10px; font-size: clamp(24px, 3.4vw, 36px); font-weight: 800; color: #fff; line-height: 1.2; }
+.cp-hero p { margin: 0 0 22px; max-width: 740px; font-size: 15px; color: rgba(255,255,255,0.92); }
+.cp-hero-search { background: #fff; color: var(--cp-text); border-radius: 16px; padding: 16px; max-width: 880px; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18); }
 .cp-hero-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.cp-hero-tab { border: 1px solid var(--cp-border); background: var(--cp-surface-muted); color: var(--cp-muted); padding: 6px 13px; border-radius: 999px; font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.cp-hero-tab { border: 1px solid var(--cp-border); background: var(--cp-surface-muted); color: var(--cp-muted); padding: 6px 13px; border-radius: 999px; font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all .15s; }
+.cp-hero-tab:hover:not(.active) { border-color: var(--cp-brand); color: var(--cp-brand); }
 .cp-hero-tab.active { background: var(--cp-brand); border-color: var(--cp-brand); color: #fff; }
 .cp-hero-form { display: flex; gap: 10px; flex-wrap: wrap; }
-.cp-hero-form input { flex: 1; min-width: 240px; min-height: 44px; padding: 10px 14px; border-radius: 10px; border: 1.5px solid var(--cp-border-strong); }
-.cp-hero-submit { min-height: 44px; border: none; background: var(--cp-brand); color: #fff; padding: 10px 20px; border-radius: 10px; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.cp-hero-form input { flex: 1; min-width: 240px; min-height: 44px; padding: 10px 14px; border-radius: 10px; border: 1.5px solid var(--cp-border-strong); font-family: inherit; }
+.cp-hero-form input:focus { border-color: var(--cp-brand); box-shadow: 0 0 0 3px rgba(0,112,60,0.14); outline: none; }
+.cp-hero-submit { min-height: 44px; border: none; background: var(--cp-brand); color: #fff; padding: 10px 20px; border-radius: 10px; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: background .15s; }
+.cp-hero-submit:hover { background: var(--cp-brand-dark); }
 .cp-hero-hint { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; color: var(--cp-muted); }
 .cp-sample-chip { border: 1px dashed #059669; background: var(--cp-brand-soft); color: var(--cp-brand-dark); padding: 3px 10px; border-radius: 999px; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
-.cp-main { max-width: 1220px; width: 100%; margin: 0 auto; padding: 26px 20px 50px; flex: 1; }
-.cp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 16px; }
+.cp-trust { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 18px; font-size: 12.5px; color: rgba(255,255,255,0.9); }
+.cp-trust span { display: inline-flex; align-items: center; gap: 6px; }
+.cp-main { max-width: 1220px; width: 100%; margin: 0 auto; padding: 28px 20px 52px; flex: 1; }
+.cp-section-title { margin: 0 0 4px; font-size: 20px; font-weight: 800; }
+.cp-section-sub { margin: 0 0 18px; color: var(--cp-muted); font-size: 14px; }
+.cp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; }
 @media (max-width: 768px) {
   .cp-topbar-inner { padding: 10px 12px; }
   .cp-main { padding: 16px 12px 32px; }
-  .cp-hero { padding: 22px 12px 28px; }
+  .cp-hero { padding: 22px 12px 30px; }
   .cp-hero-form input, .cp-inline-form input { min-width: 0; font-size: 16px; }
   .cp-inline-form { flex-direction: column; }
 }
-.cp-card { background: var(--cp-surface); border: 1px solid var(--cp-border); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.cp-card { background: var(--cp-surface); border: 1px solid var(--cp-border); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
+.cp-card:hover { transform: translateY(-3px); border-color: var(--cp-brand); box-shadow: 0 14px 30px rgba(0, 112, 60, 0.12); }
 .cp-card-top { display: flex; align-items: flex-start; gap: 12px; }
-.cp-icon-box { width: 44px; height: 44px; border-radius: 12px; background: var(--cp-brand-soft); color: var(--cp-brand); display: grid; place-items: center; font-weight: 800; flex-shrink: 0; }
+.cp-icon-box { width: 46px; height: 46px; border-radius: 12px; background: var(--cp-brand-soft); color: var(--cp-brand); display: grid; place-items: center; flex-shrink: 0; }
 .cp-card-tag { display: inline-block; font-size: 11px; font-weight: 700; color: var(--cp-brand-dark); background: var(--cp-brand-soft); padding: 2px 8px; border-radius: 999px; margin-bottom: 4px; }
 .cp-card h3 { margin: 0; font-size: 16px; font-weight: 700; }
 .cp-card-desc { margin: 0; font-size: 13.5px; color: var(--cp-muted); }
 .cp-inline-form { display: flex; gap: 8px; }
+.cp-inline-form input { flex: 1; min-width: 0; min-height: 38px; padding: 7px 11px; border-radius: 9px; border: 1.5px solid var(--cp-border-strong); font-family: inherit; font-size: 13px; }
+.cp-inline-form input:focus { border-color: var(--cp-brand); box-shadow: 0 0 0 3px rgba(0,112,60,0.12); outline: none; }
 .cp-card-actions { margin-top: auto; display: flex; flex-wrap: wrap; gap: 8px; }
-.cp-btn { min-height: 38px; border: 1px solid var(--cp-border-strong); background: #fff; color: var(--cp-text); padding: 7px 13px; border-radius: 9px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.cp-btn { min-height: 38px; border: 1px solid var(--cp-border-strong); background: #fff; color: var(--cp-text); padding: 7px 13px; border-radius: 9px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background .15s, border-color .15s; }
+.cp-btn:hover { border-color: var(--cp-brand); color: var(--cp-brand); }
 .cp-btn.primary { background: var(--cp-brand); border-color: var(--cp-brand); color: #fff; }
-.cp-btn.soft { background: var(--cp-brand-soft); border-color: #B6DEC9; color: var(--cp-brand-dark); }
+.cp-btn.primary:hover { background: var(--cp-brand-dark); color: #fff; }
+.cp-btn.soft { background: var(--cp-brand-soft); border-color: #b6dec9; color: var(--cp-brand-dark); }
 .cp-btn.grow { flex: 1; }
 .cp-footer { border-top: 1px solid var(--cp-border); background: #fff; padding: 20px; color: var(--cp-muted); font-size: 13px; }
 .cp-footer-inner { max-width: 1220px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
-.cp-toast { position: fixed; bottom: 20px; right: 20px; background: #0F172A; color: #fff; padding: 12px 16px; border-radius: 10px; font-size: 13px; z-index: 70; }
+.cp-footer a { color: var(--cp-brand); text-decoration: none; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
+.cp-toast { position: fixed; bottom: 20px; right: 20px; background: #0f172a; color: #fff; padding: 12px 16px; border-radius: 10px; font-size: 13px; z-index: 70; max-width: calc(100vw - 40px); }
+@media (prefers-reduced-motion: reduce) { .cp-card, .cp-top-btn, .cp-btn { transition: none; } .cp-card:hover { transform: none; } }
 `
 
 export default function CustomerPortalPage() {
+  const { t } = useVinaI18n()
   const [dbUrls, setDbUrls] = useState({})
   const [heroMode, setHeroMode] = useState('warranty')
   const [heroCode, setHeroCode] = useState('')
@@ -120,7 +153,7 @@ export default function CustomerPortalPage() {
   }
 
   useEffect(() => {
-    document.title = 'Trung tâm Dịch vụ Khách hàng · VinaCore'
+    document.title = t('cust.doc_title', 'Trung tâm Dịch vụ Khách hàng · VinaCore')
     api.portalApps('customer')
       .then((r) => {
         const map = {}
@@ -154,7 +187,7 @@ export default function CustomerPortalPage() {
     if (mode === 'invoice') {
       if (code && navigator.clipboard?.writeText) {
         navigator.clipboard.writeText(code).catch(() => {})
-        showToast(`Đã sao chép mã "${code}" — dán vào ô tra cứu Hóa đơn trên tab mới.`)
+        showToast(`${t('cust.toast_copied_a', 'Đã sao chép mã')} "${code}" — ${t('cust.toast_copied_b', 'dán vào ô tra cứu Hóa đơn trên tab mới.')}`)
       }
       openTarget(`${urls.minitvan}/#/lookup`)
       return
@@ -171,13 +204,15 @@ export default function CustomerPortalPage() {
       if (type === 'xlsx') await downloadExportFile('sso.xlsx', 'minisso-report.xlsx')
       else await downloadExportFile('sso.pdf', 'minisso-report.pdf')
     } catch (err) {
-      showToast(err?.message || 'Không thể xuất báo cáo.')
+      showToast(err?.message || t('cust.export_fail', 'Không thể xuất báo cáo.'))
     } finally {
       setExporting('')
     }
   }
 
   const activeCfg = HERO_MODES[heroMode]
+  const tt = (pair) => t(pair[0], pair[1])
+  const ext = <ArrowUpRight {...IC_SM} />
 
   return (
     <div className="cp-root">
@@ -186,36 +221,37 @@ export default function CustomerPortalPage() {
       <header className="cp-topbar">
         <div className="cp-topbar-inner">
           <Link className="cp-brand" to="/customer">
-            <div className="cp-brand-mark" aria-hidden="true">V</div>
+            <div className="cp-brand-mark" aria-hidden="true"><Layers {...IC} /></div>
             <div>
-              <div className="cp-brand-title">Trung tâm Dịch vụ Khách hàng · VinaCore</div>
-              <div className="cp-brand-sub">Cổng Tra cứu, Xác thực &amp; Chăm sóc Khách hàng 24/7</div>
+              <div className="cp-brand-title">{t('cust.brand_title', 'Trung tâm Dịch vụ Khách hàng · VinaCore')}</div>
+              <div className="cp-brand-sub">{t('cust.brand_sub', 'Cổng Tra cứu, Xác thực & Chăm sóc Khách hàng 24/7')}</div>
             </div>
           </Link>
-          <nav className="cp-top-actions" aria-label="Điều hướng nhanh">
-            <a className="cp-top-btn" href="#services">Dịch vụ trực tuyến</a>
+          <nav className="cp-top-actions" aria-label={t('cust.nav_aria', 'Điều hướng nhanh')}>
+            <a className="cp-top-btn" href="#services"><Layers {...IC_SM} />{t('cust.nav_services', 'Dịch vụ trực tuyến')}</a>
             <button type="button" className="cp-top-btn" disabled={!!exporting} onClick={() => handleExport('xlsx')}>
-              {exporting === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
+              <FileSpreadsheet {...IC_SM} />{exporting === 'xlsx' ? t('cust.exporting', 'Đang xuất...') : t('cust.export_xlsx', 'Xuất Excel (.xlsx)')}
             </button>
             <button type="button" className="cp-top-btn" disabled={!!exporting} onClick={() => handleExport('pdf')}>
-              {exporting === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
+              <FileText {...IC_SM} />{exporting === 'pdf' ? t('cust.creating', 'Đang tạo...') : t('cust.export_pdf', 'In / Tải PDF')}
             </button>
             <a className="cp-top-btn solid" href={`${urls.minicskh}/Portal`} target="_blank" rel="noopener noreferrer">
-              Hỏi đáp &amp; Hỗ trợ
+              <LifeBuoy {...IC_SM} />{t('cust.nav_support', 'Hỏi đáp & Hỗ trợ')}
             </a>
+            <VinaLanguageSwitcher />
           </nav>
         </div>
       </header>
 
       <section className="cp-hero">
         <div className="cp-hero-inner">
-          <h1>Xin chào Quý khách — Tra cứu &amp; Xác thực chỉ trong 1 bước</h1>
+          <span className="cp-eyebrow"><Sparkles {...IC_SM} />{t('cust.eyebrow', 'Cổng Khách hàng VinaCore')}</span>
+          <h1>{t('cust.hero_title', 'Xin chào Quý khách — Tra cứu & Xác thực chỉ trong 1 bước')}</h1>
           <p>
-            Kiểm tra tem chống giả &amp; kích hoạt bảo hành QR, truy xuất nguồn gốc GS1, xem hóa đơn điện tử TT78,
-            ký hợp đồng trực tuyến, đặt lịch bảo dưỡng xe và kết nối tư vấn viên mọi lúc mọi nơi.
+            {t('cust.hero_desc', 'Kiểm tra tem chống giả & kích hoạt bảo hành QR, truy xuất nguồn gốc GS1, xem hóa đơn điện tử TT78, ký hợp đồng trực tuyến, đặt lịch bảo dưỡng xe và kết nối tư vấn viên mọi lúc mọi nơi.')}
           </p>
 
-          <div className="cp-hero-search" role="search" aria-label="Tra cứu nhanh dịch vụ">
+          <div className="cp-hero-search" role="search" aria-label={t('cust.search_aria', 'Tra cứu nhanh dịch vụ')}>
             <div className="cp-hero-tabs" role="tablist">
               {Object.entries(HERO_MODES).map(([mode, info]) => (
                 <button
@@ -226,7 +262,7 @@ export default function CustomerPortalPage() {
                   className={`cp-hero-tab ${heroMode === mode ? 'active' : ''}`}
                   onClick={() => setHeroMode(mode)}
                 >
-                  {info.label}
+                  <info.Icon {...IC_SM} />{tt(info.label)}
                 </button>
               ))}
             </div>
@@ -235,138 +271,146 @@ export default function CustomerPortalPage() {
                 type="text"
                 value={heroCode}
                 onChange={(e) => setHeroCode(e.target.value)}
-                placeholder={activeCfg.placeholder}
-                aria-label="Nhập mã tra cứu"
+                placeholder={tt(activeCfg.placeholder)}
+                aria-label={t('cust.code_aria', 'Nhập mã tra cứu')}
               />
-              <button type="submit" className="cp-hero-submit">Tra cứu ngay →</button>
+              <button type="submit" className="cp-hero-submit"><Search {...IC_SM} />{t('cust.lookup_now', 'Tra cứu ngay')}<ArrowRight {...IC_SM} /></button>
             </form>
             <div className="cp-hero-hint">
-              <span>Gợi ý tra cứu:</span>
+              <span>{t('cust.hint_label', 'Gợi ý tra cứu:')}</span>
               <button type="button" className="cp-sample-chip" onClick={() => setHeroCode(activeCfg.sample)}>
-                {activeCfg.sampleLabel}
+                {tt(activeCfg.sampleLabel)}
               </button>
-              <span>{activeCfg.hint}</span>
+              <span>{tt(activeCfg.hint)}</span>
             </div>
+          </div>
+
+          <div className="cp-trust">
+            <span><ShieldCheck {...IC_SM} />{t('cust.trust_sso', 'Bảo mật bởi MiniSSO')}</span>
+            <span><BadgeCheck {...IC_SM} />{t('cust.trust_genuine', 'Xác thực hàng chính hãng')}</span>
+            <span><Headset {...IC_SM} />{t('cust.trust_247', 'Hỗ trợ 24/7')}</span>
           </div>
         </div>
       </section>
 
       <main className="cp-main" id="services">
+        <h2 className="cp-section-title">{t('cust.services_title', 'Dịch vụ trực tuyến')}</h2>
+        <p className="cp-section-sub">{t('cust.services_sub', 'Chọn dịch vụ bạn cần — mọi tra cứu mở trong tab mới, an toàn và nhanh chóng.')}</p>
         <section className="cp-grid">
           <article className="cp-card">
             <div className="cp-card-top">
-              <div className="cp-icon-box">QR</div>
+              <div className="cp-icon-box"><QrCode {...IC} /></div>
               <div>
-                <span className="cp-card-tag">Chống giả &amp; Bảo hành</span>
-                <h3>1. Tra cứu &amp; Kích hoạt Tem QR</h3>
+                <span className="cp-card-tag">{t('cust.c1.tag', 'Chống giả & Bảo hành')}</span>
+                <h3>{t('cust.c1.title', '1. Tra cứu & Kích hoạt Tem QR')}</h3>
               </div>
             </div>
-            <p className="cp-card-desc">Xác thực hàng chính hãng bằng mã QR, kích hoạt và kiểm tra thời hạn bảo hành điện tử.</p>
+            <p className="cp-card-desc">{t('cust.c1.desc', 'Xác thực hàng chính hãng bằng mã QR, kích hoạt và kiểm tra thời hạn bảo hành điện tử.')}</p>
             <form className="cp-inline-form" onSubmit={(e) => { e.preventDefault(); runLookup('warranty', stampCode) }}>
-              <input value={stampCode} onChange={(e) => setStampCode(e.target.value)} placeholder="Nhập mã tem QR..." />
-              <button type="submit" className="cp-btn primary">Kiểm tra</button>
+              <input value={stampCode} onChange={(e) => setStampCode(e.target.value)} placeholder={t('cust.c1.ph', 'Nhập mã tem QR...')} aria-label={t('cust.c1.ph', 'Nhập mã tem QR...')} />
+              <button type="submit" className="cp-btn primary">{t('cust.c1.btn', 'Kiểm tra')}</button>
             </form>
             <div className="cp-card-actions">
-              <a className="cp-btn soft grow" href={`${urls.ministamp}/Verify`} target="_blank" rel="noopener noreferrer">Mở trang Quét Tem ↗</a>
+              <a className="cp-btn soft grow" href={`${urls.ministamp}/Verify`} target="_blank" rel="noopener noreferrer">{t('cust.c1.open', 'Mở trang Quét Tem')}{ext}</a>
             </div>
           </article>
 
           <article className="cp-card">
             <div className="cp-card-top">
-              <div className="cp-icon-box">GS1</div>
+              <div className="cp-icon-box"><ScanBarcode {...IC} /></div>
               <div>
-                <span className="cp-card-tag">Chuẩn GS1 Quốc tế</span>
-                <h3>2. Truy xuất nguồn gốc (GS1)</h3>
+                <span className="cp-card-tag">{t('cust.c2.tag', 'Chuẩn GS1 Quốc tế')}</span>
+                <h3>{t('cust.c2.title', '2. Truy xuất nguồn gốc (GS1)')}</h3>
               </div>
             </div>
-            <p className="cp-card-desc">Theo dõi hành trình sản phẩm qua từng công đoạn sản xuất đến điểm bán.</p>
+            <p className="cp-card-desc">{t('cust.c2.desc', 'Theo dõi hành trình sản phẩm qua từng công đoạn sản xuất đến điểm bán.')}</p>
             <form className="cp-inline-form" onSubmit={(e) => { e.preventDefault(); runLookup('trace', traceCode) }}>
-              <input value={traceCode} onChange={(e) => setTraceCode(e.target.value)} placeholder="Nhập mã lô GS1..." />
-              <button type="submit" className="cp-btn primary">Truy xuất</button>
+              <input value={traceCode} onChange={(e) => setTraceCode(e.target.value)} placeholder={t('cust.c2.ph', 'Nhập mã lô GS1...')} aria-label={t('cust.c2.ph', 'Nhập mã lô GS1...')} />
+              <button type="submit" className="cp-btn primary">{t('cust.c2.btn', 'Truy xuất')}</button>
             </form>
             <div className="cp-card-actions">
-              <a className="cp-btn soft grow" href={`${urls.minitrace}/Trace`} target="_blank" rel="noopener noreferrer">Mở Cổng GS1 ↗</a>
+              <a className="cp-btn soft grow" href={`${urls.minitrace}/Trace`} target="_blank" rel="noopener noreferrer">{t('cust.c2.open', 'Mở Cổng GS1')}{ext}</a>
             </div>
           </article>
 
           <article className="cp-card">
             <div className="cp-card-top">
-              <div className="cp-icon-box">TT78</div>
+              <div className="cp-icon-box"><ReceiptText {...IC} /></div>
               <div>
-                <span className="cp-card-tag">Thông tư 78 • CQT</span>
-                <h3>3. Tra cứu Hóa đơn điện tử</h3>
+                <span className="cp-card-tag">{t('cust.c3.tag', 'Thông tư 78 • CQT')}</span>
+                <h3>{t('cust.c3.title', '3. Tra cứu Hóa đơn điện tử')}</h3>
               </div>
             </div>
-            <p className="cp-card-desc">Tra cứu hóa đơn GTGT theo mã Cơ quan Thuế (CQT), tải PDF &amp; XML gốc.</p>
+            <p className="cp-card-desc">{t('cust.c3.desc', 'Tra cứu hóa đơn GTGT theo mã Cơ quan Thuế (CQT), tải PDF & XML gốc.')}</p>
             <form className="cp-inline-form" onSubmit={(e) => { e.preventDefault(); runLookup('invoice', invoiceCode) }}>
-              <input value={invoiceCode} onChange={(e) => setInvoiceCode(e.target.value)} placeholder="Nhập mã CQT..." />
-              <button type="submit" className="cp-btn primary">Tra cứu</button>
+              <input value={invoiceCode} onChange={(e) => setInvoiceCode(e.target.value)} placeholder={t('cust.c3.ph', 'Nhập mã CQT...')} aria-label={t('cust.c3.ph', 'Nhập mã CQT...')} />
+              <button type="submit" className="cp-btn primary">{t('cust.c3.btn', 'Tra cứu')}</button>
             </form>
             <div className="cp-card-actions">
-              <a className="cp-btn soft grow" href={`${urls.minitvan}/#/lookup`} target="_blank" rel="noopener noreferrer">Cổng TVAN ↗</a>
-              <a className="cp-btn" href={urls.qinvoicelite} target="_blank" rel="noopener noreferrer">HĐĐT DN ↗</a>
+              <a className="cp-btn soft grow" href={`${urls.minitvan}/#/lookup`} target="_blank" rel="noopener noreferrer">{t('cust.c3.open_tvan', 'Cổng TVAN')}{ext}</a>
+              <a className="cp-btn" href={urls.qinvoicelite} target="_blank" rel="noopener noreferrer">{t('cust.c3.open_einv', 'HĐĐT DN')}{ext}</a>
             </div>
           </article>
 
           <article className="cp-card">
             <div className="cp-card-top">
-              <div className="cp-icon-box">CKS</div>
+              <div className="cp-icon-box"><FileSignature {...IC} /></div>
               <div>
-                <span className="cp-card-tag">Chữ ký số &amp; OTP</span>
-                <h3>4. Ký Hợp đồng điện tử</h3>
+                <span className="cp-card-tag">{t('cust.c4.tag', 'Chữ ký số & OTP')}</span>
+                <h3>{t('cust.c4.title', '4. Ký Hợp đồng điện tử')}</h3>
               </div>
             </div>
-            <p className="cp-card-desc">Xem trước nội dung và thực hiện ký kết hợp đồng từ xa qua OTP hoặc chữ ký số USB.</p>
+            <p className="cp-card-desc">{t('cust.c4.desc', 'Xem trước nội dung và thực hiện ký kết hợp đồng từ xa qua OTP hoặc chữ ký số USB.')}</p>
             <div className="cp-card-actions">
-              <a className="cp-btn primary grow" href={`${urls.minicontract}/#/esign-portal`} target="_blank" rel="noopener noreferrer">Mở Cổng Ký Hợp đồng ↗</a>
+              <a className="cp-btn primary grow" href={`${urls.minicontract}/#/esign-portal`} target="_blank" rel="noopener noreferrer">{t('cust.c4.open', 'Mở Cổng Ký Hợp đồng')}{ext}</a>
             </div>
           </article>
 
           <article className="cp-card">
             <div className="cp-card-top">
-              <div className="cp-icon-box">VIP</div>
+              <div className="cp-icon-box"><CarFront {...IC} /></div>
               <div>
-                <span className="cp-card-tag">Chủ xe &amp; Hội viên</span>
-                <h3>5. Đặt lịch bảo dưỡng &amp; Hội viên</h3>
+                <span className="cp-card-tag">{t('cust.c5.tag', 'Chủ xe & Hội viên')}</span>
+                <h3>{t('cust.c5.title', '5. Đặt lịch bảo dưỡng & Hội viên')}</h3>
               </div>
             </div>
-            <p className="cp-card-desc">Đặt hẹn bảo dưỡng tại đại lý gần nhất và kiểm tra điểm tích lũy thẻ hội viên.</p>
+            <p className="cp-card-desc">{t('cust.c5.desc', 'Đặt hẹn bảo dưỡng tại đại lý gần nhất và kiểm tra điểm tích lũy thẻ hội viên.')}</p>
             <div className="cp-card-actions">
-              <a className="cp-btn primary grow" href={urls.minimobile} target="_blank" rel="noopener noreferrer">Đặt lịch bảo dưỡng ↗</a>
-              <a className="cp-btn soft grow" href={urls.miniloyalty} target="_blank" rel="noopener noreferrer">Điểm Hội viên ↗</a>
+              <a className="cp-btn primary grow" href={urls.minimobile} target="_blank" rel="noopener noreferrer">{t('cust.c5.book', 'Đặt lịch bảo dưỡng')}{ext}</a>
+              <a className="cp-btn soft grow" href={urls.miniloyalty} target="_blank" rel="noopener noreferrer"><Award {...IC_SM} />{t('cust.c5.points', 'Điểm Hội viên')}{ext}</a>
             </div>
           </article>
 
           <article className="cp-card">
             <div className="cp-card-top">
-              <div className="cp-icon-box">CSKH</div>
+              <div className="cp-icon-box"><Headset {...IC} /></div>
               <div>
-                <span className="cp-card-tag">Chăm sóc 24/7</span>
-                <h3>6. Hỗ trợ Khách hàng &amp; Video</h3>
+                <span className="cp-card-tag">{t('cust.c6.tag', 'Chăm sóc 24/7')}</span>
+                <h3>{t('cust.c6.title', '6. Hỗ trợ Khách hàng & Video')}</h3>
               </div>
             </div>
-            <p className="cp-card-desc">Tìm câu hỏi thường gặp, gửi phiếu hỗ trợ hoặc kết nối video với tư vấn viên.</p>
+            <p className="cp-card-desc">{t('cust.c6.desc', 'Tìm câu hỏi thường gặp, gửi phiếu hỗ trợ hoặc kết nối video với tư vấn viên.')}</p>
             <form className="cp-inline-form" onSubmit={(e) => { e.preventDefault(); runLookup('faq', faqCode) }}>
-              <input value={faqCode} onChange={(e) => setFaqCode(e.target.value)} placeholder="Tìm FAQ..." />
-              <button type="submit" className="cp-btn primary">Tìm kiếm</button>
+              <input value={faqCode} onChange={(e) => setFaqCode(e.target.value)} placeholder={t('cust.c6.ph', 'Tìm FAQ...')} aria-label={t('cust.c6.ph', 'Tìm FAQ...')} />
+              <button type="submit" className="cp-btn primary">{t('cust.c6.btn', 'Tìm kiếm')}</button>
             </form>
             <div className="cp-card-actions">
-              <a className="cp-btn soft grow" href={`${urls.minicskh}/Portal`} target="_blank" rel="noopener noreferrer">Cổng Hỗ trợ ↗</a>
-              <a className="cp-btn" href={`${urls.minicskh}/#/meeting`} target="_blank" rel="noopener noreferrer">Phòng Video</a>
+              <a className="cp-btn soft grow" href={`${urls.minicskh}/Portal`} target="_blank" rel="noopener noreferrer">{t('cust.c6.portal', 'Cổng Hỗ trợ')}{ext}</a>
+              <a className="cp-btn" href={`${urls.minicskh}/#/meeting`} target="_blank" rel="noopener noreferrer"><Video {...IC_SM} />{t('cust.c6.video', 'Phòng Video')}</a>
             </div>
           </article>
 
           <article className="cp-card">
             <div className="cp-card-top">
-              <div className="cp-icon-box">10Y</div>
+              <div className="cp-icon-box"><TrendingUp {...IC} /></div>
               <div>
-                <span className="cp-card-tag">Dữ liệu Vĩ mô</span>
-                <h3>7. Bản đồ Kinh tế 10 năm</h3>
+                <span className="cp-card-tag">{t('cust.c7.tag', 'Dữ liệu Vĩ mô')}</span>
+                <h3>{t('cust.c7.title', '7. Bản đồ Kinh tế 10 năm')}</h3>
               </div>
             </div>
-            <p className="cp-card-desc">Khám phá dòng chảy thương mại và kịch bản dự báo xu hướng kinh tế 10 năm.</p>
+            <p className="cp-card-desc">{t('cust.c7.desc', 'Khám phá dòng chảy thương mại và kịch bản dự báo xu hướng kinh tế 10 năm.')}</p>
             <div className="cp-card-actions">
-              <a className="cp-btn primary grow" href={urls.macroflowatlas} target="_blank" rel="noopener noreferrer">Khám phá Bản đồ ↗</a>
+              <a className="cp-btn primary grow" href={urls.macroflowatlas} target="_blank" rel="noopener noreferrer">{t('cust.c7.open', 'Khám phá Bản đồ')}{ext}</a>
             </div>
           </article>
         </section>
@@ -374,10 +418,10 @@ export default function CustomerPortalPage() {
 
       <footer className="cp-footer">
         <div className="cp-footer-inner">
-          <div>© 2026 VinaCore — Trung tâm Dịch vụ Khách hàng Trực tuyến</div>
+          <div>{t('cust.footer', '© 2026 VinaCore — Trung tâm Dịch vụ Khách hàng Trực tuyến')}</div>
           <div style={{ display: 'flex', gap: 16 }}>
-            <Link to="/portal">Cổng VinaCore Cloud</Link>
-            <Link to="/login">Đăng nhập</Link>
+            <Link to="/portal"><Layers {...IC_SM} />{t('cust.footer_portal', 'Cổng VinaCore Cloud')}</Link>
+            <Link to="/login"><LogIn {...IC_SM} />{t('cust.footer_login', 'Đăng nhập')}</Link>
           </div>
         </div>
       </footer>

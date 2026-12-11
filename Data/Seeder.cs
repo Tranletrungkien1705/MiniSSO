@@ -1134,7 +1134,7 @@ public static class Seeder
                 .Select(e => $"{e.LangCode}|{e.Namespace}|{e.Key}")
                 .ToHashSet(StringComparer.Ordinal);
             var added = 0;
-            foreach (var (ns, key, vi, en) in pairs)
+            foreach (var (ns, key, vi, en) in pairs.Concat(SeederI18nCatalog.ExtendedPairs))
             {
                 if (existing.Add($"vi|{ns}|{key}"))
                 {

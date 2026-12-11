@@ -84,6 +84,8 @@ export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) 
               {TABS.map(([k, key, fb, Icon]) => (
                 <button type="button" key={k} role="tab" aria-selected={tab === k} className={`tab-btn${tab === k ? ' active' : ''}`} style={ib} onClick={() => setTab(k)}>
                   <Icon size={18} aria-hidden="true" />{tr(key, fb)}
+                  {k === 'rel' && <span className="badge primary" style={{ marginLeft: 6 }}>{d.children.length + d.relationships.length}</span>}
+                  {k === 'staff' && <span className="badge primary" style={{ marginLeft: 6 }}>{d.users.length}</span>}
                 </button>
               ))}
             </div>

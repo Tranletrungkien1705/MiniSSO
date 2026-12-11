@@ -157,11 +157,16 @@ export function VinaI18nProvider({ children, ssoOrigin = '', defaultLang = 'vi' 
     await loadAll(lang, true);
   }, [lang, languages, loadAll]);
 
-  const t = useCallback((key, fallback = '') => {
-    if (key && messages && Object.prototype.hasOwnProperty.call(messages, key) && messages[key]) {
-      return messages[key];
+  const t = useCallback((key, fallback = '', vars = null) => {
+    let text = (key && messages && Object.prototype.hasOwnProperty.call(messages, key) && messages[key])
+      ? messages[key]
+      : (fallback || key || '');
+    if (vars && typeof vars === 'object') {
+      for (const [vk, vv] of Object.entries(vars)) {
+        text = text.replaceAll(`{${vk}}`, String(vv ?? ''));
+      }
     }
-    return fallback || key || '';
+    return text;
   }, [messages]);
 
   const value = useMemo(() => ({ lang, languages, setLang, t, config, refreshI18n }), [lang, languages, setLang, t, config, refreshI18n]);

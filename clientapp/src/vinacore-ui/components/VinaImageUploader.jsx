@@ -1,4 +1,6 @@
 import React, { useRef, useState } from 'react';
+import { ImagePlus, Loader2, Trash2 } from 'lucide-react';
+import { useVinaI18n } from '../i18n/VinaI18nProvider.jsx';
 
 /**
  * Nén ảnh client-side về WebP/JPEG gọn nhẹ (<= maxWidth px) để lưu bền vững trong DB SQLite/PostgreSQL.
@@ -49,6 +51,7 @@ export function VinaAvatar({
   bg = '#00703c',
   className = '',
 }) {
+  const { t } = useVinaI18n();
   const [broken, setBroken] = useState(false);
   const initial = String(name || 'V').trim().slice(0, 2).toUpperCase();
   const radius = shape === 'circle' ? '50%' : shape === 'rounded' ? '10px' : '4px';
@@ -57,7 +60,7 @@ export function VinaAvatar({
     return (
       <img
         src={src}
-        alt={name || 'Ảnh'}
+        alt={name || t('img.alt', 'Ảnh')}
         className={`vc-media-avatar ${className}`}
         style={{
           width: size,
@@ -106,8 +109,8 @@ export function VinaImageUploader({
   value = '',
   onChange = null,
   onRemove = null,
-  label = 'Ảnh hiển thị',
-  placeholder = 'Chọn ảnh (JPG/PNG/WebP/SVG, tối đa 5MB)',
+  label: labelProp,
+  placeholder: placeholderProp,
   shape = 'rounded', // 'circle' | 'rounded'
   size = 76,
   maxWidth = 640,
@@ -119,6 +122,11 @@ export function VinaImageUploader({
   removable = true,
   disabled = false,
 }) {
+  const { t } = useVinaI18n();
+  const label = labelProp === undefined ? t('img.label', 'Ảnh hiển thị') : labelProp;
+  const placeholder = placeholderProp === undefined
+    ? t('img.placeholder', 'Chọn ảnh (JPG/PNG/WebP/SVG, tối đa 5MB)')
+    : placeholderProp;
   const inputRef = useRef(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -127,11 +135,11 @@ export function VinaImageUploader({
     if (!file) return;
     setErr('');
     if (!file.type.startsWith('image/')) {
-      setErr('Vui lòng chọn tệp ảnh (JPG, PNG, WebP hoặc SVG).');
+      setErr(t('img.errType', 'Vui lòng chọn tệp ảnh (JPG, PNG, WebP hoặc SVG).'));
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      setErr('Ảnh vượt quá 5MB. Vui lòng chọn ảnh nhỏ hơn.');
+      setErr(t('img.errSize', 'Ảnh vượt quá 5MB. Vui lòng chọn ảnh nhỏ hơn.'));
       return;
     }
     setBusy(true);
@@ -175,7 +183,7 @@ export function VinaImageUploader({
         onChange?.(dataUrl, null);
       }
     } catch (e) {
-      setErr(`Tải ảnh thất bại: ${e?.message || 'Lỗi kết nối'}`);
+      setErr(`${t('img.errUpload', 'Tải ảnh thất bại')}: ${e?.message || t('img.errConn', 'Lỗi kết nối')}`);
     } finally {
       setBusy(false);
       if (inputRef.current) inputRef.current.value = '';
@@ -212,7 +220,7 @@ export function VinaImageUploader({
       onRemove?.();
       onChange?.('', null);
     } catch (e) {
-      setErr(`Xóa ảnh thất bại: ${e?.message || 'Lỗi kết nối'}`);
+      setErr(`${t('img.errDelete', 'Xóa ảnh thất bại')}: ${e?.message || t('img.errConn', 'Lỗi kết nối')}`);
     } finally {
       setBusy(false);
     }
@@ -238,7 +246,8 @@ export function VinaImageUploader({
             disabled={disabled || busy}
             onClick={() => inputRef.current?.click()}
           >
-            {busy ? 'Đang xử lý...' : (value ? 'Đổi ảnh' : 'Tải ảnh lên')}
+            {busy ? <Loader2 size={14} className="spin" aria-hidden="true" /> : <ImagePlus size={14} aria-hidden="true" />}{' '}
+            {busy ? t('img.processing', 'Đang xử lý...') : (value ? t('img.change', 'Đổi ảnh') : t('img.upload', 'Tải ảnh lên'))}
           </button>
           {value && removable && !disabled && (
             <button
@@ -248,7 +257,7 @@ export function VinaImageUploader({
               disabled={busy}
               onClick={handleDelete}
             >
-              Xóa ảnh
+              <Trash2 size={14} aria-hidden="true" /> {t('img.remove', 'Xóa ảnh')}
             </button>
           )}
           <div className="vc-img-uploader-hint">{placeholder}</div>
