@@ -199,7 +199,7 @@ export default function PortalPage({ authUser = null }) {
           if (a.lastHealthStatus) {
             const norm = String(a.lastHealthStatus).trim().toLowerCase()
             const isHealthy = norm === 'healthy' || norm === 'ok' || norm === 'ổn định'
-            const isPending = a.lastHealthStatus === 'Chờ deploy Render' || a.slug === 'miniveloca' || a.slug === 'minihcc' || a.slug === 'minidevhub'
+            const isPending = a.lastHealthStatus === 'Chờ deploy Render'
             initial[a.id] = {
               status: isHealthy ? 'ready' : (isPending ? 'pending' : 'fail'),
               ms: a.lastLatencyMs,
@@ -283,17 +283,14 @@ export default function PortalPage({ authUser = null }) {
 
   const wakeAll = async () => {
     if (!apps.length) return
-    const pendingSlugs = new Set(['miniveloca', 'minihcc', 'minidevhub'])
     // Immediately clear stale status badges before probing
     const resetMap = {}
     apps.forEach((a) => {
-      resetMap[a.id] = pendingSlugs.has(a.slug)
-        ? { status: 'pending', note: t('portal.st_pending', 'Chờ deploy Render') }
-        : { status: 'idle', note: t('portal.note_wait_ping', 'Đang chờ Cloudflare Edge ping...') }
+      resetMap[a.id] = { status: 'idle', note: t('portal.note_wait_ping', 'Đang chờ Cloudflare Edge ping...') }
     })
     setStateMap(resetMap)
 
-    const liveApps = apps.filter((a) => !pendingSlugs.has(a.slug))
+    const liveApps = [...apps]
     showToast(`${t('portal.toast_wake_start', 'MiniSSO → Cloudflare Edge → kiểm tra & đánh thức container Render')}: ${liveApps.length}...`)
     const queue = [...liveApps]
     let okCount = 0
