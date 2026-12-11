@@ -162,6 +162,12 @@ app.UseFleetObs();
 
 app.Use(async (ctx, next) =>
 {
+    ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    ctx.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
+    ctx.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    ctx.Response.Headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()";
+    if (ctx.Request.IsHttps)
+        ctx.Response.Headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
     if (ctx.Request.Path.Equals("/index.html", StringComparison.OrdinalIgnoreCase))
     {
         ctx.Response.Redirect("/" + ctx.Request.QueryString.Value, permanent: true);
