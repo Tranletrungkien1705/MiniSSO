@@ -19,13 +19,23 @@ public class ConsentController(AppDbContext db, AuditService audit) : Controller
 {
     public const string CurrentPolicyVersion = "2026.1";
 
+    internal static async Task<string> ResolvePolicyVersionAsync(AppDbContext db, CancellationToken ct = default)
+    {
+        var configured = await db.SystemSettings.AsNoTracking()
+            .Where(s => s.SettingKey == "consent.policy_version")
+            .Select(s => s.SettingValue)
+            .FirstOrDefaultAsync(ct);
+        return string.IsNullOrWhiteSpace(configured) ? CurrentPolicyVersion : configured.Trim();
+    }
+
     [HttpGet("policy")]
     [AllowAnonymous]
-    public IActionResult GetPolicy()
+    public async Task<IActionResult> GetPolicy(CancellationToken ct)
     {
+        var policyVersion = await ResolvePolicyVersionAsync(db, ct);
         return Ok(new
         {
-            policyVersion = CurrentPolicyVersion,
+            policyVersion,
             decree = "Nghị định 13/2023/NĐ-CP & Luật Bảo vệ Dữ liệu Cá nhân 91/2025/QH15",
             effectiveDate = "2026-01-01",
             title = "Chính sách Bảo vệ & Lưu trữ Dữ liệu Cá nhân VinaCore SSO",
@@ -60,6 +70,7 @@ public class ConsentController(AppDbContext db, AuditService audit) : Controller
             .OrderByDescending(c => c.AcceptedAtUtc)
             .ToListAsync();
 
+        var currentPolicyVersion = await ResolvePolicyVersionAsync(db);
         var latest = history.FirstOrDefault();
         var isRevoked = latest?.RevokedAtUtc.HasValue == true;
         var hasTier1 = latest != null && !isRevoked && latest.ConsentProfileAndLogin;
@@ -70,8 +81,8 @@ public class ConsentController(AppDbContext db, AuditService audit) : Controller
             hasAcceptedTier1 = hasTier1,
             hasAcceptedTier2 = hasTier2,
             isRevoked,
-            needsConsentConfirmation = !hasTier1 || latest?.PolicyVersion != CurrentPolicyVersion,
-            policyVersion = latest?.PolicyVersion ?? CurrentPolicyVersion,
+            needsConsentConfirmation = !hasTier1 || latest?.PolicyVersion != currentPolicyVersion,
+            policyVersion = latest?.PolicyVersion ?? currentPolicyVersion,
             latestRecord = latest,
             history
         });
@@ -103,6 +114,7 @@ public class ConsentController(AppDbContext db, AuditService audit) : Controller
             .ToListAsync();
         foreach (var row in activeRows) row.RevokedAtUtc = now;
 
+        var currentPolicyVersion = await ResolvePolicyVersionAsync(db);
         var record = new UserConsentRecord
         {
             UserId = user.Id,
@@ -113,7 +125,7 @@ public class ConsentController(AppDbContext db, AuditService audit) : Controller
             SystemCode = string.IsNullOrWhiteSpace(req.SystemCode) ? "MiniSSO" : req.SystemCode.Trim(),
             ConsentProfileAndLogin = true,
             ConsentPreferencesAndAiHistory = req.ConsentPreferencesAndAiHistory,
-            PolicyVersion = string.IsNullOrWhiteSpace(req.PolicyVersion) ? CurrentPolicyVersion : req.PolicyVersion.Trim(),
+            PolicyVersion = string.IsNullOrWhiteSpace(req.PolicyVersion) ? currentPolicyVersion : req.PolicyVersion.Trim(),
             AcceptedAtUtc = now,
             IpAddress = ip,
             UserAgent = ua
@@ -160,6 +172,7 @@ public class ConsentController(AppDbContext db, AuditService audit) : Controller
         UserConsentRecord? nextActive = null;
         if (req?.RevokeTier2Only == true)
         {
+            var currentPolicyVersion = await ResolvePolicyVersionAsync(db);
             nextActive = new UserConsentRecord
             {
                 UserId = user.Id,
@@ -170,7 +183,7 @@ public class ConsentController(AppDbContext db, AuditService audit) : Controller
                 SystemCode = latest.SystemCode,
                 ConsentProfileAndLogin = true,
                 ConsentPreferencesAndAiHistory = false,
-                PolicyVersion = CurrentPolicyVersion,
+                PolicyVersion = currentPolicyVersion,
                 AcceptedAtUtc = now.AddMilliseconds(10),
                 IpAddress = ip,
                 UserAgent = ua
@@ -226,10 +239,11 @@ public class ConsentController(AppDbContext db, AuditService audit) : Controller
         var hasTier1 = latest != null && !isRevoked && latest.ConsentProfileAndLogin;
 
         var sessionsCount = await db.UserSessions.AsNoTracking().CountAsync(s => s.UserId == user.Id && s.IsActive);
+        var currentPolicyVersion = await ResolvePolicyVersionAsync(db);
 
         var package = new
         {
-            policyVersion = CurrentPolicyVersion,
+            policyVersion = currentPolicyVersion,
             exportedAtUtc = DateTime.UtcNow,
             subject = new
             {
@@ -248,7 +262,7 @@ public class ConsentController(AppDbContext db, AuditService audit) : Controller
                 hasAcceptedTier1 = hasTier1,
                 hasAcceptedTier2 = hasTier1 && latest!.ConsentPreferencesAndAiHistory,
                 isRevoked,
-                policyVersion = latest?.PolicyVersion ?? CurrentPolicyVersion
+                policyVersion = latest?.PolicyVersion ?? currentPolicyVersion
             },
             history
         };

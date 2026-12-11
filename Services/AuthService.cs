@@ -283,12 +283,16 @@ public sealed class AuthService(AppDbContext db, TokenService tokens, SigningKey
             familyId: Guid.NewGuid(), sessionId: null);
     }
 
+    private static int ResolveClientAccessTtlMinutes(Client client) =>
+        client.AccessTokenTtlMinutes > 0 ? client.AccessTokenTtlMinutes : TokenService.DefaultClientAccessMinutes;
+
     private TokenResult ClientCredsGrant(Client client, string issuer)
     {
+        var ttlMinutes = ResolveClientAccessTtlMinutes(client);
         var scope = string.Join(' ', client.Scopes);
         var svcUser = new AppUser { Id = Guid.Empty, Email = client.ClientId, FullName = client.Name, Roles = "service" };
-        var access = tokens.IssueAccessToken(svcUser, issuer, client.ClientId, scope);
-        return new(true, null, access, null, null, TokenService.AccessMinutes * 60, scope);
+        var access = tokens.IssueAccessToken(svcUser, issuer, client.ClientId, scope, ttlMinutes: ttlMinutes);
+        return new(true, null, access, null, null, ttlMinutes * 60, scope);
     }
 
     private async Task<TokenResult> IssueAsync(
@@ -301,8 +305,9 @@ public sealed class AuthService(AppDbContext db, TokenService tokens, SigningKey
         Guid? sessionId,
         string? nonce = null)
     {
-        var access = tokens.IssueAccessToken(user, issuer, client.ClientId, scope, sessionId);
-        var id = includeId ? tokens.IssueIdToken(user, issuer, client.ClientId, nonce, sessionId) : null;
+        var ttlMinutes = ResolveClientAccessTtlMinutes(client);
+        var access = tokens.IssueAccessToken(user, issuer, client.ClientId, scope, sessionId, ttlMinutes);
+        var id = includeId ? tokens.IssueIdToken(user, issuer, client.ClientId, nonce, sessionId, ttlMinutes) : null;
         string? rawRefresh = null;
         if (client.Grants.Contains("refresh_token"))
         {
@@ -321,7 +326,7 @@ public sealed class AuthService(AppDbContext db, TokenService tokens, SigningKey
             });
             await db.SaveChangesAsync();
         }
-        return new(true, null, access, id, rawRefresh, TokenService.AccessMinutes * 60, scope);
+        return new(true, null, access, id, rawRefresh, ttlMinutes * 60, scope);
     }
 
     public async Task RevokeSessionAndTokensAsync(Guid sessionId, string reason)

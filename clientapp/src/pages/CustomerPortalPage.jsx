@@ -133,8 +133,9 @@ const CUSTOMER_CSS = `
 @media (prefers-reduced-motion: reduce) { .cp-card, .cp-top-btn, .cp-btn { transition: none; } .cp-card:hover { transform: none; } }
 `
 
-export default function CustomerPortalPage() {
+export default function CustomerPortalPage({ authUser = null }) {
   const { t } = useVinaI18n()
+  const isAdmin = !!authUser?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
   const [dbUrls, setDbUrls] = useState({})
   const [heroMode, setHeroMode] = useState('warranty')
   const [heroCode, setHeroCode] = useState('')
@@ -229,12 +230,16 @@ export default function CustomerPortalPage() {
           </Link>
           <nav className="cp-top-actions" aria-label={t('cust.nav_aria', 'Điều hướng nhanh')}>
             <a className="cp-top-btn" href="#services"><Layers {...IC_SM} />{t('cust.nav_services', 'Dịch vụ trực tuyến')}</a>
-            <button type="button" className="cp-top-btn" disabled={!!exporting} onClick={() => handleExport('xlsx')}>
-              <FileSpreadsheet {...IC_SM} />{exporting === 'xlsx' ? t('cust.exporting', 'Đang xuất...') : t('cust.export_xlsx', 'Xuất Excel (.xlsx)')}
-            </button>
-            <button type="button" className="cp-top-btn" disabled={!!exporting} onClick={() => handleExport('pdf')}>
-              <FileText {...IC_SM} />{exporting === 'pdf' ? t('cust.creating', 'Đang tạo...') : t('cust.export_pdf', 'In / Tải PDF')}
-            </button>
+            {isAdmin && (
+              <>
+                <button type="button" className="cp-top-btn" disabled={!!exporting} onClick={() => handleExport('xlsx')}>
+                  <FileSpreadsheet {...IC_SM} />{exporting === 'xlsx' ? t('cust.exporting', 'Đang xuất...') : t('cust.export_xlsx', 'Xuất Excel (.xlsx)')}
+                </button>
+                <button type="button" className="cp-top-btn" disabled={!!exporting} onClick={() => handleExport('pdf')}>
+                  <FileText {...IC_SM} />{exporting === 'pdf' ? t('cust.creating', 'Đang tạo...') : t('cust.export_pdf', 'In / Tải PDF')}
+                </button>
+              </>
+            )}
             <a className="cp-top-btn solid" href={`${urls.minicskh}/Portal`} target="_blank" rel="noopener noreferrer">
               <LifeBuoy {...IC_SM} />{t('cust.nav_support', 'Hỏi đáp & Hỗ trợ')}
             </a>

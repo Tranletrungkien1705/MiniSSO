@@ -163,11 +163,26 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
         if (user == null)
             return Unauthorized(new { error = "account_disabled" });
 
-        var scopeItems = resolvedScope.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        var requestedScopes = resolvedScope.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var dbScopes = await db.OAuthScopes.AsNoTracking()
+            .Where(s => s.IsActive)
+            .Select(s => new { s.ScopeName, s.DescriptionVi, s.DisplayNameVi })
+            .ToListAsync();
+        var dbScopeMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var sc in dbScopes)
+        {
+            var label = !string.IsNullOrWhiteSpace(sc.DescriptionVi) ? sc.DescriptionVi : sc.DisplayNameVi;
+            if (!string.IsNullOrWhiteSpace(label))
+                dbScopeMap[sc.ScopeName] = label;
+        }
+
+        var scopeItems = requestedScopes
             .Select(s => new
             {
                 name = s,
-                label = ScopeDescriptions.TryGetValue(s, out var desc) ? desc : s
+                label = dbScopeMap.TryGetValue(s, out var dbDesc)
+                    ? dbDesc
+                    : (ScopeDescriptions.TryGetValue(s, out var desc) ? desc : s)
             });
 
         return Ok(new

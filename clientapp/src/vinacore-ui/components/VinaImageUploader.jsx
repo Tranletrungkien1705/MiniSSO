@@ -121,6 +121,7 @@ export function VinaImageUploader({
   ownerId = '',
   removable = true,
   disabled = false,
+  useEdgeR2 = false,
 }) {
   const { t } = useVinaI18n();
   const label = labelProp === undefined ? t('img.label', 'Ảnh hiển thị') : labelProp;
@@ -145,11 +146,11 @@ export function VinaImageUploader({
     setBusy(true);
     try {
       const dataUrl = await compressImageFile(file, maxWidth, 0.82);
-      const r2Base = (typeof window !== 'undefined' && window.__VINACORE_MEDIA_EDGE_URL__ !== undefined)
-        ? String(window.__VINACORE_MEDIA_EDGE_URL__ || '').replace(/\/+$/, '')
-        : 'https://vinacore-edge-gateway.kientlt59.workers.dev';
+      const r2Base = (typeof window !== 'undefined' && window.__VINACORE_MEDIA_EDGE_URL__)
+        ? String(window.__VINACORE_MEDIA_EDGE_URL__).replace(/\/+$/, '')
+        : '';
 
-      if (r2Base) {
+      if (r2Base && (useEdgeR2 || !uploadEndpoint)) {
         try {
           const r2Res = await fetch(`${r2Base}/edge/media/upload`, {
             method: 'POST',
@@ -196,25 +197,28 @@ export function VinaImageUploader({
     setBusy(true);
     try {
       if (String(value).includes('/edge/media/')) {
-        await fetch(String(value), {
+        const res = await fetch(String(value), {
           method: 'DELETE',
           headers: { ...(headers || {}) },
-        }).catch(() => {});
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
       } else if (deleteEndpoint) {
-        await fetch(deleteEndpoint, {
+        const res = await fetch(deleteEndpoint, {
           method: 'DELETE',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json', ...(headers || {}) },
           body: JSON.stringify({ ownerType, ownerId: String(ownerId || ''), url: value }),
         });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
       } else if (uploadEndpoint && String(value).includes('/api/v1/media/')) {
         const idPart = String(value).split('/api/v1/media/')[1]?.split('?')[0];
         if (idPart) {
-          await fetch(`/api/v1/media/${encodeURIComponent(idPart)}?ownerType=${encodeURIComponent(ownerType)}&ownerId=${encodeURIComponent(String(ownerId || ''))}`, {
+          const res = await fetch(`/api/v1/media/${encodeURIComponent(idPart)}?ownerType=${encodeURIComponent(ownerType)}&ownerId=${encodeURIComponent(String(ownerId || ''))}`, {
             method: 'DELETE',
             credentials: 'include',
             headers: { ...(headers || {}) },
-          }).catch(() => {});
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
         }
       }
       onRemove?.();

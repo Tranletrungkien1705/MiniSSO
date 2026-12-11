@@ -27,10 +27,12 @@ public class NotificationsController(AppDbContext db) : ControllerBase
     {
         var now = DateTime.UtcNow;
         var entries = new List<FeedEntry>();
+        var isAdmin = User.Identity?.IsAuthenticated == true &&
+                      (User.IsInRole("Admin") || User.IsInRole("SuperAdmin"));
 
         try
         {
-            // 0. Thông báo quản trị toàn hệ thống (SystemNotifications lưu trong DB)
+            // 0. Thông báo quản trị toàn hệ thống công khai (SystemNotifications lưu trong DB)
             try
             {
                 var sysNotifs = await db.SystemNotifications.AsNoTracking()
@@ -51,156 +53,159 @@ public class NotificationsController(AppDbContext db) : ControllerBase
             }
             catch { }
 
-            // 1. Thay đổi cơ cấu tổ chức gần đây (OrgUnitHistory)
-            try
-            {
-                var orgChanges = await db.OrgUnitHistories.AsNoTracking()
-                    .OrderByDescending(h => h.ChangedAt)
-                    .Take(4)
-                    .Select(h => new
-                    {
-                        h.Id,
-                        h.ChangeType,
-                        h.Code,
-                        h.Name,
-                        h.DecisionNo,
-                        h.DiffSummary,
-                        h.Reason,
-                        h.ChangedAt
-                    })
-                    .ToListAsync(ct);
-
-                foreach (var h in orgChanges)
-                {
-                    var label = h.ChangeType switch
-                    {
-                        "ESTABLISH" => "Thành lập đơn vị",
-                        "RENAME" => "Đổi tên đơn vị",
-                        "REPARENT" => "Điều chuyển trực thuộc",
-                        "CHANGE_HEAD" => "Cập nhật trưởng đơn vị",
-                        "MERGE" => "Sáp nhập đơn vị",
-                        "DISSOLVE" => "Giải thể đơn vị",
-                        _ => "Cập nhật sơ đồ tổ chức"
-                    };
-                    var desc = !string.IsNullOrWhiteSpace(h.DiffSummary)
-                        ? h.DiffSummary
-                        : !string.IsNullOrWhiteSpace(h.Reason)
-                            ? h.Reason
-                            : !string.IsNullOrWhiteSpace(h.DecisionNo)
-                                ? $"Quyết định {h.DecisionNo} · Mã {h.Code}"
-                                : $"Mã đơn vị {h.Code}";
-                    var level = h.ChangeType == "DISSOLVE" ? "warn" : "info";
-
-                    entries.Add(new FeedEntry(
-                        $"org-{h.Id:N}",
-                        level,
-                        $"{label}: {h.Name}",
-                        desc,
-                        "/org-chart",
-                        NormalizeUtc(h.ChangedAt)));
-                }
-            }
-            catch
-            {
-                // Bỏ qua nguồn lỗi cục bộ để không làm hỏng feed tổng
-            }
-
-            // 2. Bản quyền SaaS đang hiệu lực / sắp hết hạn (không lộ LicenseKey)
             var activeLicenseCount = 0;
-            try
+            if (isAdmin)
             {
-                var soon = now.AddDays(30);
-                var licenses = await db.Licenses.AsNoTracking()
-                    .Where(l => l.IsActive)
-                    .Select(l => new
+                // 1. Thay đổi cơ cấu tổ chức gần đây (OrgUnitHistory — chỉ Admin/SuperAdmin)
+                try
+                {
+                    var orgChanges = await db.OrgUnitHistories.AsNoTracking()
+                        .OrderByDescending(h => h.ChangedAt)
+                        .Take(4)
+                        .Select(h => new
+                        {
+                            h.Id,
+                            h.ChangeType,
+                            h.Code,
+                            h.Name,
+                            h.DecisionNo,
+                            h.DiffSummary,
+                            h.Reason,
+                            h.ChangedAt
+                        })
+                        .ToListAsync(ct);
+
+                    foreach (var h in orgChanges)
                     {
-                        l.Id,
-                        l.OwnerName,
-                        l.PlanName,
-                        l.MaxSeats,
-                        l.ExpiresAt,
-                        l.CreatedAt,
-                        l.UpdatedAt
-                    })
-                    .ToListAsync(ct);
+                        var label = h.ChangeType switch
+                        {
+                            "ESTABLISH" => "Thành lập đơn vị",
+                            "RENAME" => "Đổi tên đơn vị",
+                            "REPARENT" => "Điều chuyển trực thuộc",
+                            "CHANGE_HEAD" => "Cập nhật trưởng đơn vị",
+                            "MERGE" => "Sáp nhập đơn vị",
+                            "DISSOLVE" => "Giải thể đơn vị",
+                            _ => "Cập nhật sơ đồ tổ chức"
+                        };
+                        var desc = !string.IsNullOrWhiteSpace(h.DiffSummary)
+                            ? h.DiffSummary
+                            : !string.IsNullOrWhiteSpace(h.Reason)
+                                ? h.Reason
+                                : !string.IsNullOrWhiteSpace(h.DecisionNo)
+                                    ? $"Quyết định {h.DecisionNo} · Mã {h.Code}"
+                                    : $"Mã đơn vị {h.Code}";
+                        var level = h.ChangeType == "DISSOLVE" ? "warn" : "info";
 
-                activeLicenseCount = licenses.Count(l => l.ExpiresAt == null || l.ExpiresAt > now);
-
-                var expiringOrExpired = licenses
-                    .Where(l => l.ExpiresAt.HasValue && l.ExpiresAt.Value <= soon)
-                    .OrderBy(l => l.ExpiresAt)
-                    .Take(3)
-                    .ToList();
-
-                foreach (var lic in expiringOrExpired)
+                        entries.Add(new FeedEntry(
+                            $"org-{h.Id:N}",
+                            level,
+                            $"{label}: {h.Name}",
+                            desc,
+                            "/org-chart",
+                            NormalizeUtc(h.ChangedAt)));
+                    }
+                }
+                catch
                 {
-                    var expUtc = NormalizeUtc(lic.ExpiresAt!.Value);
-                    var isExpired = expUtc <= now;
-                    var daysLeft = Math.Max(0, (int)Math.Ceiling((expUtc - now).TotalDays));
-                    var title = isExpired
-                        ? $"Bản quyền đã hết hạn: {lic.OwnerName}"
-                        : $"Bản quyền sắp hết hạn ({daysLeft} ngày): {lic.OwnerName}";
-                    var desc = $"Gói {lic.PlanName} · Tối đa {lic.MaxSeats} người dùng · Hạn {expUtc:dd/MM/yyyy}";
-                    var ts = NormalizeUtc(lic.UpdatedAt ?? lic.CreatedAt);
-
-                    entries.Add(new FeedEntry(
-                        $"lic-{lic.Id:N}",
-                        isExpired ? "danger" : "warn",
-                        title,
-                        desc,
-                        "/licenses",
-                        ts));
+                    // Bỏ qua nguồn lỗi cục bộ để không làm hỏng feed tổng
                 }
 
-                if (expiringOrExpired.Count == 0 && activeLicenseCount > 0)
+                // 2. Bản quyền SaaS đang hiệu lực / sắp hết hạn (chỉ Admin/SuperAdmin, không lộ LicenseKey)
+                try
                 {
-                    var newestLic = licenses
-                        .OrderByDescending(l => l.UpdatedAt ?? l.CreatedAt)
-                        .First();
-                    var ts = NormalizeUtc(newestLic.UpdatedAt ?? newestLic.CreatedAt);
-                    entries.Add(new FeedEntry(
-                        $"lic-active-{newestLic.Id:N}",
-                        "success",
-                        $"{activeLicenseCount} bản quyền SaaS đang hiệu lực",
-                        $"Mới nhất: {newestLic.OwnerName} · Gói {newestLic.PlanName} ({newestLic.MaxSeats} seats).",
-                        "/licenses",
-                        ts));
+                    var soon = now.AddDays(30);
+                    var licenses = await db.Licenses.AsNoTracking()
+                        .Where(l => l.IsActive)
+                        .Select(l => new
+                        {
+                            l.Id,
+                            l.OwnerName,
+                            l.PlanName,
+                            l.MaxSeats,
+                            l.ExpiresAt,
+                            l.CreatedAt,
+                            l.UpdatedAt
+                        })
+                        .ToListAsync(ct);
+
+                    activeLicenseCount = licenses.Count(l => l.ExpiresAt == null || l.ExpiresAt > now);
+
+                    var expiringOrExpired = licenses
+                        .Where(l => l.ExpiresAt.HasValue && l.ExpiresAt.Value <= soon)
+                        .OrderBy(l => l.ExpiresAt)
+                        .Take(3)
+                        .ToList();
+
+                    foreach (var lic in expiringOrExpired)
+                    {
+                        var expUtc = NormalizeUtc(lic.ExpiresAt!.Value);
+                        var isExpired = expUtc <= now;
+                        var daysLeft = Math.Max(0, (int)Math.Ceiling((expUtc - now).TotalDays));
+                        var title = isExpired
+                            ? $"Bản quyền đã hết hạn: {lic.OwnerName}"
+                            : $"Bản quyền sắp hết hạn ({daysLeft} ngày): {lic.OwnerName}";
+                        var desc = $"Gói {lic.PlanName} · Tối đa {lic.MaxSeats} người dùng · Hạn {expUtc:dd/MM/yyyy}";
+                        var ts = NormalizeUtc(lic.UpdatedAt ?? lic.CreatedAt);
+
+                        entries.Add(new FeedEntry(
+                            $"lic-{lic.Id:N}",
+                            isExpired ? "danger" : "warn",
+                            title,
+                            desc,
+                            "/licenses",
+                            ts));
+                    }
+
+                    if (expiringOrExpired.Count == 0 && activeLicenseCount > 0)
+                    {
+                        var newestLic = licenses
+                            .OrderByDescending(l => l.UpdatedAt ?? l.CreatedAt)
+                            .First();
+                        var ts = NormalizeUtc(newestLic.UpdatedAt ?? newestLic.CreatedAt);
+                        entries.Add(new FeedEntry(
+                            $"lic-active-{newestLic.Id:N}",
+                            "success",
+                            $"{activeLicenseCount} bản quyền SaaS đang hiệu lực",
+                            $"Mới nhất: {newestLic.OwnerName} · Gói {newestLic.PlanName} ({newestLic.MaxSeats} seats).",
+                            "/licenses",
+                            ts));
+                    }
                 }
-            }
-            catch
-            {
-                // Bỏ qua nguồn lỗi cục bộ
-            }
-
-            // 3. Tóm tắt số lượng cảnh báo bảo mật trong 24h (chỉ đếm, không lộ PII/IP)
-            try
-            {
-                var since24h = now.AddHours(-24);
-                var alerts = await db.SecurityAuditLogs.AsNoTracking()
-                    .Where(a => a.CreatedAt >= since24h && a.Severity != "INFO")
-                    .Select(a => new { a.Severity, a.CreatedAt })
-                    .ToListAsync(ct);
-
-                if (alerts.Count > 0)
+                catch
                 {
-                    var criticalCount = alerts.Count(a => string.Equals(a.Severity, "CRITICAL", StringComparison.OrdinalIgnoreCase));
-                    var warnCount = alerts.Count - criticalCount;
-                    var latestAlertTime = NormalizeUtc(alerts.Max(a => a.CreatedAt));
-
-                    entries.Add(new FeedEntry(
-                        $"sec-24h-{latestAlertTime:yyyyMMddHHmmss}",
-                        criticalCount > 0 ? "danger" : "warn",
-                        $"{alerts.Count} cảnh báo bảo mật trong 24 giờ qua",
-                        criticalCount > 0
-                            ? $"Gồm {criticalCount} cảnh báo nghiêm trọng và {warnCount} cảnh báo mức trung bình."
-                            : $"Ghi nhận {warnCount} sự kiện cần theo dõi trong nhật ký bảo mật.",
-                        "/security",
-                        latestAlertTime));
+                    // Bỏ qua nguồn lỗi cục bộ
                 }
-            }
-            catch
-            {
-                // Bỏ qua nguồn lỗi cục bộ
+
+                // 3. Tóm tắt số lượng cảnh báo bảo mật trong 24h (chỉ Admin/SuperAdmin, không lộ PII/IP)
+                try
+                {
+                    var since24h = now.AddHours(-24);
+                    var alerts = await db.SecurityAuditLogs.AsNoTracking()
+                        .Where(a => a.CreatedAt >= since24h && a.Severity != "INFO")
+                        .Select(a => new { a.Severity, a.CreatedAt })
+                        .ToListAsync(ct);
+
+                    if (alerts.Count > 0)
+                    {
+                        var criticalCount = alerts.Count(a => string.Equals(a.Severity, "CRITICAL", StringComparison.OrdinalIgnoreCase));
+                        var warnCount = alerts.Count - criticalCount;
+                        var latestAlertTime = NormalizeUtc(alerts.Max(a => a.CreatedAt));
+
+                        entries.Add(new FeedEntry(
+                            $"sec-24h-{latestAlertTime:yyyyMMddHHmmss}",
+                            criticalCount > 0 ? "danger" : "warn",
+                            $"{alerts.Count} cảnh báo bảo mật trong 24 giờ qua",
+                            criticalCount > 0
+                                ? $"Gồm {criticalCount} cảnh báo nghiêm trọng và {warnCount} cảnh báo mức trung bình."
+                                : $"Ghi nhận {warnCount} sự kiện cần theo dõi trong nhật ký bảo mật.",
+                            "/security",
+                            latestAlertTime));
+                    }
+                }
+                catch
+                {
+                    // Bỏ qua nguồn lỗi cục bộ
+                }
             }
 
             // 4. Trạng thái tổng thể hệ thống
@@ -218,7 +223,9 @@ public class NotificationsController(AppDbContext db) : ControllerBase
                 "sys-status",
                 "success",
                 "Hệ thống MiniSSO hoạt động ổn định",
-                $"{activeApps} ứng dụng hệ sinh thái · {activeLicenseCount} bản quyền đang hiệu lực.",
+                isAdmin
+                    ? $"{activeApps} ứng dụng hệ sinh thái · {activeLicenseCount} bản quyền đang hiệu lực."
+                    : $"{activeApps} ứng dụng hệ sinh thái · Dịch vụ định danh OIDC đang hoạt động.",
                 "/portal",
                 now));
         }

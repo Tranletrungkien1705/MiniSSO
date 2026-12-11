@@ -130,12 +130,26 @@ public class IdentitySelfController(AppDbContext db, AuthService auth, AuditServ
         var user = await ResolveUserAsync();
         if (user == null) return Unauthorized();
 
-        if (!string.IsNullOrWhiteSpace(req?.CurrentPassword) && !PasswordHasher.Verify(req.CurrentPassword, user.PasswordHash))
-            return BadRequest(new { error = "Mật khẩu hiện tại không đúng." });
-
         var mfa = await db.UserMfaSettings.FirstOrDefaultAsync(m => m.UserId == user.Id);
         if (mfa == null || !mfa.IsEnabled)
             return BadRequest(new { error = "MFA chưa bật trên tài khoản." });
+
+        var hasPassword = !string.IsNullOrWhiteSpace(user.PasswordHash);
+        var totpCode = !string.IsNullOrWhiteSpace(req?.Code) ? req.Code : req?.TotpCode;
+        if (hasPassword)
+        {
+            if (string.IsNullOrWhiteSpace(req?.CurrentPassword))
+                return BadRequest(new { error = "Vui lòng nhập mật khẩu hiện tại để tắt MFA." });
+            if (!PasswordHasher.Verify(req.CurrentPassword, user.PasswordHash))
+                return BadRequest(new { error = "Mật khẩu hiện tại không đúng." });
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(totpCode))
+                return BadRequest(new { error = "Vui lòng nhập mã TOTP hiện hành để tắt MFA." });
+            if (!TotpHelper.VerifyCode(mfa.TotpSecretBase32, totpCode))
+                return BadRequest(new { error = "Mã OTP 6 chữ số không chính xác hoặc đã hết hạn." });
+        }
 
         mfa.IsEnabled = false;
         var oldCodes = await db.UserRecoveryCodes.Where(c => c.UserId == user.Id).ToListAsync();
@@ -358,5 +372,5 @@ public class IdentitySelfController(AppDbContext db, AuthService auth, AuditServ
 
 public class MfaSetupReq { public string? FriendlyName { get; set; } }
 public class MfaCodeReq { public string Code { get; set; } = ""; }
-public class MfaDisableReq { public string? CurrentPassword { get; set; } }
+public class MfaDisableReq { public string? CurrentPassword { get; set; } public string? Code { get; set; } public string? TotpCode { get; set; } }
 public class CreatePatReq { public string TokenName { get; set; } = ""; public string? Scopes { get; set; } public int? ExpiresDays { get; set; } }

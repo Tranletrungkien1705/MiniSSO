@@ -33,7 +33,7 @@ function statusOf(u, t) {
     : { label: t('users.status_inactive', 'Đã khóa'), tone: 'muted' }
 }
 
-export default function UsersPage({ onExport, exporting }) {
+export default function UsersPage({ onExport, exporting, currentUserEmail = '' }) {
   const { t } = useVinaI18n()
   const [rows, setRows] = useState([])
   const [total, setTotal] = useState(0)
@@ -106,11 +106,13 @@ export default function UsersPage({ onExport, exporting }) {
             {t('users.subtitle', 'Quản lý tài khoản, vai trò và trạng thái truy cập')} · {t('users.kpi_total', '{n} tài khoản', { n: total })}
           </div>
         </div>
-        <ExportToolbarButtons exporting={exporting} onExport={onExport} />
         {canManage && (
-          <button type="button" className="btn" style={{ ...iconBtn, background: BRAND }} onClick={() => setShowCreate(true)}>
-            <UserPlus size={16} />{t('users.btn_add', 'Thêm người dùng')}
-          </button>
+          <>
+            <ExportToolbarButtons exporting={exporting} onExport={onExport} />
+            <button type="button" className="btn" style={{ ...iconBtn, background: BRAND }} onClick={() => setShowCreate(true)}>
+              <UserPlus size={16} />{t('users.btn_add', 'Thêm người dùng')}
+            </button>
+          </>
         )}
       </div>
 
@@ -161,6 +163,7 @@ export default function UsersPage({ onExport, exporting }) {
             <tbody>
               {rows.map((u) => {
                 const st = statusOf(u, t)
+                const isSelf = !!currentUserEmail && !!u.email && u.email.toLowerCase() === currentUserEmail.toLowerCase()
                 return (
                   <tr key={u.id} className="dbl" title={t('users.dbl_hint', 'Nhấp đúp để xem chi tiết')} onDoubleClick={() => setDetail(u)}>
                     <td className="mono"><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><VinaAvatar src={u.avatarUrl} name={u.fullName || u.email} size={28} />{u.email}</span></td>
@@ -181,11 +184,27 @@ export default function UsersPage({ onExport, exporting }) {
                         {u.isLockedOut && (
                           <button type="button" className="btn sm" style={{ ...iconBtn, background: BRAND }} onClick={() => unlock(u.id)}><Unlock size={13} />{t('users.act_unlock', 'Mở khóa')}</button>
                         )}
-                        <button type="button" className="btn gray sm" style={iconBtn} onClick={() => toggle(u.id)}>
+                        <button
+                          type="button"
+                          className="btn gray sm"
+                          style={iconBtn}
+                          disabled={isSelf && u.isActive}
+                          title={isSelf && u.isActive ? t('users.err_self_lock', 'Không thể tự khóa tài khoản đang đăng nhập') : undefined}
+                          onClick={() => toggle(u.id)}
+                        >
                           {u.isActive ? <Lock size={13} /> : <LockOpen size={13} />}
                           {u.isActive ? t('users.act_lock', 'Khóa') : t('users.act_open', 'Mở')}
                         </button>
-                        <button type="button" className="btn danger sm" style={iconBtn} onClick={() => remove(u)}><Trash2 size={13} />{t('users.act_delete', 'Xóa')}</button>
+                        <button
+                          type="button"
+                          className="btn danger sm"
+                          style={iconBtn}
+                          disabled={isSelf}
+                          title={isSelf ? t('users.err_self_delete', 'Không thể tự xóa tài khoản đang đăng nhập') : undefined}
+                          onClick={() => remove(u)}
+                        >
+                          <Trash2 size={13} />{t('users.act_delete', 'Xóa')}
+                        </button>
                       </div> : <button type="button" className="btn gray sm" style={iconBtn} onClick={() => setDetail(u)}><Eye size={13} />{t('users.act_view', 'Xem')}</button>}
                     </td>
                   </tr>

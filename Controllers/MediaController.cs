@@ -32,7 +32,7 @@ public partial class MediaController(AppDbContext db) : ControllerBase
         if (b64.Length > MaxBytes * 4 / 3) return BadRequest(new { error = "Ảnh vượt quá 2MB." });
         var ct = m.Groups["ct"].Value.ToLowerInvariant();
 
-        var isAdmin = User.IsInRole("Admin");
+        var isAdmin = User.IsInRole("Admin") || User.IsInRole("SuperAdmin");
         var me = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
         var ownerId = (r.OwnerId ?? "").Trim();
         string url;
@@ -86,27 +86,36 @@ public partial class MediaController(AppDbContext db) : ControllerBase
         var a = await db.MediaAssets.FirstOrDefaultAsync(x => x.Id == id);
         if (a is null) return NotFound(new { error = "Không tìm thấy ảnh." });
 
-        var isAdmin = User.IsInRole("Admin");
+        var isAdmin = User.IsInRole("Admin") || User.IsInRole("SuperAdmin");
         var me = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
         var url = "/api/v1/media/" + id;
-        if (!Guid.TryParse(a.OwnerId, out var oid)) return BadRequest(new { error = "Ảnh không gắn với chủ sở hữu hợp lệ." });
-
-        switch (a.OwnerType)
+        if (string.Equals(a.OwnerId, "VINACORE", StringComparison.OrdinalIgnoreCase))
         {
-            case "user":
-                if (!isAdmin && !string.Equals(me, oid.ToString(), StringComparison.OrdinalIgnoreCase)) return Forbid();
-                foreach (var u in await db.Users.Where(x => x.Id == oid && x.AvatarUrl == url).ToListAsync()) u.AvatarUrl = null;
-                break;
-            case "org":
-                if (!isAdmin) return Forbid();
-                foreach (var o in await db.OrgUnits.Where(x => x.Id == oid && x.LogoUrl == url).ToListAsync()) o.LogoUrl = null;
-                break;
-            case "tenant":
-                if (!isAdmin) return Forbid();
-                foreach (var t in await db.Tenants.Where(x => x.Id == oid && x.LogoUrl == url).ToListAsync()) t.LogoUrl = null;
-                break;
-            default:
-                return BadRequest(new { error = "ownerType phải là user | org | tenant." });
+            if (!isAdmin) return Forbid();
+            foreach (var t in await db.Tenants.Where(x => x.TenantCode == "VINACORE" && x.LogoUrl == url).ToListAsync()) t.LogoUrl = null;
+            foreach (var o in await db.OrgUnits.Where(x => x.Code == "VINACORE" && x.LogoUrl == url).ToListAsync()) o.LogoUrl = null;
+        }
+        else
+        {
+            if (!Guid.TryParse(a.OwnerId, out var oid)) return BadRequest(new { error = "Ảnh không gắn với chủ sở hữu hợp lệ." });
+
+            switch (a.OwnerType)
+            {
+                case "user":
+                    if (!isAdmin && !string.Equals(me, oid.ToString(), StringComparison.OrdinalIgnoreCase)) return Forbid();
+                    foreach (var u in await db.Users.Where(x => x.Id == oid && x.AvatarUrl == url).ToListAsync()) u.AvatarUrl = null;
+                    break;
+                case "org":
+                    if (!isAdmin) return Forbid();
+                    foreach (var o in await db.OrgUnits.Where(x => x.Id == oid && x.LogoUrl == url).ToListAsync()) o.LogoUrl = null;
+                    break;
+                case "tenant":
+                    if (!isAdmin) return Forbid();
+                    foreach (var t in await db.Tenants.Where(x => x.Id == oid && x.LogoUrl == url).ToListAsync()) t.LogoUrl = null;
+                    break;
+                default:
+                    return BadRequest(new { error = "ownerType phải là user | org | tenant." });
+            }
         }
 
         db.MediaAssets.Remove(a);

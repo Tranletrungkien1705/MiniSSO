@@ -113,7 +113,7 @@ export default function LoginPage({ onLoggedIn }) {
     if (onLoggedIn) onLoggedIn(resData.user)
     if (returnUrl.startsWith('/oauth/')) {
       window.location.assign(returnUrl)
-    } else if (resData.user?.roles?.includes('Admin')) {
+    } else if (resData.user?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')) {
       navigate(returnUrl.startsWith('/') ? returnUrl : '/', { replace: true })
     } else {
       navigate(returnUrl.startsWith('/privacy-consent') || returnUrl.startsWith('/identity-hub') || returnUrl.startsWith('/portal') ? returnUrl : '/privacy-consent', { replace: true })

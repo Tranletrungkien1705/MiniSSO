@@ -100,8 +100,8 @@ public static class Seeder
         await SeedNetworksAsync(db, ct);
         await SeedPlatformConfigAsync(db, ct);
 
-        // Seed 2 initial NĐ 13/2023 consent records for Admin & Dealer (leaving sales@minisso.dev without v2026.1 to demo first-login confirmation banner)
-        if (!await db.UserConsents.AnyAsync(ct))
+        // Seed initial NĐ 13/2023 consent records ONLY in non-Production (never fabricate consent on Production)
+        if (allowDemoSeed && !await db.UserConsents.AnyAsync(ct))
         {
             var admin = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Email == "admin@minisso.dev", ct);
             var dealer = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Email == "dealer@minisso.dev", ct);
@@ -453,7 +453,8 @@ public static class Seeder
                     existing.Roles = string.Join(",", roles);
                     dirty = true;
                 }
-                if (!existing.IsActive)
+                var isProdAdmin = string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Production", StringComparison.OrdinalIgnoreCase);
+                if (!isProdAdmin && !existing.IsActive)
                 {
                     existing.IsActive = true;
                     dirty = true;
@@ -478,40 +479,7 @@ public static class Seeder
 
         if (dirty) await db.SaveChangesAsync(ct);
 
-        // Pre-seed NĐ 13/2023 v2026.1 consent for Global Admins so they are never nagged on subsequent logins
-        var adminEmails = globalAdmins.Select(a => a.Email.ToLowerInvariant()).ToArray();
-        var adminUsers = await db.Users.AsNoTracking()
-            .Where(u => adminEmails.Contains(u.Email.ToLower()))
-            .ToListAsync(ct);
-        var consentedEmails = (await db.UserConsents.AsNoTracking()
-            .Where(c => c.RevokedAtUtc == null && c.ConsentProfileAndLogin && c.PolicyVersion == "2026.1")
-            .Select(c => c.Email.ToLower())
-            .ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        var consentDirty = false;
-        foreach (var u in adminUsers)
-        {
-            if (!consentedEmails.Contains(u.Email))
-            {
-                db.UserConsents.Add(new UserConsentRecord
-                {
-                    UserId = u.Id,
-                    Email = u.Email,
-                    FullName = u.FullName,
-                    Phone = u.Phone,
-                    Role = u.Roles,
-                    SystemCode = "MiniSSO",
-                    ConsentProfileAndLogin = true,
-                    ConsentPreferencesAndAiHistory = true,
-                    PolicyVersion = "2026.1",
-                    AcceptedAtUtc = DateTime.UtcNow,
-                    IpAddress = "127.0.0.1",
-                    UserAgent = "MiniSSO Global Admin Provisioning"
-                });
-                consentDirty = true;
-            }
-        }
-        if (consentDirty) await db.SaveChangesAsync(ct);
+        // Không tự động tạo đồng thuận NĐ 13/2023 giả cho Global Admins — xác nhận thật qua FirstLoginConsentBanner.
     }
 
     private static async Task ExecuteDdlStatementsAsync(AppDbContext db, IEnumerable<string> statements, CancellationToken ct)

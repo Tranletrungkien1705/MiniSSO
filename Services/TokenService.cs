@@ -67,7 +67,7 @@ public sealed class SigningKeyStore
 
 public sealed class TokenService(SigningKeyStore keys)
 {
-    public const int AccessMinutes = 4320, RefreshDays = 30; // 72 giờ (3 ngày) Access Token + 30 ngày Refresh Token
+    public const int AccessMinutes = 4320, DefaultClientAccessMinutes = 480, RefreshDays = 30; // 72 giờ (3 ngày) SPA Access Token, mặc định 480 phút cho OAuth Client + 30 ngày Refresh Token
 
     private SigningCredentials Creds() =>
         new(keys.GetSecurityKey(), SecurityAlgorithms.RsaSha256);
@@ -84,7 +84,7 @@ public sealed class TokenService(SigningKeyStore keys)
         return trimmed;
     }
 
-    public string IssueAccessToken(AppUser u, string issuer, string audience, string scope, Guid? sessionId = null)
+    public string IssueAccessToken(AppUser u, string issuer, string audience, string scope, Guid? sessionId = null, int? ttlMinutes = null)
     {
         var claims = new List<Claim>
         {
@@ -102,10 +102,13 @@ public sealed class TokenService(SigningKeyStore keys)
         {
             claims.Add(new Claim("role", r));
         }
-        return Write(issuer, audience, claims, DateTime.UtcNow.AddMinutes(AccessMinutes));
+        var effectiveMinutes = ttlMinutes.HasValue
+            ? (ttlMinutes.Value > 0 ? ttlMinutes.Value : DefaultClientAccessMinutes)
+            : AccessMinutes;
+        return Write(issuer, audience, claims, DateTime.UtcNow.AddMinutes(effectiveMinutes));
     }
 
-    public string IssueIdToken(AppUser u, string issuer, string clientId, string? nonce = null, Guid? sessionId = null)
+    public string IssueIdToken(AppUser u, string issuer, string clientId, string? nonce = null, Guid? sessionId = null, int? ttlMinutes = null)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var claims = new List<Claim>
@@ -122,7 +125,10 @@ public sealed class TokenService(SigningKeyStore keys)
         if (sessionId.HasValue) claims.Add(new Claim("sid", sessionId.Value.ToString()));
         if (!string.IsNullOrEmpty(u.Tenant)) claims.Add(new Claim("tenant", u.Tenant));
         foreach (var r in u.RoleList) claims.Add(new Claim("role", r));
-        return Write(issuer, clientId, claims, DateTime.UtcNow.AddMinutes(AccessMinutes));
+        var effectiveMinutes = ttlMinutes.HasValue
+            ? (ttlMinutes.Value > 0 ? ttlMinutes.Value : DefaultClientAccessMinutes)
+            : AccessMinutes;
+        return Write(issuer, clientId, claims, DateTime.UtcNow.AddMinutes(effectiveMinutes));
     }
 
     private string Write(string issuer, string audience, List<Claim> claims, DateTime exp)

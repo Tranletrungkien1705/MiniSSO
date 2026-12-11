@@ -197,9 +197,11 @@ export default function PortalPage({ authUser = null }) {
         const initial = {}
         list.forEach((a) => {
           if (a.lastHealthStatus) {
+            const norm = String(a.lastHealthStatus).trim().toLowerCase()
+            const isHealthy = norm === 'healthy' || norm === 'ok' || norm === 'ổn định'
             const isPending = a.lastHealthStatus === 'Chờ deploy Render' || a.slug === 'miniveloca' || a.slug === 'minihcc' || a.slug === 'minidevhub'
             initial[a.id] = {
-              status: a.lastHealthStatus === 'ổn định' ? 'ready' : (isPending ? 'pending' : 'fail'),
+              status: isHealthy ? 'ready' : (isPending ? 'pending' : 'fail'),
               ms: a.lastLatencyMs,
               note: isPending ? t('portal.st_pending', 'Chờ deploy Render') : a.lastHealthStatus
             }
@@ -515,7 +517,7 @@ export default function PortalPage({ authUser = null }) {
                   <div className="vp-url-line" title={a.url}>{a.url}</div>
                   <div className="vp-card-actions">
                     <button type="button" className="vp-btn sm" onClick={() => wakeApp(a.id)}><RefreshCw {...IC_SM} />{t('portal.check', 'Kiểm tra')}</button>
-                    {authUser?.roles?.includes('Admin') && (
+                    {authUser?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin') && (
                       <button
                         type="button"
                         className="vp-btn sm"

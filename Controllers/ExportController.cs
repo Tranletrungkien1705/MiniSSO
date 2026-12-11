@@ -31,7 +31,6 @@ public class ExportController(ISsoExportService exportService) : ControllerBase
     }
 
     [HttpGet("portal.xlsx")]
-    [AllowAnonymous]
     [Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")]
     public async Task<IActionResult> ExportPortalExcel(CancellationToken ct)
     {
@@ -40,7 +39,6 @@ public class ExportController(ISsoExportService exportService) : ControllerBase
     }
 
     [HttpGet("portal.pdf")]
-    [AllowAnonymous]
     [Produces("application/pdf")]
     public async Task<IActionResult> ExportPortalPdf(CancellationToken ct)
     {

@@ -204,6 +204,46 @@ app.Use(async (ctx, next) =>
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseCors("RenderFleet");
+// Support Personal API Tokens (Authorization: Bearer pat_...) across /api/* and /oauth/userinfo
+app.Use(async (ctx, next) =>
+{
+    var authHeader = ctx.Request.Headers.Authorization.ToString();
+    if (authHeader.StartsWith("Bearer pat_", StringComparison.OrdinalIgnoreCase))
+    {
+        var raw = authHeader["Bearer ".Length..].Trim();
+        var hash = TokenService.Sha256Hex(raw);
+        var db = ctx.RequestServices.GetRequiredService<AppDbContext>();
+        var now = DateTime.UtcNow;
+        var pat = await db.PersonalApiTokens.FirstOrDefaultAsync(t => t.TokenHash == hash && t.IsActive && t.RevokedAtUtc == null && (t.ExpiresAtUtc == null || t.ExpiresAtUtc > now));
+        if (pat != null)
+        {
+            var u = await db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == pat.UserId && x.IsActive);
+            if (u != null)
+            {
+                pat.LastUsedAtUtc = now;
+                await db.SaveChangesAsync();
+                var claims = new List<System.Security.Claims.Claim>
+                {
+                    new(System.Security.Claims.ClaimTypes.NameIdentifier, u.Id.ToString()),
+                    new("sub", u.Id.ToString()),
+                    new("email", u.Email),
+                    new(System.Security.Claims.ClaimTypes.Email, u.Email),
+                    new("name", u.FullName),
+                    new("tenant", u.Tenant ?? ""),
+                    new("scope", pat.Scopes ?? "openid profile email"),
+                    new("auth_method", "pat")
+                };
+                foreach (var role in u.RoleList)
+                {
+                    claims.Add(new System.Security.Claims.Claim("role", role));
+                    claims.Add(new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, role));
+                }
+                ctx.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(claims, "PersonalApiToken", "email", "role"));
+            }
+        }
+    }
+    await next();
+});
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -228,9 +268,11 @@ app.MapGet("/consents", ServeSpa);
 app.MapGet("/oauth/consent", ServeSpa);
 
 // ── OIDC discovery ───────────────────────────────────────────────────
-app.MapGet("/.well-known/openid-configuration", (HttpRequest r) =>
+app.MapGet("/.well-known/openid-configuration", async (HttpRequest r, AppDbContext db) =>
 {
     var iss = Issuer(r);
+    var dbScopes = await db.OAuthScopes.AsNoTracking().Where(s => s.IsActive).OrderBy(s => s.ScopeName).Select(s => s.ScopeName).ToListAsync();
+    var supportedScopes = dbScopes.Count > 0 ? dbScopes.ToArray() : new[] { "openid", "profile", "email", "roles", "tenant", "api", "consent:read" };
     return Results.Ok(new
     {
         issuer = iss,
@@ -242,7 +284,7 @@ app.MapGet("/.well-known/openid-configuration", (HttpRequest r) =>
         jwks_uri = $"{iss}/.well-known/jwks.json",
         response_types_supported = new[] { "code" },
         grant_types_supported = new[] { "authorization_code", "refresh_token", "password", "client_credentials" },
-        scopes_supported = new[] { "openid", "profile", "email", "roles", "api" },
+        scopes_supported = supportedScopes,
         token_endpoint_auth_methods_supported = new[] { "client_secret_post", "none" },
         code_challenge_methods_supported = new[] { "S256" },
         subject_types_supported = new[] { "public" },
@@ -272,16 +314,27 @@ app.MapPost("/oauth/token", async (HttpRequest r, AuthService auth) =>
     });
 });
 
-// ── UserInfo (Bearer JWT) ────────────────────────────────────────────
+// ── UserInfo (Bearer JWT or PAT) ────────────────────────────────────
 async Task<IResult> HandleUserInfo(HttpRequest r, AppDbContext db, SigningKeyStore keys)
 {
     await keys.EnsureLoadedAsync(db);
+    var issuer = Issuer(r);
+    if (r.HttpContext.User.Identity?.IsAuthenticated == true && r.HttpContext.User.FindFirst("auth_method")?.Value == "pat")
+    {
+        var patSub = r.HttpContext.User.FindFirst("sub")?.Value;
+        if (Guid.TryParse(patSub, out var patUid))
+        {
+            var pu = await db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == patUid && x.IsActive);
+            if (pu == null) return Results.Unauthorized();
+            var pPic = TokenService.ResolvePictureUrl(pu.AvatarUrl, issuer);
+            return Results.Ok(new { sub = pu.Id, email = pu.Email, name = pu.FullName, picture = pPic, avatarUrl = pPic, roles = pu.RoleList, tenant = pu.Tenant });
+        }
+    }
     var authHeader = r.Headers.Authorization.ToString();
     if (!authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return Results.Unauthorized();
     var token = authHeader["Bearer ".Length..].Trim();
     try
     {
-        var issuer = Issuer(r);
         var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
         var result = handler.ValidateToken(token, new TokenValidationParameters
         {
@@ -292,6 +345,12 @@ async Task<IResult> HandleUserInfo(HttpRequest r, AppDbContext db, SigningKeySto
             IssuerSigningKey = keys.GetSecurityKey(),
             ValidateIssuerSigningKey = true
         }, out _);
+        var sidClaim = result.FindFirst("sid")?.Value;
+        if (Guid.TryParse(sidClaim, out var sidGuid) && sidGuid != Guid.Empty)
+        {
+            var sessOk = await db.UserSessions.AsNoTracking().AnyAsync(s => s.Id == sidGuid && s.IsActive && s.ExpiresAt > DateTime.UtcNow);
+            if (!sessOk) return Results.Unauthorized();
+        }
         var sub = result.FindFirst("sub")?.Value;
         if (!Guid.TryParse(sub, out var uid))
             return Results.Ok(new { sub, name = result.FindFirst("name")?.Value });
@@ -363,7 +422,13 @@ internal sealed class ConfigureJwtBearerOptions(SigningKeyStore keyStore) : ICon
                 {
                     var db = ctx.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
                     var active = await db.Users.AsNoTracking().AnyAsync(u => u.Id == uid && u.IsActive);
-                    if (!active) ctx.Fail("user_inactive");
+                    if (!active) { ctx.Fail("user_inactive"); return; }
+                    var sidStr = ctx.Principal?.FindFirst("sid")?.Value;
+                    if (Guid.TryParse(sidStr, out var sidGuid) && sidGuid != Guid.Empty)
+                    {
+                        var sessOk = await db.UserSessions.AsNoTracking().AnyAsync(s => s.Id == sidGuid && s.IsActive && s.ExpiresAt > DateTime.UtcNow);
+                        if (!sessOk) { ctx.Fail("session_revoked"); return; }
+                    }
                 }
             }
         };

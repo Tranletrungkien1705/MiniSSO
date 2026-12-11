@@ -701,5 +701,14 @@ public static class SeederI18nCatalog
         ("wf", "wf.sso-b7-oidc.badge", "B8", "S8"),
         ("wf", "wf.sso-b7-oidc.stage", "5. Hoàn tất", "5. Complete"),
         ("org", "org.f.decision_no_ph", "QĐ-2026/...", "DEC-2026/..."),
+        ("settings", "settings.auto_translate_btn", "Dịch tự động toàn bộ từ điển", "Auto-translate full dictionary"),
+        ("settings", "settings.auto_translate_label", "Dịch tự động (Google / Edge AI):", "Auto-translate (Google / Edge AI):"),
+        ("settings", "settings.auto_translate_lang", "Chọn ngôn ngữ dịch", "Select target language"),
+        ("settings", "settings.auto_translating", "Đang dịch tự động...", "Auto-translating..."),
+        ("settings", "settings.msg_auto_done", "Đã dịch tự động thêm {translated} khóa ({total} tổng cộng) sang [{lang}] và lưu vào DB.", "Auto-translated {translated} keys ({total} total) into [{lang}] and saved to DB."),
+        ("settings", "settings.msg_auto_running", "Đang dịch toàn bộ từ điển sang [{lang}]...", "Translating full dictionary into [{lang}]..."),
+        ("settings", "settings.msg_auto_select_lang", "Vui lòng chọn ngôn ngữ cần dịch (khác VI).", "Please select a target language (other than VI)."),
+        ("users", "users.err_self_delete", "Không thể tự xóa tài khoản đang đăng nhập.", "Cannot delete your own currently signed-in account."),
+        ("users", "users.err_self_lock", "Không thể tự khóa tài khoản đang đăng nhập.", "Cannot lock your own currently signed-in account."),
     ];
 }

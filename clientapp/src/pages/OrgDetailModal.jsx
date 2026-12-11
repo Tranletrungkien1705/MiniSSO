@@ -49,15 +49,18 @@ export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) 
     e.preventDefault()
     try {
       const out = rf.dir === 'OUT'
-      const common = {
-        ownershipPercent: rf.ownershipPercent === '' ? null : Number(rf.ownershipPercent), note: rf.note,
-        effectiveDate: rf.effectiveDate || null, expireDate: rf.expireDate || null
+      const payload = {
+        networkId: rf.networkId,
+        sourceOrgId: out ? unitId : rf.otherId,
+        targetOrgId: out ? rf.otherId : unitId,
+        relationType: rf.relationType,
+        ownershipPercent: rf.ownershipPercent === '' ? null : Number(rf.ownershipPercent),
+        note: rf.note,
+        effectiveDate: rf.effectiveDate || null,
+        expireDate: rf.expireDate || null
       }
-      if (rf.id) await api.updateRelationship(rf.id, common)
-      else await api.createRelationship({
-        networkId: rf.networkId, sourceOrgId: out ? unitId : rf.otherId, targetOrgId: out ? rf.otherId : unitId,
-        relationType: rf.relationType, ...common
-      })
+      if (rf.id) await api.updateRelationship(rf.id, payload)
+      else await api.createRelationship(payload)
       setRf(null); setMsg({ ok: true, text: rf.id ? tr('org.msg_rel_updated', 'Đã cập nhật quan hệ liên kết.') : tr('org.msg_rel_added', 'Đã thêm quan hệ liên kết.') }); load()
     } catch (err) { setMsg({ ok: false, text: err.message }) }
   }
@@ -138,6 +141,7 @@ export default function OrgDetailModal({ unitId, isAdmin, onClose, onChanged }) 
                         await api.updateOrgUnit(u.id, {
                           ...editInfo,
                           networkId: editInfo.networkId || null,
+                          clearNetwork: !editInfo.networkId,
                           seatCount: Number(editInfo.seatCount) || 0,
                           effectiveDate: new Date().toISOString().slice(0, 10)
                         })

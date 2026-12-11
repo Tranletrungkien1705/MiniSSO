@@ -28,7 +28,7 @@ const IC = { size: 19, strokeWidth: 1.85, 'aria-hidden': true }
 
 function FirstLoginConsentBanner({ user, onConfirmed }) {
   const { t } = useVinaI18n()
-  const [tier1, setTier1] = useState(true)
+  const [tier1, setTier1] = useState(false)
   const [tier2, setTier2] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -79,7 +79,7 @@ function FirstLoginConsentBanner({ user, onConfirmed }) {
   )
 }
 
-function AdminLayout({ authState, onLogout, exportErr }) {
+function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
   const { t, config } = useVinaI18n()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -281,6 +281,9 @@ function AdminLayout({ authState, onLogout, exportErr }) {
 
         <main className={`wrap ${isPortal ? 'wide' : ''}`}>
           {exportErr && <Flash msg={{ ok: false, text: exportErr }} />}
+          {authState.user?.needsConsentConfirmation === true && (
+            <FirstLoginConsentBanner user={authState.user} onConfirmed={onConsentConfirmed} />
+          )}
 
           {!isPortal && !isUserSelfRoute && !isScopedRoute && !isAdmin ? (
             <AdminGate user={authState.user} onLogout={doLogout} />
@@ -644,10 +647,10 @@ function AppInner() {
         <Route path="/login" element={<LoginPage onLoggedIn={(u) => { setAuthState({ loading: false, user: u }); refreshMe() }} />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/oauth/consent" element={<ConsentPage />} />
-        <Route path="/customer" element={<CustomerPortalPage />} />
-        <Route path="/" element={<AdminLayout authState={authState} exportErr={exportErr} onLogout={() => setAuthState({ loading: false, user: null })} />}>
+        <Route path="/customer" element={<CustomerPortalPage authUser={authState.user} />} />
+        <Route path="/" element={<AdminLayout authState={authState} exportErr={exportErr} onLogout={() => setAuthState({ loading: false, user: null })} onConsentConfirmed={refreshMe} />}>
           <Route index element={<Dashboard authState={authState} onExport={(t) => triggerExport(t, 'sso', 'minisso-tong-quan-idp')} exporting={exporting} />} />
-          <Route path="users" element={<UsersPage onExport={(t) => triggerExport(t, 'users', 'minisso-nguoi-dung')} exporting={exporting} />} />
+          <Route path="users" element={<UsersPage currentUserEmail={authState.user?.email} onExport={(t) => triggerExport(t, 'users', 'minisso-nguoi-dung')} exporting={exporting} />} />
           <Route path="rbac" element={<RbacPage />} />
           <Route path="org-chart" element={<OrgChartFlexPage authUser={authState.user} />} />
           <Route path="clients" element={<ClientsPage onExport={(t) => triggerExport(t, 'clients', 'minisso-oidc-clients')} exporting={exporting} />} />

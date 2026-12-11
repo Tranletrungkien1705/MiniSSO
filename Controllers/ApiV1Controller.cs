@@ -43,7 +43,8 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             await db.UserMfaSettings.CountAsync(m => m.IsEnabled),
             await db.Tenants.CountAsync(t => t.IsActive),
             await db.OAuthScopes.CountAsync(s => s.IsActive),
-            await db.EcosystemApps.CountAsync(a => a.IsActive));
+            await db.EcosystemApps.CountAsync(a => a.IsActive),
+            await db.OrgUnits.CountAsync(o => o.LifecycleState != "Dissolved"));
         await cache.SetAsync(key, dto, TimeSpan.FromSeconds(15));
         Response.Headers["X-Cache"] = "MISS";
         return Ok(dto);
@@ -155,6 +156,8 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         }
         if (r.IsActive.HasValue)
         {
+            if (!r.IsActive.Value && IsCurrentUser(u))
+                return BadRequest(new { error = "Không thể tự khóa tài khoản đang đăng nhập." });
             u.IsActive = r.IsActive.Value;
             if (!u.IsActive) await auth.RevokeAllUserSessionsAsync(u.Id, "UserDeactivated");
         }
@@ -187,6 +190,8 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
     {
         var u = await db.Users.FirstOrDefaultAsync(x => x.Id == id);
         if (u == null) return NotFound(new { error = "Không tìm thấy." });
+        if (u.IsActive && IsCurrentUser(u))
+            return BadRequest(new { error = "Không thể tự khóa tài khoản đang đăng nhập." });
         u.IsActive = !u.IsActive;
         if (!u.IsActive)
         {
@@ -1014,6 +1019,28 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         if (app == null) return NotFound(new { error = "Không tìm thấy ứng dụng." });
 
         var isPendingDeploy = app.Slug is "miniveloca" or "minihcc" or "minidevhub";
+        if (app.LastCheckedAt.HasValue
+            && (DateTime.UtcNow - app.LastCheckedAt.Value) < TimeSpan.FromSeconds(30)
+            && !string.IsNullOrWhiteSpace(app.LastHealthStatus))
+        {
+            var cachedStatus = app.LastHealthStatus!;
+            var cachedNorm = cachedStatus.Trim().ToLowerInvariant();
+            var cachedOk = cachedNorm is "healthy" or "ok" or "ổn định";
+            var cachedPending = isPendingDeploy || cachedStatus == "Chờ deploy Render";
+            var cachedSleeping = !cachedOk && !cachedPending && (cachedStatus.Contains("Đang", StringComparison.OrdinalIgnoreCase) || cachedStatus.Contains("ngủ", StringComparison.OrdinalIgnoreCase));
+            return Ok(new
+            {
+                ok = cachedOk,
+                status = cachedStatus,
+                statusCode = cachedOk ? 200 : 0,
+                ms = app.LastLatencyMs ?? 0,
+                pendingDeploy = cachedPending,
+                sleeping = cachedSleeping,
+                waking = cachedSleeping,
+                cached = true
+            });
+        }
+
         if (isPendingDeploy)
         {
             app.LastHealthStatus = "Chờ deploy Render";
@@ -1025,11 +1052,32 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
 
         if (app.Slug == "minisso")
         {
-            app.LastHealthStatus = "Healthy";
-            app.LastLatencyMs = 2;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            bool okSelf;
+            int codeSelf;
+            try
+            {
+                var selfClient = httpFactory.CreateClient("PortalHealth");
+                using var selfCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                selfCts.CancelAfter(TimeSpan.FromSeconds(3));
+                using var selfResp = await selfClient.GetAsync($"{Request.Scheme}://{Request.Host}/healthz", selfCts.Token);
+                sw.Stop();
+                codeSelf = (int)selfResp.StatusCode;
+                okSelf = codeSelf is >= 200 and < 400;
+            }
+            catch
+            {
+                sw.Restart();
+                okSelf = await db.Database.CanConnectAsync(ct);
+                sw.Stop();
+                codeSelf = okSelf ? 200 : 503;
+            }
+            var realMs = (int)sw.ElapsedMilliseconds;
+            app.LastHealthStatus = okSelf ? "Healthy" : $"HTTP {codeSelf}";
+            app.LastLatencyMs = realMs;
             app.LastCheckedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
-            return Ok(new { ok = true, status = "Healthy", statusCode = 200, ms = 2, pendingDeploy = false, sleeping = false });
+            return Ok(new { ok = okSelf, status = app.LastHealthStatus, statusCode = codeSelf, ms = realMs, pendingDeploy = false, sleeping = false });
         }
 
         var targetBase = app.Url.TrimEnd('/');
@@ -1098,6 +1146,14 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         }
     }
 
+    private bool IsCurrentUser(AppUser u)
+    {
+        var currentEmail = User.FindFirst("email")?.Value ?? User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value;
+        var currentSub = User.FindFirst("sub")?.Value ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        return (!string.IsNullOrWhiteSpace(currentEmail) && string.Equals(u.Email, currentEmail, StringComparison.OrdinalIgnoreCase))
+            || (!string.IsNullOrWhiteSpace(currentSub) && Guid.TryParse(currentSub, out var curId) && curId == u.Id);
+    }
+
     private static int NormalizePageSize(int pageSize) => pageSize switch
     {
         25 => 25,
@@ -1122,7 +1178,8 @@ public record DashDto(
     int MfaUsersCount = 0,
     int TenantsCount = 0,
     int ScopesCount = 0,
-    int EcosystemAppsCount = 39);
+    int EcosystemAppsCount = 39,
+    int OrgUnitsCount = 0);
 
 public class TenantReq
 {

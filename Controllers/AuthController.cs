@@ -1,11 +1,11 @@
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using MiniSSO.Data;
 using MiniSSO.Domain;
 using MiniSSO.Services;
@@ -20,9 +20,19 @@ public class AuthController(
     AuthService auth,
     TokenService tokens,
     SigningKeyStore keys,
-    AuditService audit) : ControllerBase
+    AuditService audit,
+    IDataProtectionProvider dataProtection,
+    IMemoryCache cache) : ControllerBase
 {
-    private const string CurrentPolicyVersion = "2026.1";
+    private const int MaxMfaFailedAttempts = 5;
+    private static readonly TimeSpan MfaAttemptWindow = TimeSpan.FromMinutes(5);
+    private readonly IDataProtector _mfaProtector = dataProtection.CreateProtector("MiniSSO.MfaChallenge.v1");
+
+    private sealed class MfaAttemptCounter
+    {
+        public int Count { get; set; }
+        public DateTime ExpiresAtUtc { get; init; }
+    }
 
     [HttpPost("register")]
     [AllowAnonymous]
@@ -78,6 +88,7 @@ public class AuthController(
         };
         db.Users.Add(user);
 
+        var policyVersion = await ConsentController.ResolvePolicyVersionAsync(db);
         var consent = new UserConsentRecord
         {
             UserId = user.Id,
@@ -88,7 +99,7 @@ public class AuthController(
             SystemCode = "MiniSSO",
             ConsentProfileAndLogin = true,
             ConsentPreferencesAndAiHistory = req.ConsentPreferencesAndAiHistory,
-            PolicyVersion = CurrentPolicyVersion,
+            PolicyVersion = policyVersion,
             AcceptedAtUtc = now,
             IpAddress = ip,
             UserAgent = ua
@@ -96,7 +107,7 @@ public class AuthController(
         db.UserConsents.Add(consent);
 
         audit.Add("USER_REGISTERED", "AppUser", user.Id.ToString(), "INFO",
-            $"Đăng ký mới {user.Email} kèm đồng thuận NĐ 13/2023 v{CurrentPolicyVersion} (Tier1=True, Tier2={consent.ConsentPreferencesAndAiHistory}).",
+            $"Đăng ký mới {user.Email} kèm đồng thuận NĐ 13/2023 v{policyVersion} (Tier1=True, Tier2={consent.ConsentPreferencesAndAiHistory}).",
             user.Id, user.Email, ip);
         await db.SaveChangesAsync();
 
@@ -143,9 +154,21 @@ public class AuthController(
         {
             if (!string.IsNullOrWhiteSpace(req.MfaCode))
             {
+                if (IsMfaRateLimited(user.Id, null))
+                {
+                    audit.Add("MFA_RATE_LIMITED", "UserMfa", user.Id.ToString(), "WARN",
+                        "Tạm chặn xác thực MFA do vượt quá 5 lần nhập sai trong 5 phút.", user.Id, user.Email, ip);
+                    await db.SaveChangesAsync();
+                    return StatusCode(429, new { error = "Nhập sai mã MFA quá 5 lần trong 5 phút. Vui lòng thử lại sau.", errorCode = "MFA_RATE_LIMITED" });
+                }
+
                 bool validMfa = await VerifyMfaOrRecoveryAsync(user.Id, mfa, req.MfaCode);
                 if (!validMfa)
+                {
+                    RecordMfaFailure(user.Id, null);
                     return Unauthorized(new { error = "Mã xác thực MFA / mã khôi phục không đúng.", errorCode = "INVALID_MFA" });
+                }
+                ClearMfaFailures(user.Id, null);
             }
             else
             {
@@ -169,8 +192,20 @@ public class AuthController(
     public async Task<IActionResult> VerifyMfa([FromBody] MfaVerifyLoginReq req)
     {
         await keys.EnsureLoadedAsync(db);
-        if (!TryValidateMfaChallengeToken(req.ChallengeToken, out var userId, out var rememberMe))
+        if (!TryValidateMfaChallengeToken(req.ChallengeToken, out var challengeId, out var userId, out var rememberMe))
             return Unauthorized(new { error = "Phiên thử thách MFA không hợp lệ hoặc đã hết hạn.", errorCode = "INVALID_CHALLENGE" });
+
+        if (cache.TryGetValue($"mfa_used:c:{challengeId}", out _))
+            return Unauthorized(new { error = "Phiên thử thách MFA đã được sử dụng hoặc đã hết hạn.", errorCode = "INVALID_CHALLENGE" });
+
+        var ip = ExtractClientIp();
+        if (IsMfaRateLimited(userId, challengeId))
+        {
+            audit.Add("MFA_RATE_LIMITED", "UserMfa", userId.ToString(), "WARN",
+                "Tạm chặn xác thực MFA do vượt quá 5 lần nhập sai trong 5 phút.", userId, ipAddress: ip);
+            await db.SaveChangesAsync();
+            return StatusCode(429, new { error = "Nhập sai mã MFA quá 5 lần trong 5 phút. Vui lòng đăng nhập lại sau.", errorCode = "MFA_RATE_LIMITED" });
+        }
 
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId && u.IsActive);
         if (user == null)
@@ -182,12 +217,20 @@ public class AuthController(
 
         var ok = await VerifyMfaOrRecoveryAsync(user.Id, mfa, req.Code);
         if (!ok)
+        {
+            var attempts = RecordMfaFailure(user.Id, challengeId);
+            audit.Add("MFA_VERIFY_FAILED", "UserMfa", user.Id.ToString(), "WARN",
+                $"Nhập sai mã MFA lần {attempts}/{MaxMfaFailedAttempts}.", user.Id, user.Email, ip);
+            await db.SaveChangesAsync();
             return Unauthorized(new { error = "Mã TOTP hoặc mã khôi phục không hợp lệ.", errorCode = "INVALID_MFA" });
+        }
 
+        ClearMfaFailures(user.Id, challengeId);
+        cache.Set($"mfa_used:c:{challengeId}", true, MfaAttemptWindow);
         mfa.LastVerifiedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync();
 
-        return await IssueSessionAndCookieAsync(user, ExtractClientIp(), rememberMe, mfaVerified: true);
+        return await IssueSessionAndCookieAsync(user, ip, rememberMe, mfaVerified: true);
     }
 
     [HttpPost("logout")]
@@ -240,7 +283,8 @@ public class AuthController(
             .FirstOrDefaultAsync();
 
         var mfaEnabled = await db.UserMfaSettings.AsNoTracking().AnyAsync(m => m.UserId == user.Id && m.IsEnabled);
-        var needsConsent = latestConsent == null || !latestConsent.ConsentProfileAndLogin || latestConsent.PolicyVersion != CurrentPolicyVersion;
+        var currentPolicyVersion = await ConsentController.ResolvePolicyVersionAsync(db);
+        var needsConsent = latestConsent == null || !latestConsent.ConsentProfileAndLogin || latestConsent.PolicyVersion != currentPolicyVersion;
 
         var issuer = $"{Request.Scheme}://{Request.Host}";
         var picture = TokenService.ResolvePictureUrl(user.AvatarUrl, issuer);
@@ -264,7 +308,7 @@ public class AuthController(
                 needsConsentConfirmation = needsConsent,
                 consentTier1 = latestConsent?.ConsentProfileAndLogin ?? false,
                 consentTier2 = latestConsent?.ConsentPreferencesAndAiHistory ?? false,
-                consentVersion = latestConsent?.PolicyVersion ?? CurrentPolicyVersion
+                consentVersion = latestConsent?.PolicyVersion ?? currentPolicyVersion
             }
         });
     }
@@ -319,7 +363,8 @@ public class AuthController(
             .Where(c => (c.UserId == user.Id || c.Email == user.Email) && c.RevokedAtUtc == null)
             .OrderByDescending(c => c.AcceptedAtUtc)
             .FirstOrDefaultAsync();
-        bool needsConsent = latestConsent == null || !latestConsent.ConsentProfileAndLogin || latestConsent.PolicyVersion != CurrentPolicyVersion;
+        var currentPolicyVersion = await ConsentController.ResolvePolicyVersionAsync(db);
+        bool needsConsent = latestConsent == null || !latestConsent.ConsentProfileAndLogin || latestConsent.PolicyVersion != currentPolicyVersion;
 
         return Ok(new
         {
@@ -365,44 +410,73 @@ public class AuthController(
 
     private string BuildMfaChallengeToken(Guid userId, bool rememberMe)
     {
+        var challengeId = Guid.NewGuid().ToString("N");
         var exp = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds();
-        var payload = $"{userId:N}|{exp}|{(rememberMe ? "1" : "0")}";
-        var key = SHA256.HashData(Encoding.UTF8.GetBytes(keys.Kid + "|minisso-mfa-challenge"));
-        using var hmac = new HMACSHA256(key);
-        var sig = SigningKeyStore.Base64Url(hmac.ComputeHash(Encoding.UTF8.GetBytes(payload)));
-        return $"{SigningKeyStore.Base64Url(Encoding.UTF8.GetBytes(payload))}.{sig}";
+        var payload = $"{challengeId}|{userId:N}|{exp}|{(rememberMe ? "1" : "0")}";
+        return _mfaProtector.Protect(payload);
     }
 
-    private bool TryValidateMfaChallengeToken(string? token, out Guid userId, out bool rememberMe)
+    private bool TryValidateMfaChallengeToken(string? token, out string challengeId, out Guid userId, out bool rememberMe)
     {
+        challengeId = string.Empty;
         userId = Guid.Empty;
         rememberMe = false;
         if (string.IsNullOrWhiteSpace(token)) return false;
-        var parts = token.Split('.');
-        if (parts.Length != 2) return false;
 
         try
         {
-            var pad = parts[0].Replace('-', '+').Replace('_', '/');
-            switch (pad.Length % 4) { case 2: pad += "=="; break; case 3: pad += "="; break; }
-            var payload = Encoding.UTF8.GetString(Convert.FromBase64String(pad));
-            var key = SHA256.HashData(Encoding.UTF8.GetBytes(keys.Kid + "|minisso-mfa-challenge"));
-            using var hmac = new HMACSHA256(key);
-            var expectedSig = SigningKeyStore.Base64Url(hmac.ComputeHash(Encoding.UTF8.GetBytes(payload)));
-            if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expectedSig), Encoding.ASCII.GetBytes(parts[1])))
-                return false;
-
+            var payload = _mfaProtector.Unprotect(token);
             var segs = payload.Split('|');
-            if (segs.Length != 3) return false;
-            if (!Guid.TryParse(segs[0], out userId)) return false;
-            if (!long.TryParse(segs[1], out var exp) || DateTimeOffset.UtcNow.ToUnixTimeSeconds() > exp) return false;
-            rememberMe = segs[2] == "1";
+            if (segs.Length != 4) return false;
+            if (string.IsNullOrWhiteSpace(segs[0])) return false;
+            if (!Guid.TryParse(segs[1], out userId)) return false;
+            if (!long.TryParse(segs[2], out var exp) || DateTimeOffset.UtcNow.ToUnixTimeSeconds() > exp) return false;
+            challengeId = segs[0];
+            rememberMe = segs[3] == "1";
             return true;
         }
         catch
         {
             return false;
         }
+    }
+
+    private bool IsMfaRateLimited(Guid userId, string? challengeId)
+    {
+        if (cache.TryGetValue($"mfa_fail:u:{userId:N}", out MfaAttemptCounter? uCounter) && uCounter is { Count: >= MaxMfaFailedAttempts })
+            return true;
+        if (!string.IsNullOrEmpty(challengeId) &&
+            cache.TryGetValue($"mfa_fail:c:{challengeId}", out MfaAttemptCounter? cCounter) && cCounter is { Count: >= MaxMfaFailedAttempts })
+            return true;
+        return false;
+    }
+
+    private int RecordMfaFailure(Guid userId, string? challengeId)
+    {
+        var userCount = IncrementCounter($"mfa_fail:u:{userId:N}");
+        var challengeCount = !string.IsNullOrEmpty(challengeId) ? IncrementCounter($"mfa_fail:c:{challengeId}") : 0;
+        return Math.Max(userCount, challengeCount);
+    }
+
+    private int IncrementCounter(string key)
+    {
+        var now = DateTime.UtcNow;
+        if (cache.TryGetValue(key, out MfaAttemptCounter? counter) && counter != null && counter.ExpiresAtUtc > now)
+        {
+            counter.Count++;
+            return counter.Count;
+        }
+
+        var next = new MfaAttemptCounter { Count = 1, ExpiresAtUtc = now.Add(MfaAttemptWindow) };
+        cache.Set(key, next, new MemoryCacheEntryOptions { AbsoluteExpiration = next.ExpiresAtUtc });
+        return next.Count;
+    }
+
+    private void ClearMfaFailures(Guid userId, string? challengeId)
+    {
+        cache.Remove($"mfa_fail:u:{userId:N}");
+        if (!string.IsNullOrEmpty(challengeId))
+            cache.Remove($"mfa_fail:c:{challengeId}");
     }
 
     private string ExtractClientIp()

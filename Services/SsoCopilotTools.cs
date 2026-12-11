@@ -67,7 +67,7 @@ public sealed class ListPortalServices39Tool(IServiceScopeFactory scopeFactory) 
     public CopilotAccessMode AccessMode => CopilotAccessMode.ReadOnly;
 
     public IReadOnlyList<string> AllowedRoles =>
-        ["Admin", "IT Security", "ITSecurity", "Security", "Sales", "Dealer", "User", "Guest"];
+        ["Admin", "SuperAdmin", "IT Security", "ITSecurity", "Security", "Sales", "Dealer", "User", "Guest"];
 
     public IReadOnlyList<VinaCopilotParameter> Parameters =>
     [
@@ -159,7 +159,7 @@ public sealed class SearchSsoUsersAndSessionsTool(IServiceScopeFactory scopeFact
     public string DisplayName => "Tra cứu tài khoản & phiên SSO";
     public string Description => "Tìm kiếm người dùng, vai trò, trạng thái MFA và phiên đăng nhập SSO đang hoạt động.";
     public CopilotAccessMode AccessMode => CopilotAccessMode.ReadOnly;
-    public IReadOnlyList<string> AllowedRoles => ["Admin", "IT Security", "ITSecurity", "Security"];
+    public IReadOnlyList<string> AllowedRoles => ["Admin", "SuperAdmin", "IT Security", "ITSecurity", "Security"];
 
     public IReadOnlyList<VinaCopilotParameter> Parameters =>
     [
@@ -263,7 +263,7 @@ public sealed class GetConsentComplianceSummaryTool(IServiceScopeFactory scopeFa
     public string DisplayName => "Thống kê tuân thủ NĐ 13/2023";
     public string Description => "Tổng hợp trạng thái Đồng thuận Dữ liệu Cá nhân 2 mức (v2026.1) và danh sách người dùng chưa xác nhận.";
     public CopilotAccessMode AccessMode => CopilotAccessMode.ReadOnly;
-    public IReadOnlyList<string> AllowedRoles => ["Admin", "IT Security", "ITSecurity", "Security"];
+    public IReadOnlyList<string> AllowedRoles => ["Admin", "SuperAdmin", "IT Security", "ITSecurity", "Security"];
 
     public IReadOnlyList<VinaCopilotParameter> Parameters =>
     [
@@ -295,12 +295,14 @@ public sealed class GetConsentComplianceSummaryTool(IServiceScopeFactory scopeFa
             .OrderBy(u => u.Email)
             .ToListAsync(ct);
 
+        var policyVersion = await Controllers.ConsentController.ResolvePolicyVersionAsync(db, ct);
+
         var activeTier1 = records.Count(c => c.RevokedAtUtc == null && c.ConsentProfileAndLogin);
         var activeTier2 = records.Count(c => c.RevokedAtUtc == null && c.ConsentProfileAndLogin && c.ConsentPreferencesAndAiHistory);
         var revokedCount = records.Count(c => c.RevokedAtUtc != null);
 
         var consentedEmails = records
-            .Where(c => c.RevokedAtUtc == null && c.ConsentProfileAndLogin && c.PolicyVersion == "2026.1")
+            .Where(c => c.RevokedAtUtc == null && c.ConsentProfileAndLogin && c.PolicyVersion == policyVersion)
             .Select(c => c.Email)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -326,10 +328,10 @@ public sealed class GetConsentComplianceSummaryTool(IServiceScopeFactory scopeFa
         }).ToList();
 
         var missingNote = missingUsers.Count > 0
-            ? $" Tài khoản chưa xác nhận v2026.1: {string.Join(", ", missingUsers.Take(5))}."
-            : " 100% tài khoản hoạt động đã xác nhận v2026.1.";
+            ? $" Tài khoản chưa xác nhận v{policyVersion}: {string.Join(", ", missingUsers.Take(5))}."
+            : $" 100% tài khoản hoạt động đã xác nhận v{policyVersion}.";
 
-        var summary = $"Báo cáo NĐ 13/2023 (v2026.1): **{activeTier1}** đồng thuận Mức 1 hiệu lực, **{activeTier2}** bật Mức 2 AI, **{revokedCount}** bản ghi rút lại trên tổng {records.Count} bản ghi.{missingNote}";
+        var summary = $"Báo cáo NĐ 13/2023 (v{policyVersion}): **{activeTier1}** đồng thuận Mức 1 hiệu lực, **{activeTier2}** bật Mức 2 AI, **{revokedCount}** bản ghi rút lại trên tổng {records.Count} bản ghi.{missingNote}";
 
         return new CopilotToolResult(
             Summary: summary,
@@ -351,7 +353,7 @@ public sealed class RevokeUserSessionsDraftTool(IServiceScopeFactory scopeFactor
     public string DisplayName => "Thu hồi toàn bộ phiên & token người dùng";
     public string Description => "Thu hồi ngay toàn bộ phiên SSO và Refresh Token của một tài khoản chỉ định và ghi Security Audit Log.";
     public CopilotAccessMode AccessMode => CopilotAccessMode.Mutating;
-    public IReadOnlyList<string> AllowedRoles => ["Admin", "IT Security", "ITSecurity", "Security"];
+    public IReadOnlyList<string> AllowedRoles => ["Admin", "SuperAdmin", "IT Security", "ITSecurity", "Security"];
 
     public IReadOnlyList<VinaCopilotParameter> Parameters =>
     [

@@ -85,14 +85,31 @@ public class NetworkController(AppDbContext db, ScopeService scope, AuditService
     {
         var rel = await db.OrgRelationships.FindAsync(id);
         if (rel == null) return NotFound(new { error = "Không tìm thấy quan hệ." });
+        var nextNetId = r.NetworkId != Guid.Empty ? r.NetworkId : rel.NetworkId;
+        var nextSourceId = r.SourceOrgId != Guid.Empty ? r.SourceOrgId : rel.SourceOrgId;
+        var nextTargetId = r.TargetOrgId != Guid.Empty ? r.TargetOrgId : rel.TargetOrgId;
+        var nextType = !string.IsNullOrWhiteSpace(r.RelationType) ? r.RelationType.Trim().ToUpperInvariant() : rel.RelationType;
+        if (!RelTypes.Contains(nextType)) return BadRequest(new { error = "Loại quan hệ không hợp lệ." });
+        if (nextSourceId == nextTargetId) return BadRequest(new { error = "Hai tổ chức của một quan hệ phải khác nhau." });
         if (r.OwnershipPercent is < 0 or > 100) return BadRequest(new { error = "Tỷ lệ sở hữu phải từ 0 đến 100." });
         var eff = (r.EffectiveDate ?? rel.EffectiveDate).Date;
         if (r.ExpireDate != null && r.ExpireDate <= eff) return BadRequest(new { error = "Ngày hết hạn phải sau ngày hiệu lực." });
+        if (nextNetId != rel.NetworkId && !await db.OrgNetworks.AnyAsync(n => n.Id == nextNetId))
+            return BadRequest(new { error = "Mạng lưới không tồn tại." });
+        if ((nextSourceId != rel.SourceOrgId || nextTargetId != rel.TargetOrgId) &&
+            await db.OrgUnits.CountAsync(o => o.Id == nextSourceId || o.Id == nextTargetId) != 2)
+            return BadRequest(new { error = "Tổ chức nguồn/đích không tồn tại." });
+        if (r.ExpireDate == null && await db.OrgRelationships.AnyAsync(x => x.Id != id && x.NetworkId == nextNetId && x.SourceOrgId == nextSourceId && x.TargetOrgId == nextTargetId && x.RelationType == nextType && x.ExpireDate == null))
+            return BadRequest(new { error = "Quan hệ này đã tồn tại." });
+        rel.NetworkId = nextNetId;
+        rel.SourceOrgId = nextSourceId;
+        rel.TargetOrgId = nextTargetId;
+        rel.RelationType = nextType;
         rel.OwnershipPercent = r.OwnershipPercent;
         rel.EffectiveDate = eff;
         rel.ExpireDate = r.ExpireDate;
         rel.Note = r.Note;
-        audit.Add("ORG_REL_UPDATED", "OrgRelationship", id.ToString(), "INFO", "Cập nhật quan hệ tổ chức.");
+        audit.Add("ORG_REL_UPDATED", "OrgRelationship", id.ToString(), "INFO", $"Cập nhật quan hệ {nextType} {nextSourceId} → {nextTargetId}.");
         await db.SaveChangesAsync();
         return Ok(rel);
     }

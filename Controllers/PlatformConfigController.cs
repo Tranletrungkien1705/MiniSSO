@@ -20,10 +20,11 @@ namespace MiniSSO.Controllers;
 public class PlatformConfigController(AppDbContext db, AutoTranslateService autoTranslate) : ControllerBase
 {
     private bool IsAdmin() =>
-        User.IsInRole("Admin") ||
+        User.IsInRole("Admin") || User.IsInRole("SuperAdmin") ||
         User.Claims.Any(c =>
             (c.Type is "role" or System.Security.Claims.ClaimTypes.Role) &&
-            (c.Value.Contains("Admin", StringComparison.OrdinalIgnoreCase)));
+            (c.Value.Equals("Admin", StringComparison.OrdinalIgnoreCase) ||
+             c.Value.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)));
 
     private string ActorName() =>
         User.Claims.FirstOrDefault(c => c.Type is "email" or System.Security.Claims.ClaimTypes.Email)?.Value
