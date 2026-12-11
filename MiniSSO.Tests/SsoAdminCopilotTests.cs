@@ -70,14 +70,13 @@ public class SsoAdminCopilotTests
         using var salesClient = CreateClient(factory);
         await factory.WaitSeededAsync();
 
-        // Guest only sees public portal catalog tool
+        // Unauthenticated Guest -> empty allowedTools & 401 Unauthorized on chat
         var guestMeta = await (await guestClient.GetAsync("/api/v1/copilot/meta")).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("SsoAdminCopilot", guestMeta.GetProperty("persona").GetProperty("botName").GetString());
         var guestTools = guestMeta.GetProperty("allowedTools").EnumerateArray()
             .Select(x => x.GetProperty("name").GetString()).ToList();
-        Assert.Equal(new[] { "list_portal_services_39" }, guestTools);
+        Assert.Empty(guestTools);
 
-        // Guest cannot execute admin/security tools (must be blocked 403)
         foreach (var restrictedPrompt in new[]
         {
             "Tra cứu tài khoản và phiên đăng nhập SSO hiện tại",
@@ -86,13 +85,18 @@ public class SsoAdminCopilotTests
         })
         {
             var blockedResp = await guestClient.PostAsJsonAsync("/api/v1/copilot/chat", new { message = restrictedPrompt });
-            Assert.Equal(HttpStatusCode.Forbidden, blockedResp.StatusCode);
-            var blockedJson = await blockedResp.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.True(blockedJson.GetProperty("blockedByRbac").GetBoolean());
+            Assert.Equal(HttpStatusCode.Unauthorized, blockedResp.StatusCode);
         }
 
-        // Guest CAN run list_portal_services_39
-        var portalChat = await guestClient.PostAsJsonAsync("/api/v1/copilot/chat", new
+        // Sales role CAN run list_portal_services_39, cannot elevate via request.role or call Admin tools
+        await LoginAsync(salesClient, "sales@minisso.dev", "Sales@123");
+        var salesMeta = await (await salesClient.GetAsync("/api/v1/copilot/meta")).Content.ReadFromJsonAsync<JsonElement>();
+        var salesTools = salesMeta.GetProperty("allowedTools").EnumerateArray()
+            .Select(x => x.GetProperty("name").GetString()).ToList();
+        Assert.Contains("list_portal_services_39", salesTools);
+        Assert.DoesNotContain("revoke_user_sessions_draft", salesTools);
+
+        var portalChat = await salesClient.PostAsJsonAsync("/api/v1/copilot/chat", new
         {
             message = "Liệt kê 39 ứng dụng trên Portal VinaCore"
         });
@@ -102,13 +106,6 @@ public class SsoAdminCopilotTests
         Assert.Contains("39", portalJson.GetProperty("reply").GetString());
         var portalTableRows = portalJson.GetProperty("table").GetProperty("rows").GetArrayLength();
         Assert.True(portalTableRows >= 10);
-
-        // Sales role also cannot elevate via request.role or call Admin tools
-        await LoginAsync(salesClient, "sales@minisso.dev", "Sales@123");
-        var salesMeta = await (await salesClient.GetAsync("/api/v1/copilot/meta")).Content.ReadFromJsonAsync<JsonElement>();
-        var salesTools = salesMeta.GetProperty("allowedTools").EnumerateArray()
-            .Select(x => x.GetProperty("name").GetString()).ToList();
-        Assert.DoesNotContain("revoke_user_sessions_draft", salesTools);
 
         var salesBlocked = await salesClient.PostAsJsonAsync("/api/v1/copilot/chat", new
         {

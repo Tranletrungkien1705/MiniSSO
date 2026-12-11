@@ -1423,7 +1423,7 @@ public static class Seeder
         {
             Slug = "miniveloca", Name = "MiniVeloca", Cat = "auto", CatLabel = "Ô tô & Đại lý",
             Url = "https://miniveloca-yyff.onrender.com", HealthPath = "/healthz",
-            Description = "Nền tảng Skycic.Veloca · Veloca.iDealer · VelocaPortal (Xe trưng bày, Đặt cọc, Cứu hộ 24/7, Đổi điểm, Thanh toán & Phản hồi Đại lý).",
+            Description = "Nền tảng VinaCore Veloca · Veloca.iDealer · VelocaPortal (Xe trưng bày, Đặt cọc, Cứu hộ 24/7, Đổi điểm, Thanh toán & Phản hồi Đại lý).",
             PortalScope = "Internal", SortOrder = 37
         },
         new EcosystemApp
