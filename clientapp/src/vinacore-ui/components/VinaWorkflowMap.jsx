@@ -1,6 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Check, ChevronDown, ChevronUp } from 'lucide-react';
-import { useVinaI18n } from '../i18n/VinaI18nProvider.jsx';
 
 const PHASE_META = {
   input:   { label: 'Đầu vào',          accent: '#2563eb', soft: '#eff6ff', border: '#bfdbfe' },
@@ -24,7 +22,6 @@ export function VinaWorkflowMap({
   defaultCollapsed = false,
   compact = false,
 }) {
-  const { t } = useVinaI18n();
   const storageKey = `vc_wf_arrow_${String(title || 'default').slice(0, 48)}`;
   const [selectedRole, setSelectedRole] = useState('ALL');
   const [collapsed, setCollapsed] = useState(() => {
@@ -73,8 +70,6 @@ export function VinaWorkflowMap({
     return idx >= 0 ? idx : 0;
   }, [visibleSteps, activeStepId]);
 
-  const nextStep = activeStepId != null ? (visibleSteps[activeIndex + 1] || null) : null;
-
   if (!steps || steps.length === 0) return null;
 
   return (
@@ -86,7 +81,7 @@ export function VinaWorkflowMap({
         <div className="vc-wf-title-wrap">
           <div className="vc-wf-eyebrow">
             <span className="vc-wf-dot" aria-hidden="true" />
-            <span>{title} ({steps.length} {t('wf.steps', 'bước')})</span>
+            <span>{title} ({steps.length} bước)</span>
           </div>
           {!collapsed && subtitle && <p className="vc-wf-subtitle">{subtitle}</p>}
         </div>
@@ -97,11 +92,11 @@ export function VinaWorkflowMap({
               className="vc-wf-role-select"
               value={selectedRole}
               onChange={(e) => setSelectedRole(e.target.value)}
-              aria-label={t('wf.filterByRole', 'Lọc luồng theo vai trò')}
+              aria-label="Lọc luồng theo vai trò"
             >
               {roles.map((r) => (
                 <option key={r} value={r}>
-                  {r === 'ALL' ? `${t('wf.allRoles', 'Tất cả vai trò')} (${steps.length})` : r}
+                  {r === 'ALL' ? `Tất cả vai trò (${steps.length})` : r}
                 </option>
               ))}
             </select>
@@ -112,14 +107,13 @@ export function VinaWorkflowMap({
             onClick={toggleCollapsed}
             aria-expanded={!collapsed}
           >
-            {collapsed ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronUp size={14} aria-hidden="true" />}
-            <span>{collapsed ? t('wf.expand', 'Mở rộng') : t('wf.collapse', 'Thu gọn')}</span>
+            {collapsed ? 'Hiện luồng ▾' : 'Thu gọn ▴'}
           </button>
         </div>
       </div>
 
       {!collapsed && (
-        <div className="vc-wf-chain" role="navigation" aria-label={t('wf.chainAria', 'Các bước quy trình liên tiếp')}>
+        <div className="vc-wf-chain" role="navigation" aria-label="Các bước quy trình liên tiếp">
           {visibleSteps.map((step, idx) => {
             const phase = PHASE_META[step.phase] || PHASE_META.process;
             const isCurrent = idx === activeIndex;
@@ -133,12 +127,9 @@ export function VinaWorkflowMap({
                   className={`vc-wf-chain-node ${isCurrent ? 'active' : ''} ${isDone ? 'done' : ''}`}
                   style={{ '--wf-accent': phase.accent }}
                   onClick={() => onSelectStep?.(step)}
-                  title={`${isCurrent ? t('wf.current', 'Đang mở') : t('wf.openStep', 'Mở bước')}: ${step.subtitle || step.title}`}
-                  aria-current={isCurrent ? 'step' : undefined}
+                  title={step.subtitle || step.title}
                 >
-                  <span className="vc-wf-chain-no">
-                    {isDone ? <Check size={13} aria-hidden="true" /> : `B${step.stepNo || idx + 1}`}
-                  </span>
+                  <span className="vc-wf-chain-no">B{step.stepNo || idx + 1}</span>
                   <span className="vc-wf-chain-body">
                     <span className="vc-wf-chain-title">{step.title}</span>
                     {step.subtitle && <span className="vc-wf-chain-sub">{step.subtitle}</span>}
@@ -146,24 +137,12 @@ export function VinaWorkflowMap({
                   {hasCount && <span className="vc-wf-chain-badge">{countVal}</span>}
                 </button>
                 {idx < visibleSteps.length - 1 && (
-                  <span className="vc-wf-chain-arrow" aria-hidden="true"><ArrowRight size={16} /></span>
+                  <span className="vc-wf-chain-arrow" aria-hidden="true">→</span>
                 )}
               </React.Fragment>
             );
           })}
         </div>
-      )}
-
-      {!collapsed && nextStep && (
-        <button
-          type="button"
-          className="vc-wf-next"
-          onClick={() => onSelectStep?.(nextStep)}
-        >
-          <span className="vc-wf-next-label">{t('wf.next', 'Bước tiếp theo')}:</span>
-          <strong>{nextStep.title}</strong>
-          <ArrowRight size={14} aria-hidden="true" />
-        </button>
       )}
     </section>
   );

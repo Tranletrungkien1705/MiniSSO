@@ -1,8 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { VinaSecureShadowHost } from './VinaSecureShadowHost.jsx';
 import { secureFetch } from '../security/vinaEdgeClient.js';
-import { ArrowRight, Plus, Send, Sparkles, X } from 'lucide-react';
-import { useVinaI18n } from '../i18n/VinaI18nProvider.jsx';
 
 function renderFormattedLines(text) {
   const lines = String(text || '').split('\n');
@@ -40,10 +38,10 @@ function renderFormattedLines(text) {
 export function VinaCopilotDrawer({
   apiBase = '',
   botName = 'VinaCore Copilot',
-  roleLabel: roleLabelProp = '',
+  roleLabel = 'Nhân viên nghiệp vụ',
   providerLabel = 'Hybrid AI',
   suggestedPrompts = [],
-  welcomeMessage: welcomeProp = '',
+  welcomeMessage = 'Xin chào! Tôi có thể tra cứu nhanh hoặc chuẩn bị thao tác nghiệp vụ (luôn có Thẻ Xác Nhận trước khi ghi DB).',
   authToken = null,
   ssoLoginUrl = null,
   defaultOpen = false,
@@ -51,9 +49,6 @@ export function VinaCopilotDrawer({
   edgeClient = null,
   onActionConfirmed = null
 }) {
-  const { t } = useVinaI18n();
-  const roleLabel = roleLabelProp || t('copilot.defaultRole', 'Nhân viên nghiệp vụ');
-  const welcomeMessage = welcomeProp || t('copilot.welcome', 'Xin chào! Tôi có thể tra cứu nhanh hoặc chuẩn bị thao tác nghiệp vụ (luôn có Thẻ Xác Nhận trước khi ghi DB).');
   const fetchFn = edgeClient?.fetch || secureFetch;
   const storageKey = `vc_copilot_v2::${String(botName || 'VinaCore').toLowerCase().replace(/\s+/g, '_')}`;
   const loadLocalCache = () => {
@@ -161,7 +156,7 @@ export function VinaCopilotDrawer({
           ? 'Edge AI'
           : meta.activeProvider === 'openai'
             ? 'OpenAI'
-            : t('copilot.providerInternal', 'Tiếng Việt nội bộ'))
+            : 'Tiếng Việt nội bộ')
     : providerLabel;
   const chips = suggestedPrompts?.length
     ? suggestedPrompts
@@ -191,8 +186,8 @@ export function VinaCopilotDrawer({
           id: `b-${Date.now()}`,
           role: 'assistant',
           content: data?.reply || (res.status === 401 || res.status === 403
-            ? t('copilot.needLogin', 'Vui lòng đăng nhập MiniSSO để sử dụng lệnh nghiệp vụ quản trị này.')
-            : `${t('copilot.httpError', 'Máy chủ phản hồi mã HTTP')} ${res.status}. ${t('copilot.retryLater', 'Vui lòng thử lại sau giây lát.')}`),
+            ? 'Vui lòng đăng nhập MiniSSO để sử dụng lệnh nghiệp vụ quản trị này.'
+            : `Máy chủ phản hồi mã HTTP ${res.status}. Vui lòng thử lại sau giây lát.`),
           table: data?.table || null,
           pendingAction: data?.pendingAction || null,
           exportLinks: data?.exportLinks || null,
@@ -205,7 +200,7 @@ export function VinaCopilotDrawer({
         {
           id: `err-${Date.now()}`,
           role: 'assistant',
-          content: t('copilot.connError', 'Lỗi kết nối trợ lý Copilot. Vui lòng thử lại sau.')
+          content: 'Lỗi kết nối trợ lý Copilot. Vui lòng thử lại sau.'
         }
       ]);
     } finally {
@@ -233,7 +228,7 @@ export function VinaCopilotDrawer({
           .concat({
             id: `conf-${Date.now()}`,
             role: 'assistant',
-            content: data?.reply || t('copilot.confirmedMsg', 'Đã xác nhận thực thi.'),
+            content: data?.reply || 'Đã xác nhận thực thi.',
             table: data?.table || null,
             exportLinks: data?.exportLinks || null
           })
@@ -242,7 +237,7 @@ export function VinaCopilotDrawer({
     } catch {
       setMessages((prev) => [
         ...prev,
-        { id: `cerr-${Date.now()}`, role: 'assistant', content: t('copilot.confirmError', 'Không thể xác nhận thao tác lúc này.') }
+        { id: `cerr-${Date.now()}`, role: 'assistant', content: 'Không thể xác nhận thao tác lúc này.' }
       ]);
     } finally {
       setBusy(false);
@@ -269,7 +264,7 @@ export function VinaCopilotDrawer({
           .concat({
             id: `canc-${Date.now()}`,
             role: 'assistant',
-            content: data?.reply || t('copilot.cancelledMsg', 'Đã hủy thao tác.')
+            content: data?.reply || 'Đã hủy thao tác.'
           })
       );
     } finally {
@@ -283,10 +278,10 @@ export function VinaCopilotDrawer({
         type="button"
         className="vc-copilot-fab"
         onClick={() => setOpen((prev) => !prev)}
-        aria-label={`${t('copilot.open', 'Mở')} ${effectiveBotName} (Alt+C)`}
-        title={t('copilot.fabTitle', 'Trợ lý AI Hành động (Alt+C)')}
+        aria-label={`Mở ${effectiveBotName} (Alt+C)`}
+        title="Trợ lý AI Hành động (Alt+C)"
       >
-        <Sparkles size={16} aria-hidden="true" />
+        <span>✦</span>
         <span>{effectiveBotName}</span>
       </button>
 
@@ -300,7 +295,7 @@ export function VinaCopilotDrawer({
             <div>
               <div style={{ fontWeight: 700, fontSize: '15px' }}>{effectiveBotName}</div>
               <div className="vc-copilot-pills">
-                <span className="vc-pill">{t('copilot.role', 'Vai trò')}: {effectiveRole}</span>
+                <span className="vc-pill">Vai trò: {effectiveRole}</span>
                 <span className="vc-pill">{effectiveProvider}</span>
                 <span className="vc-pill">Alt+C</span>
               </div>
@@ -315,18 +310,18 @@ export function VinaCopilotDrawer({
                   setMessages([{ id: 'welcome', role: 'assistant', content: welcomeMessage }]);
                   try { localStorage.removeItem(storageKey); } catch {}
                 }}
-                title={t('copilot.newChatTitle', 'Bắt đầu hội thoại mới')}
+                title="Bắt đầu hội thoại mới"
               >
-                <Plus size={12} aria-hidden="true" /> {t('copilot.newChat', 'Mới')}
+                + Mới
               </button>
               <button
                 type="button"
                 className="vc-sidebar-close"
                 style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                 onClick={() => setOpen(false)}
-                aria-label={t('copilot.close', 'Đóng Copilot')}
+                aria-label="Đóng Copilot"
               >
-                <X size={16} aria-hidden="true" />
+                ✕
               </button>
             </div>
           </header>
@@ -361,7 +356,7 @@ export function VinaCopilotDrawer({
                       className="vc-btn vc-btn-primary"
                       style={{ textDecoration: 'none', display: 'inline-block', fontSize: '12px' }}
                     >
-                      {t('copilot.loginSso', 'Đăng nhập MiniSSO')} <ArrowRight size={12} aria-hidden="true" />
+                      Đăng nhập MiniSSO →
                     </a>
                   </div>
                 )}
@@ -392,7 +387,7 @@ export function VinaCopilotDrawer({
                 {m.pendingAction ? (
                   <div className="vc-confirm-card">
                     <div style={{ fontWeight: 700, fontSize: '13px', color: '#92400e' }}>
-                      {t('copilot.confirmCard', 'Thẻ Xác Nhận Hành Động')} · {m.pendingAction.displayName}
+                      Thẻ Xác Nhận Hành Động · {m.pendingAction.displayName}
                     </div>
                     <div style={{ fontSize: '12.5px', color: '#78350f' }}>
                       {m.pendingAction.summary}
@@ -405,7 +400,7 @@ export function VinaCopilotDrawer({
                           disabled={busy}
                           onClick={() => handleConfirm(m.id, m.pendingAction.actionId)}
                         >
-                          {t('copilot.confirmRun', 'Xác nhận thực thi')}
+                          Xác nhận thực thi
                         </button>
                         <button
                           type="button"
@@ -413,12 +408,12 @@ export function VinaCopilotDrawer({
                           disabled={busy}
                           onClick={() => handleCancel(m.id, m.pendingAction.actionId)}
                         >
-                          {t('copilot.cancel', 'Hủy bỏ')}
+                          Hủy bỏ
                         </button>
                       </div>
                     ) : (
                       <div style={{ fontSize: '12px', fontWeight: 700, color: '#047857' }}>
-                        {t('copilot.status', 'Trạng thái')}: {m.pendingAction.status === 'Confirmed' ? t('copilot.statusConfirmed', 'Đã xác nhận') : m.pendingAction.status === 'Cancelled' ? t('copilot.statusCancelled', 'Đã hủy') : m.pendingAction.status}
+                        Trạng thái: {m.pendingAction.status}
                       </div>
                     )}
                   </div>
@@ -463,12 +458,12 @@ export function VinaCopilotDrawer({
               style={{ flex: 1, minWidth: 0 }}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={t('copilot.placeholder', 'Nhập lệnh hoặc câu hỏi tiếng Việt...')}
+              placeholder="Nhập lệnh hoặc câu hỏi tiếng Việt..."
               disabled={busy}
-              aria-label={t('copilot.inputAria', 'Nhập nội dung chat Copilot')}
+              aria-label="Nhập nội dung chat Copilot"
             />
             <button type="submit" className="vc-btn vc-btn-primary" disabled={busy || !input.trim()}>
-              {busy ? '...' : <><Send size={14} aria-hidden="true" /> {t('copilot.send', 'Gửi')}</>}
+              {busy ? '...' : 'Gửi'}
             </button>
           </form>
         </section>

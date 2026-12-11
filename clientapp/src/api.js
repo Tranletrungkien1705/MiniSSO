@@ -155,6 +155,11 @@ export async function downloadExportFile(endpoint, fallbackName) {
   if (!res.ok) throw new Error(`Xuất file thất bại (${res.status})`)
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)
+  const isPdf = /\.pdf(\?|$)/i.test(fallbackName || '') || /\.pdf(\?|$)/i.test(endpoint || '') || blob.type === 'application/pdf'
+  if (isPdf && typeof window !== 'undefined' && typeof window.__VINACORE_OPEN_PDF_PREVIEW__ === 'function') {
+    window.__VINACORE_OPEN_PDF_PREVIEW__({ url, title: fallbackName, fileName: fallbackName, revokeOnClose: true })
+    return
+  }
   const a = document.createElement('a')
   a.href = url
   a.download = fallbackName

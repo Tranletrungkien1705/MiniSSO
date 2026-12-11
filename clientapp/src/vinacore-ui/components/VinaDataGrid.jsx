@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { VinaExportBar } from './VinaExportBar.jsx';
-import { useVinaI18n } from '../i18n/VinaI18nProvider.jsx';
 
 export function VinaDataGrid({
   columns = [],
   rows = [],
   rowKey = (row, idx) => row?.id ?? row?.code ?? idx,
-  searchPlaceholder = '',
+  searchPlaceholder = 'Tìm kiếm theo mã, tên, số điện thoại...',
   defaultPageSize = 15,
   pageSizeOptions = [15, 25, 50],
   onExportExcel,
@@ -19,12 +18,41 @@ export function VinaDataGrid({
   toolbarExtra = null,
   onRowDoubleClick = null,
   onRowClick = null,
-  emptyText = ''
+  viewKey = 'default',
+  emptyText = 'Không có bản ghi phù hợp.'
 }) {
-  const { t } = useVinaI18n();
   const [search, setSearch] = useState('');
   const [pageSize, setPageSize] = useState(defaultPageSize);
   const [page, setPage] = useState(1);
+  const [density, setDensity] = useState(() => {
+    try { return window.localStorage.getItem('vc_grid_density') || 'normal'; } catch { return 'normal'; }
+  });
+  const viewsStorageKey = `vc_grid_views_${viewKey}`;
+  const [savedViews, setSavedViews] = useState(() => {
+    try {
+      const raw = window.localStorage.getItem(viewsStorageKey);
+      return raw ? JSON.parse(raw) : [];
+    } catch { return []; }
+  });
+
+  const changeDensity = (d) => {
+    setDensity(d);
+    try { window.localStorage.setItem('vc_grid_density', d); } catch {}
+  };
+
+  const saveCurrentView = () => {
+    const q = search.trim();
+    if (!q) return;
+    const next = [{ id: Date.now(), name: q, q }, ...savedViews.filter((v) => v.q !== q)].slice(0, 6);
+    setSavedViews(next);
+    try { window.localStorage.setItem(viewsStorageKey, JSON.stringify(next)); } catch {}
+  };
+
+  const removeSavedView = (id) => {
+    const next = savedViews.filter((v) => v.id !== id);
+    setSavedViews(next);
+    try { window.localStorage.setItem(viewsStorageKey, JSON.stringify(next)); } catch {}
+  };
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -58,23 +86,58 @@ export function VinaDataGrid({
             className="vc-input vc-search-input"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={searchPlaceholder || t('grid.searchPlaceholder', 'Tìm kiếm theo mã, tên, số điện thoại...')}
-            aria-label={t('grid.searchAria', 'Tìm kiếm bảng dữ liệu')}
+            placeholder={searchPlaceholder}
+            aria-label="Tìm kiếm bảng dữ liệu"
           />
+          {search.trim() && (
+            <button type="button" className="vc-btn" onClick={saveCurrentView} title="Lưu bộ lọc hiện tại để dùng lại">
+              ★ Lưu lọc
+            </button>
+          )}
           {filterSlot}
         </div>
-        <VinaExportBar
-          onExportExcel={onExportExcel}
-          onExportPdf={onExportPdf}
-          onExportXml={onExportXml}
-          excelUrl={excelUrl}
-          pdfUrl={pdfUrl}
-          xmlUrl={xmlUrl}
-          extraActions={toolbarExtra}
-        />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div className="vc-density-group" role="group" aria-label="Mật độ dòng bảng">
+            {[
+              { k: 'compact', l: 'Gọn' },
+              { k: 'normal', l: 'Chuẩn' },
+              { k: 'comfortable', l: 'Thoáng' },
+            ].map((opt) => (
+              <button
+                key={opt.k}
+                type="button"
+                className={`vc-density-btn ${density === opt.k ? 'active' : ''}`}
+                onClick={() => changeDensity(opt.k)}
+              >
+                {opt.l}
+              </button>
+            ))}
+          </div>
+          <VinaExportBar
+            onExportExcel={onExportExcel}
+            onExportPdf={onExportPdf}
+            onExportXml={onExportXml}
+            excelUrl={excelUrl}
+            pdfUrl={pdfUrl}
+            xmlUrl={xmlUrl}
+            extraActions={toolbarExtra}
+          />
+        </div>
       </div>
 
-      <div className="vc-table-wrap table-wrap">
+      {savedViews.length > 0 && (
+        <div className="vc-saved-views">
+          <span className="vc-saved-views-lbl">Bộ lọc đã lưu:</span>
+          {savedViews.map((v) => (
+            <span key={v.id} className={`vc-saved-chip ${search === v.q ? 'active' : ''}`}>
+              <button type="button" onClick={() => setSearch(v.q)}>{v.name}</button>
+              <button type="button" className="vc-saved-chip-x" onClick={() => removeSavedView(v.id)} aria-label="Xóa bộ lọc">×</button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div className={`vc-table-wrap table-wrap vc-density-${density}`}>
         <table className="vc-table">
           <thead>
             <tr>
@@ -92,7 +155,7 @@ export function VinaDataGrid({
             {pageRows.length === 0 ? (
               <tr>
                 <td colSpan={Math.max(1, columns.length)} style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
-                  {emptyText || t('grid.empty', 'Không có bản ghi phù hợp.')}
+                  {emptyText}
                 </td>
               </tr>
             ) : (
@@ -102,7 +165,7 @@ export function VinaDataGrid({
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
                   onDoubleClick={onRowDoubleClick ? () => onRowDoubleClick(row) : undefined}
                   style={onRowDoubleClick || onRowClick ? { cursor: 'pointer' } : undefined}
-                  title={onRowDoubleClick ? t('grid.dblHint', 'Nhấp đúp để mở chi tiết') : undefined}
+                  title={onRowDoubleClick ? 'Nhấp đúp để mở chi tiết' : undefined}
                 >
                   {columns.map((col) => {
                     const raw = typeof col.accessor === 'function' ? col.accessor(row) : row?.[col.key];
@@ -128,21 +191,21 @@ export function VinaDataGrid({
 
       <div className="vc-pagination">
         <div>
-          {t('ui.page', 'Trang')} <strong>{safePage}</strong> / <strong>{totalPages}</strong> · {t('ui.total', 'Tổng')}{' '}
-          <strong>{filteredRows.length}</strong> {t('ui.records', 'bản ghi')}
+          Trang <strong>{safePage}</strong> / <strong>{totalPages}</strong> · Tổng{' '}
+          <strong>{filteredRows.length}</strong> bản ghi
         </div>
         <div className="vc-pagination-controls">
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <span>{t('ui.show', 'Hiển thị')}</span>
+            <span>Hiển thị</span>
             <select
               className="vc-select"
               value={pageSize}
               onChange={(e) => setPageSize(Number(e.target.value))}
-              aria-label={t('ui.rowsPerPage', 'Số dòng mỗi trang')}
+              aria-label="Số dòng mỗi trang"
             >
               {pageSizeOptions.map((sz) => (
                 <option key={sz} value={sz}>
-                  {sz} {t('grid.rows', 'dòng')}
+                  {sz} dòng
                 </option>
               ))}
             </select>
@@ -153,7 +216,7 @@ export function VinaDataGrid({
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={safePage <= 1}
           >
-            {t('ui.prev', 'Trước')}
+            Trước
           </button>
           <button
             type="button"
@@ -161,7 +224,7 @@ export function VinaDataGrid({
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             disabled={safePage >= totalPages}
           >
-            {t('ui.next', 'Sau')}
+            Sau
           </button>
         </div>
       </div>

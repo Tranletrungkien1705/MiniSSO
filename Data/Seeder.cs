@@ -1094,7 +1094,14 @@ public static class Seeder
                 ("topbar", "topbar.notifications", "Thông báo", "Notifications"),
                 ("topbar", "topbar.notifications_title", "Thông báo hệ thống", "System Notifications"),
                 ("topbar", "topbar.mark_read", "Đánh dấu đã đọc", "Mark all read"),
-                ("topbar", "topbar.no_notifications", "Chưa có thông báo mới.", "No new notifications.")
+                ("topbar", "topbar.no_notifications", "Chưa có thông báo mới.", "No new notifications."),
+                ("topbar", "topbar.notif_this_app", "Hệ thống này", "This system"),
+                ("topbar", "topbar.notif_ecosystem", "Toàn hệ sinh thái", "Ecosystem"),
+                ("topbar", "topbar.no_app_notifications", "Chưa có thông báo mới trong hệ thống này.", "No new notifications in this system."),
+                ("topbar", "topbar.pdf_print", "In ngay", "Print now"),
+                ("topbar", "topbar.pdf_open_tab", "Mở tab mới", "Open in new tab"),
+                ("topbar", "topbar.pdf_download", "Tải .pdf", "Download .pdf"),
+                ("topbar", "topbar.pdf_close", "Đóng", "Close")
             };
 
             // Upsert theo (LangCode, Namespace, Key): chỉ thêm key chưa có
