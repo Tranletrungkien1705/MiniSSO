@@ -227,7 +227,15 @@ public static class Seeder
             "https://minipay.onrender.com",
             "https://minireconcile.onrender.com",
             "https://miniinsurance.onrender.com",
-            "https://minishowroom.onrender.com"
+            "https://minishowroom.onrender.com",
+            "https://minitvan-tk.onrender.com",
+            "https://miniaccounting.onrender.com",
+            "https://minigeo-fz3y.onrender.com",
+            "https://minisign-9tjk.onrender.com",
+            "https://minipromo-zoq3.onrender.com",
+            "https://miniveloca.onrender.com",
+            "https://minihcc.onrender.com",
+            "https://minidevhub.onrender.com"
         };
         var defaults = DefaultEcosystemApps();
         var existingApps = await db.EcosystemApps.ToListAsync(ct);
@@ -1232,7 +1240,7 @@ public static class Seeder
         new EcosystemApp
         {
             Slug = "minitvan", Name = "MiniTVAN", Cat = "finance", CatLabel = "Hóa đơn & Hợp đồng",
-            Url = "https://minitvan-tk.onrender.com", HealthPath = "/healthz",
+            Url = "https://minitvan.onrender.com", HealthPath = "/healthz",
             Description = "Cổng truyền nhận HĐĐT TVAN (NVAT/1VAT đa dòng, gửi TCT 202, QR/XML/PDF, Mst_NNT, CKS, 24 danh mục).",
             PortalScope = "Both", SortOrder = 11
         },
@@ -1288,7 +1296,7 @@ public static class Seeder
         new EcosystemApp
         {
             Slug = "miniaccounting", Name = "MiniAccounting", Cat = "finance", CatLabel = "Tài chính & Kế toán",
-            Url = "https://miniaccounting.onrender.com", HealthPath = "/healthz",
+            Url = "https://miniaccounting-ezw7.onrender.com", HealthPath = "/healthz",
             Description = "Kế toán doanh nghiệp kép TT133/TT200/TT88 (Chứng từ Maker≠Checker, Khóa kỳ, CĐPS 6 cột, KQKD B02-DN, CĐKT B01-DN, AR/AP Aging, VAT 1331/3331).",
             PortalScope = "Internal", SortOrder = 19
         },
@@ -1365,7 +1373,7 @@ public static class Seeder
         new EcosystemApp
         {
             Slug = "minisign", Name = "MiniSign", Cat = "finance", CatLabel = "Hóa đơn & Hợp đồng",
-            Url = "https://minisign-9tjk.onrender.com", HealthPath = "/healthz",
+            Url = "https://minisign.onrender.com", HealthPath = "/healthz",
             Description = "Dịch vụ Ký số Tập trung RSA/XAdES-BES/OTP (Đa bên tuần tự/song song, Ký hàng loạt, Giám sát hạn CTS/CRL & Xác thực SHA-256 tại /verify).",
             PortalScope = "Both", SortOrder = 30
         },
@@ -1379,7 +1387,7 @@ public static class Seeder
         new EcosystemApp
         {
             Slug = "minipromo", Name = "MiniPromo", Cat = "crm", CatLabel = "CSKH & Loyalty",
-            Url = "https://minipromo-zoq3.onrender.com", HealthPath = "/healthz",
+            Url = "https://minipromo.onrender.com", HealthPath = "/healthz",
             Description = "Động cơ Khuyến mãi, Voucher & Minigame (Duyệt chiến dịch, Tự dừng trần 100% ngân sách, Chống gian lận thiết bị/SĐT & Mô phỏng cộng dồn).",
             PortalScope = "Both", SortOrder = 32
         },
@@ -1393,7 +1401,7 @@ public static class Seeder
         new EcosystemApp
         {
             Slug = "minigeo", Name = "MiniGeo", Cat = "infra", CatLabel = "Hạ tầng & SSO",
-            Url = "https://minigeo-fz3y.onrender.com", HealthPath = "/healthz",
+            Url = "https://minigeo.onrender.com", HealthPath = "/healthz",
             Description = "Bản đồ Hành chính VN 2025 (Chuyển đổi 2 chiều 63↔34 tỉnh, Quản lý Cửa khẩu Hữu Nghị/Tân Thanh/Móng Cái/Lào Cai & Ước tính cước Logistics).",
             PortalScope = "Both", SortOrder = 34
         },
@@ -1414,21 +1422,21 @@ public static class Seeder
         new EcosystemApp
         {
             Slug = "miniveloca", Name = "MiniVeloca", Cat = "auto", CatLabel = "Ô tô & Đại lý",
-            Url = "https://miniveloca.onrender.com", HealthPath = "/healthz",
+            Url = "https://miniveloca-yyff.onrender.com", HealthPath = "/healthz",
             Description = "Nền tảng Skycic.Veloca · Veloca.iDealer · VelocaPortal (Xe trưng bày, Đặt cọc, Cứu hộ 24/7, Đổi điểm, Thanh toán & Phản hồi Đại lý).",
             PortalScope = "Internal", SortOrder = 37
         },
         new EcosystemApp
         {
             Slug = "minihcc", Name = "MiniHCC", Cat = "crm", CatLabel = "CSKH & Loyalty",
-            Url = "https://minihcc.onrender.com", HealthPath = "/healthz",
+            Url = "https://minihcc-uwy3.onrender.com", HealthPath = "/healthz",
             Description = "Hyundai Care Center (HCC 72h) — Điều phối CSKH 72h, Khảo sát CSI, Ticket Khiếu nại, Zalo MiniApp & Bảo dưỡng Định kỳ.",
             PortalScope = "Both", SortOrder = 38
         },
         new EcosystemApp
         {
             Slug = "minidevhub", Name = "MiniDevHub", Cat = "infra", CatLabel = "Hạ tầng & SSO",
-            Url = "https://minidevhub.onrender.com", HealthPath = "/healthz",
+            Url = "https://minidevhub-pxrc.onrender.com", HealthPath = "/healthz",
             Description = "Cổng Tài liệu Kiến trúc & Lịch sử Dev VinaCore (39 Blueprint nghiệp vụ, Thư viện chuẩn VinaCore.Core & @vinacore/ui-kit).",
             PortalScope = "Internal", SortOrder = 39
         }
