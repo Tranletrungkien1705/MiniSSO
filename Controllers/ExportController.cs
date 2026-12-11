@@ -9,7 +9,7 @@ namespace MiniSSO.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/v1/export")]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = "Admin,SuperAdmin")]
 public class ExportController(ISsoExportService exportService) : ControllerBase
 {
     [HttpGet("sso.xlsx")]

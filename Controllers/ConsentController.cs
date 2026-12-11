@@ -262,7 +262,7 @@ public class ConsentController(AppDbContext db, AuditService audit) : Controller
     }
 
     [HttpGet("records")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin,SuperAdmin")]
     public async Task<IActionResult> AdminRecords(
         [FromQuery] string? q,
         [FromQuery] string? tier2,

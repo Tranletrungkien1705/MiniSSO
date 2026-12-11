@@ -25,7 +25,33 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
         ["api"] = "Gọi API hệ sinh thái thay mặt bạn"
     };
 
-    public static bool IsAllowedRedirectUri(Client client, string? redirectUri)
+    private static bool IsProductionEnv() =>
+        string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Production", StringComparison.OrdinalIgnoreCase);
+
+    private async Task<HashSet<string>> GetAllowedEcosystemHostsAsync()
+    {
+        var hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "vinacore-portal.pages.dev"
+        };
+        var urls = await db.EcosystemApps.AsNoTracking()
+            .Where(a => a.IsActive && !string.IsNullOrEmpty(a.Url))
+            .Select(a => a.Url)
+            .ToListAsync();
+        foreach (var u in urls)
+        {
+            if (Uri.TryCreate(u, UriKind.Absolute, out var parsed) && !string.IsNullOrWhiteSpace(parsed.Host))
+                hosts.Add(parsed.Host);
+        }
+        var extra = Environment.GetEnvironmentVariable("SSO_ALLOWED_REDIRECT_HOSTS") ?? "";
+        foreach (var h in extra.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            hosts.Add(h);
+        if (Request?.Host.HasValue == true)
+            hosts.Add(Request.Host.Host);
+        return hosts;
+    }
+
+    public static bool IsAllowedRedirectUri(Client client, string? redirectUri, IReadOnlySet<string>? allowedHosts = null)
     {
         if (string.IsNullOrWhiteSpace(redirectUri)) return false;
         if (client.Redirects.Contains(redirectUri)) return true;
@@ -35,17 +61,17 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
         var host = uri.Host.ToLowerInvariant();
         var pathOk = uri.AbsolutePath.Equals("/auth/callback", StringComparison.OrdinalIgnoreCase);
         if (!pathOk) return false;
-        if (uri.Scheme == "https" && (host.EndsWith(".onrender.com") || host.EndsWith(".pages.dev"))) return true;
-        if (uri.Scheme is "http" or "https" && host is "localhost" or "127.0.0.1") return true;
+        if (uri.Scheme == "https" && allowedHosts != null && allowedHosts.Contains(host)) return true;
+        if (!IsProductionEnv() && uri.Scheme is "http" or "https" && host is "localhost" or "127.0.0.1") return true;
         return false;
     }
 
-    public static bool IsAllowedPostLogoutUri(string? uriStr)
+    public static bool IsAllowedPostLogoutUri(string? uriStr, IReadOnlySet<string>? allowedHosts = null)
     {
         if (string.IsNullOrWhiteSpace(uriStr) || !Uri.TryCreate(uriStr, UriKind.Absolute, out var uri)) return false;
         var host = uri.Host.ToLowerInvariant();
-        if (uri.Scheme == "https" && (host.EndsWith(".onrender.com") || host.EndsWith(".pages.dev"))) return true;
-        if (uri.Scheme is "http" or "https" && host is "localhost" or "127.0.0.1") return true;
+        if (uri.Scheme == "https" && allowedHosts != null && allowedHosts.Contains(host)) return true;
+        if (!IsProductionEnv() && uri.Scheme is "http" or "https" && host is "localhost" or "127.0.0.1") return true;
         return false;
     }
 
@@ -69,7 +95,7 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
         var client = await auth.GetClientAsync(client_id);
         if (client == null || !client.Grants.Contains("authorization_code"))
             return BadRequest(new { error = "invalid_client" });
-        if (!IsAllowedRedirectUri(client, redirect_uri))
+        if (!IsAllowedRedirectUri(client, redirect_uri, await GetAllowedEcosystemHostsAsync()))
             return BadRequest(new { error = "invalid_redirect_uri" });
 
         var resolvedScope = AuthService.ResolveAllowedScope(client, scope);
@@ -123,7 +149,7 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
         var client = await auth.GetClientAsync(client_id);
         if (client == null || !client.Grants.Contains("authorization_code"))
             return BadRequest(new { error = "invalid_client" });
-        if (!IsAllowedRedirectUri(client, redirect_uri))
+        if (!IsAllowedRedirectUri(client, redirect_uri, await GetAllowedEcosystemHostsAsync()))
             return BadRequest(new { error = "invalid_redirect_uri" });
 
         var resolvedScope = AuthService.ResolveAllowedScope(client, scope);
@@ -212,7 +238,8 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
         if (!string.IsNullOrWhiteSpace(post_logout_redirect_uri))
         {
             var clients = await db.Clients.AsNoTracking().Where(c => c.IsActive).ToListAsync();
-            var allowed = IsAllowedPostLogoutUri(post_logout_redirect_uri)
+            var allowedHosts = await GetAllowedEcosystemHostsAsync();
+            var allowed = IsAllowedPostLogoutUri(post_logout_redirect_uri, allowedHosts)
                 || clients.Any(c => c.PostLogoutRedirects.Contains(post_logout_redirect_uri) || c.Redirects.Contains(post_logout_redirect_uri));
             if (allowed) return Redirect(post_logout_redirect_uri);
         }
@@ -235,7 +262,7 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
         var client = await auth.GetClientAsync(clientId);
         if (client == null || !client.Grants.Contains("authorization_code"))
             return (false, "invalid_client", null);
-        if (!IsAllowedRedirectUri(client, redirectUri))
+        if (!IsAllowedRedirectUri(client, redirectUri, await GetAllowedEcosystemHostsAsync()))
             return (false, "invalid_redirect_uri", null);
 
         var resolvedScope = AuthService.ResolveAllowedScope(client, scope);

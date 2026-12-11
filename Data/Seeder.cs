@@ -169,7 +169,9 @@ public static class Seeder
                     AppCategory = "Hạ tầng & SSO",
                     ClientType = "M2M_Service",
                     RequirePkce = false,
-                    ClientSecretHash = PasswordHasher.Hash("service-secret-demo"),
+                    ClientSecretHash = PasswordHasher.Hash(
+                        Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET")
+                        ?? (isProd ? Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)) : "service-secret-demo")),
                     RedirectUris = "",
                     AllowedGrants = "password,client_credentials,refresh_token",
                     AllowedScopes = "openid,profile,email,roles,api"
