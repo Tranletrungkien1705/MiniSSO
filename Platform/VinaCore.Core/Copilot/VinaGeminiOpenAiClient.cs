@@ -176,7 +176,8 @@ public sealed class VinaGeminiOpenAiClient
         CopilotActorContext actor,
         IReadOnlyList<IVinaCopilotTool> allowedTools,
         CancellationToken ct = default,
-        IReadOnlyList<CopilotHistoryMessage>? recentHistory = null)
+        IReadOnlyList<CopilotHistoryMessage>? recentHistory = null,
+        string? apiCatalogPrompt = null)
     {
         var active = GetActiveProviderLabel();
         if (active == "fallback")
@@ -184,7 +185,7 @@ public sealed class VinaGeminiOpenAiClient
             return null;
         }
 
-        var sysPrompt = BuildSystemInstruction(persona, actor, allowedTools);
+        var sysPrompt = BuildSystemInstruction(persona, actor, allowedTools, apiCatalogPrompt);
 
         if (active is "gemini" or "gemini-gateway")
         {
@@ -598,18 +599,24 @@ public sealed class VinaGeminiOpenAiClient
     private static string BuildSystemInstruction(
         VinaCopilotPersona persona,
         CopilotActorContext actor,
-        IReadOnlyList<IVinaCopilotTool> allowedTools)
+        IReadOnlyList<IVinaCopilotTool> allowedTools,
+        string? apiCatalogPrompt = null)
     {
         var roles = actor.Roles.Count == 0 ? "User" : string.Join(", ", actor.Roles);
         var custom = string.IsNullOrWhiteSpace(persona.SystemInstruction) ? string.Empty : $" {persona.SystemInstruction}";
         var toolSummary = allowedTools.Count > 0
             ? $" Các công cụ nghiệp vụ có sẵn: {string.Join(", ", allowedTools.Select(t => $"{t.Name} ({t.DisplayName})"))}."
             : string.Empty;
+        var apiSection = string.IsNullOrWhiteSpace(apiCatalogPrompt)
+            ? string.Empty
+            : $"\n\n{apiCatalogPrompt}\nNguyên tắc gọi API: Luôn hiểu rõ chức năng & tham số của API trước khi gọi. " +
+              $"Ưu tiên công cụ nghiệp vụ chuyên biệt nếu khớp; với mọi dữ liệu hoặc thao tác khác trong hệ thống, hãy gọi `query_app_api` (cho GET) hoặc `mutate_app_api` (cho POST/PUT/PATCH/DELETE) theo đúng route trong danh mục trên — hệ thống sẽ tự gắn token phiên đăng nhập của tài khoản hiện tại và áp dụng phân quyền RBAC. " +
+              $"Nếu cần tìm route chính xác theo từ khóa, gọi `list_available_apis`. TUYỆT ĐỐI không bịa số liệu hoặc hứa 'để tôi kiểm tra sau' mà hãy gọi tool ngay.";
 
         return $"Bạn là {persona.BotName} — trợ lý AI nghiệp vụ thông minh của hệ thống {persona.SystemCode} ({persona.RoleTitle}) thuộc hệ sinh thái VinaCore. " +
                $"Người dùng hiện tại có vai trò [{roles}]. Luôn trả lời bằng tiếng Việt tự nhiên, sắc bén, rõ từng bước hành động và không trả lời rập khuôn. " +
                $"Khi người dùng yêu cầu tra cứu số liệu thực tế hoặc tạo/duyệt chứng từ trong DB, hãy gọi function tool tương ứng. " +
-               $"Khi người dùng hỏi câu hỏi tự do về quy trình, giải thích nghiệp vụ, so sánh phương án hoặc hướng dẫn thao tác, hãy tư vấn trực tiếp sâu sắc dựa trên ngữ cảnh hệ thống.{toolSummary}{custom}";
+               $"Khi người dùng hỏi câu hỏi tự do về quy trình, giải thích nghiệp vụ, so sánh phương án hoặc hướng dẫn thao tác, hãy tư vấn trực tiếp sâu sắc dựa trên ngữ cảnh hệ thống.{toolSummary}{custom}{apiSection}";
     }
 
     private static string MapGeminiType(string type) => type.ToLowerInvariant() switch
