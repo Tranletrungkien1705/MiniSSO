@@ -136,6 +136,7 @@ export const api = {
   i18nEntries: (params) => req(`${base}/i18n/entries${qs(params)}`),
   upsertI18nEntry: (b) => req(`${base}/i18n/entries`, { method: 'PUT', body: b }),
   deleteI18nEntry: (id) => req(`${base}/i18n/entries/${id}`, { method: 'DELETE' }),
+  autoTranslateI18n: (lang) => req(`${base}/i18n/auto-translate/${encodeURIComponent(lang)}`, { method: 'POST' }),
 
   systemSettings: (params) => req(`${base}/system/settings${qs(params)}`),
   upsertSystemSetting: (b) => req(`${base}/system/settings`, { method: 'PUT', body: b }),

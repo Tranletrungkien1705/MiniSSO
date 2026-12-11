@@ -32,11 +32,18 @@ builder.Services.AddDbContext<AppDbContext>((sp, o) =>
 });
 
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient("PortalHealth", c =>
 {
     c.Timeout = TimeSpan.FromSeconds(10);
     c.DefaultRequestHeaders.UserAgent.ParseAdd("VinaCore-PortalHealth/1.3");
 });
+builder.Services.AddHttpClient("AutoTranslate", c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(30);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("VinaCore-MiniSSO-AutoTranslate/1.0");
+});
+builder.Services.AddSingleton<AutoTranslateService>();
 builder.Services.AddSingleton<SigningKeyStore>();
 builder.Services.AddSingleton<SeedHostedService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SeedHostedService>());
@@ -99,25 +106,33 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddSingleton<IConfigureOptions<JwtBearerOptions>, ConfigureJwtBearerOptions>();
 builder.Services.AddAuthorization();
 builder.Services.AddFleetObs();
-builder.Services.AddCors(o => o.AddPolicy("RenderFleet", p => p
-    .SetIsOriginAllowed(origin =>
-    {
-        if (string.IsNullOrWhiteSpace(origin)) return false;
-        if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
-        var host = u.Host.ToLowerInvariant();
-        if (host is "localhost" or "127.0.0.1") return true;
-        if (host.EndsWith(".onrender.com") || host.EndsWith(".pages.dev") || host.EndsWith(".github.io")) return true;
-        var extra = Environment.GetEnvironmentVariable("CORS_ORIGINS");
-        if (!string.IsNullOrWhiteSpace(extra))
+builder.Services.AddCors(o =>
+{
+    o.AddPolicy("RenderFleet", p => p
+        .SetIsOriginAllowed(origin =>
         {
-            foreach (var item in extra.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                if (string.Equals(item, origin, StringComparison.OrdinalIgnoreCase)) return true;
-        }
-        return false;
-    })
-    .AllowAnyHeader()
-    .AllowAnyMethod()
-    .AllowCredentials()));
+            if (string.IsNullOrWhiteSpace(origin)) return false;
+            if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
+            var host = u.Host.ToLowerInvariant();
+            if (host is "localhost" or "127.0.0.1") return true;
+            if (host.EndsWith(".onrender.com") || host.EndsWith(".pages.dev") || host.EndsWith(".github.io")) return true;
+            var extra = Environment.GetEnvironmentVariable("CORS_ORIGINS");
+            if (!string.IsNullOrWhiteSpace(extra))
+            {
+                foreach (var item in extra.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    if (string.Equals(item, origin, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        })
+        .AllowAnyHeader()
+        .AllowAnyMethod()
+        .AllowCredentials());
+
+    o.AddPolicy("PublicI18n", p => p
+        .AllowAnyOrigin()
+        .AllowAnyHeader()
+        .AllowAnyMethod());
+});
 
 builder.Services.AddSingleton<IVinaCopilotTool, ListPortalServices39Tool>();
 builder.Services.AddSingleton<IVinaCopilotTool, SearchSsoUsersAndSessionsTool>();

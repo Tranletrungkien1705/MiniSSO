@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Bell, Globe, Megaphone, Pencil, Plus, Power, PowerOff, Save, Search, Settings, Trash2 } from 'lucide-react'
+import { Bell, Globe, Languages, Loader2, Megaphone, Pencil, Plus, Power, PowerOff, Save, Search, Settings, Trash2 } from 'lucide-react'
 import { api } from '../api'
 import { Flash } from '../components/Ui'
 import { useVinaI18n } from '../vinacore-ui'
@@ -23,6 +23,9 @@ export default function SystemConfigPage() {
   const [langFilter, setLangFilter] = useState('')
   const [qFilter, setQFilter] = useState('')
   const [newLangCode, setNewLangCode] = useState('')
+  const [autoTargetLang, setAutoTargetLang] = useState('en')
+  const [autoTranslating, setAutoTranslating] = useState(false)
+  const [autoStats, setAutoStats] = useState(null)
   const [i18nForm, setI18nForm] = useState({ langCode: 'vi', namespace: 'common', key: '', value: '' })
 
   // Tab 2: SystemSettings
@@ -71,10 +74,42 @@ export default function SystemConfigPage() {
       const merged = Array.from(new Set([...(languages || ['vi', 'en']), code])).join(',')
       await api.upsertSystemSetting({ groupCode: 'i18n', settingKey: 'i18n.supported_langs', settingValue: merged, description: 'Danh sách mã ngôn ngữ đang bật', isPublic: true })
       setNewLangCode('')
+      setAutoTargetLang(code)
       setI18nForm((f) => ({ ...f, langCode: code }))
       setMsg({ ok: true, text: t('settings.msg_lang_added', 'Đã thêm ngôn ngữ mới [{code}] vào hệ thống.', { code: code.toUpperCase() }) })
       await refreshI18n()
     } catch (err) { setMsg({ ok: false, text: err.message }) }
+  }
+
+  const runAutoTranslateDict = async (targetCode) => {
+    const code = (targetCode || autoTargetLang || '').trim().toLowerCase()
+    if (!code || code === 'vi') {
+      setMsg({ ok: false, text: t('settings.msg_auto_select_lang', 'Vui lòng chọn ngôn ngữ đích khác VI để dịch tự động.') })
+      return
+    }
+    setAutoTranslating(true)
+    setAutoStats(null)
+    setMsg({ ok: true, text: t('settings.msg_auto_running', 'Đang dịch tự động toàn bộ từ điển sang [{code}]...', { code: code.toUpperCase() }) })
+    try {
+      const r = await api.autoTranslateI18n(code)
+      const d = r.data || {}
+      setAutoStats({ lang: code, translated: d.translated ?? 0, total: d.total ?? 0, alreadyExisted: d.alreadyExisted ?? 0 })
+      setMsg({
+        ok: true,
+        text: t('settings.msg_auto_done', 'Hoàn tất dịch tự động [{code}]: vừa dịch {translated} khóa mới (tổng từ điển gốc: {total} khóa).', {
+          code: code.toUpperCase(),
+          translated: d.translated ?? 0,
+          total: d.total ?? 0
+        })
+      })
+      setLangFilter(code)
+      await loadI18n()
+      await refreshI18n()
+    } catch (err) {
+      setMsg({ ok: false, text: err.message })
+    } finally {
+      setAutoTranslating(false)
+    }
   }
 
   const saveI18n = async (e) => {
@@ -139,6 +174,8 @@ export default function SystemConfigPage() {
     ['notifs', Bell, 'settings.tab_notifs', 'Thông báo Toàn Hệ thống (39 App)']
   ]
   const langs = languages || ['vi', 'en']
+  const translatableLangs = langs.filter((c) => c !== 'vi')
+  const effectiveAutoLang = translatableLangs.includes(autoTargetLang) ? autoTargetLang : (translatableLangs[0] || '')
   const levelLbl = (l) => ({ info: t('settings.level_info', 'Thông tin'), ok: t('settings.level_ok', 'Hoàn tất'), warn: t('settings.level_warn', 'Cảnh báo'), critical: t('settings.level_critical', 'Khẩn cấp') }[l] || l)
 
   return (
@@ -166,10 +203,43 @@ export default function SystemConfigPage() {
         <div className="card">
           <form onSubmit={addNewLanguage} className="row" style={{ ...sectionBox, gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <strong style={ib}><Globe {...ICON} />{t('settings.langs_enabled', 'Ngôn ngữ đang bật')} ({langs.length}):</strong>
-            {langs.map((c) => <span key={c} className="pill">{c.toUpperCase()}</span>)}
+            {langs.map((c) => <span key={c} className="pill" data-no-translate="true">{c.toUpperCase()}</span>)}
             <input value={newLangCode} onChange={(e) => setNewLangCode(e.target.value)} placeholder={t('settings.add_lang_ph', 'Thêm mã (vd: zh, ja, ko, fr)')} aria-label={t('settings.lang_code', 'Mã ngôn ngữ')} style={{ width: 190 }} />
             <button type="submit" className="btn sm" style={ib}><Plus {...ICON} />{t('settings.add_lang', 'Thêm ngôn ngữ')}</button>
           </form>
+
+          {translatableLangs.length > 0 && (
+            <div className="row" style={{ ...sectionBox, gap: 10, flexWrap: 'wrap', alignItems: 'center', background: '#f0fdf4', borderColor: '#bbf7d0' }}>
+              <strong style={ib}><Languages {...ICON} />{t('settings.auto_translate_label', 'Dịch tự động toàn bộ từ điển (AI + Cache DB)')}:</strong>
+              <select
+                value={effectiveAutoLang}
+                onChange={(e) => setAutoTargetLang(e.target.value)}
+                aria-label={t('settings.auto_translate_lang', 'Chọn ngôn ngữ dịch tự động')}
+                disabled={autoTranslating}
+                data-no-translate="true"
+                style={{ width: 100 }}
+              >
+                {translatableLangs.map((c) => <option key={c} value={c}>{c.toUpperCase()}</option>)}
+              </select>
+              <button
+                type="button"
+                className="btn sm"
+                style={ib}
+                disabled={autoTranslating || !effectiveAutoLang}
+                onClick={() => runAutoTranslateDict(effectiveAutoLang)}
+              >
+                {autoTranslating ? <Loader2 {...ICON} className="spin" /> : <Languages {...ICON} />}
+                {autoTranslating
+                  ? t('settings.auto_translating', 'Đang dịch [{code}]...', { code: effectiveAutoLang.toUpperCase() })
+                  : t('settings.auto_translate_btn', 'Dịch tự động toàn bộ từ điển')}
+              </button>
+              {autoStats && (
+                <span className="pill" style={{ background: '#dcfce7', color: '#166534' }}>
+                  [{autoStats.lang.toUpperCase()}] +{autoStats.translated} / {autoStats.total}
+                </span>
+              )}
+            </div>
+          )}
 
           <form onSubmit={saveI18n} className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
             <select value={i18nForm.langCode} onChange={(e) => setI18nForm({ ...i18nForm, langCode: e.target.value })} aria-label={t('settings.lang_code', 'Mã ngôn ngữ')} style={{ width: 95 }}>

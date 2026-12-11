@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MiniSSO.Data;
 using MiniSSO.Domain;
+using MiniSSO.Services;
 
 namespace MiniSSO.Controllers;
 
@@ -15,7 +17,7 @@ namespace MiniSSO.Controllers;
 [ApiController]
 [Route("api/v1")]
 [Produces("application/json")]
-public class PlatformConfigController(AppDbContext db) : ControllerBase
+public class PlatformConfigController(AppDbContext db, AutoTranslateService autoTranslate) : ControllerBase
 {
     private bool IsAdmin() =>
         User.IsInRole("Admin") ||
@@ -32,6 +34,7 @@ public class PlatformConfigController(AppDbContext db) : ControllerBase
 
     [HttpGet("i18n/languages")]
     [AllowAnonymous]
+    [EnableCors("PublicI18n")]
     public async Task<IActionResult> GetLanguages(CancellationToken ct)
     {
         var configured = await db.SystemSettings.AsNoTracking()
@@ -61,12 +64,15 @@ public class PlatformConfigController(AppDbContext db) : ControllerBase
 
     [HttpGet("i18n/{lang}")]
     [AllowAnonymous]
+    [EnableCors("PublicI18n")]
     public async Task<IActionResult> GetDictionary(string lang, [FromQuery] string? ns, CancellationToken ct)
     {
         var code = string.IsNullOrWhiteSpace(lang) ? "vi" : lang.Trim().ToLowerInvariant();
         var q = db.I18nEntries.AsNoTracking().Where(x => x.LangCode == code);
         if (!string.IsNullOrWhiteSpace(ns))
             q = q.Where(x => x.Namespace == ns.Trim().ToLowerInvariant());
+        else
+            q = q.Where(x => x.Namespace != AutoTranslateService.AutoNamespace);
 
         var rows = await q.OrderBy(x => x.Namespace).ThenBy(x => x.Key).ToListAsync(ct);
         var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -74,6 +80,39 @@ public class PlatformConfigController(AppDbContext db) : ControllerBase
 
         Response.Headers.CacheControl = "public, max-age=60";
         return Ok(new { lang = code, count = dict.Count, messages = dict });
+    }
+
+    public sealed record TranslateBatchRequest(string TargetLang, List<string> Texts);
+
+    [HttpPost("i18n/translate-batch")]
+    [AllowAnonymous]
+    [EnableCors("PublicI18n")]
+    public async Task<IActionResult> TranslateBatch([FromBody] TranslateBatchRequest req, CancellationToken ct)
+    {
+        if (req == null || !AutoTranslateService.IsValidLangCode(req.TargetLang))
+            return BadRequest(new { error = "Mã ngôn ngữ đích (targetLang) không hợp lệ." });
+
+        if (req.Texts == null || req.Texts.Count == 0)
+            return Ok(new { lang = AutoTranslateService.NormalizeLang(req.TargetLang), translations = new Dictionary<string, string>() });
+
+        if (req.Texts.Count > 60)
+            return BadRequest(new { error = "Tối đa 60 chuỗi mỗi lượt gọi translate-batch." });
+
+        var lang = AutoTranslateService.NormalizeLang(req.TargetLang);
+        var translations = await autoTranslate.TranslateBatchAsync(db, lang, req.Texts, ct);
+        return Ok(new { lang, translations });
+    }
+
+    [HttpPost("i18n/auto-translate/{lang}")]
+    public async Task<IActionResult> AutoTranslateDictionary(string lang, CancellationToken ct)
+    {
+        if (!IsAdmin()) return Forbid();
+        if (!AutoTranslateService.IsValidLangCode(lang))
+            return BadRequest(new { error = "Mã ngôn ngữ không hợp lệ (vd: en, ko, ja, zh, fr, th)." });
+
+        var code = AutoTranslateService.NormalizeLang(lang);
+        var res = await autoTranslate.AutoTranslateDictionaryAsync(db, code, ct);
+        return Ok(new { lang = res.Lang, translated = res.Translated, total = res.Total, alreadyExisted = res.AlreadyExisted });
     }
 
     [HttpGet("i18n/entries")]
@@ -138,6 +177,7 @@ public class PlatformConfigController(AppDbContext db) : ControllerBase
 
     [HttpGet("system/config")]
     [AllowAnonymous]
+    [EnableCors("PublicI18n")]
     public async Task<IActionResult> PublicConfig(CancellationToken ct)
     {
         var rows = await db.SystemSettings.AsNoTracking().Where(x => x.IsPublic).OrderBy(x => x.GroupCode).ThenBy(x => x.SettingKey).ToListAsync(ct);
