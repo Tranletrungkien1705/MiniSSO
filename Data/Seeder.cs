@@ -258,9 +258,9 @@ public static class Seeder
                         cur.CatLabel = def.CatLabel;
                         appsChanged = true;
                     }
-                    if (cur.LastHealthStatus is "HTTP 404" or "Offline" or null)
+                    if (cur.LastHealthStatus == "Chờ deploy Render")
                     {
-                        cur.LastHealthStatus = "Chờ deploy Render";
+                        cur.LastHealthStatus = null;
                         appsChanged = true;
                     }
                 }
@@ -1415,21 +1415,21 @@ public static class Seeder
         {
             Slug = "miniveloca", Name = "MiniVeloca", Cat = "auto", CatLabel = "Ô tô & Đại lý",
             Url = "https://miniveloca.onrender.com", HealthPath = "/healthz",
-            Description = "[Nội bộ / Sẵn sàng GitHub] Nền tảng Skycic.Veloca · Veloca.iDealer · VelocaPortal (Xe trưng bày, Đặt cọc, Cứu hộ 24/7, Đổi điểm, Thanh toán & Phản hồi Đại lý).",
+            Description = "Nền tảng Skycic.Veloca · Veloca.iDealer · VelocaPortal (Xe trưng bày, Đặt cọc, Cứu hộ 24/7, Đổi điểm, Thanh toán & Phản hồi Đại lý).",
             PortalScope = "Internal", SortOrder = 37
         },
         new EcosystemApp
         {
             Slug = "minihcc", Name = "MiniHCC", Cat = "crm", CatLabel = "CSKH & Loyalty",
             Url = "https://minihcc.onrender.com", HealthPath = "/healthz",
-            Description = "[Nội bộ / Sẵn sàng GitHub] Hyundai Care Center (HCC 72h) — Điều phối CSKH 72h, Khảo sát CSI, Ticket Khiếu nại, Zalo MiniApp & Bảo dưỡng Định kỳ.",
+            Description = "Hyundai Care Center (HCC 72h) — Điều phối CSKH 72h, Khảo sát CSI, Ticket Khiếu nại, Zalo MiniApp & Bảo dưỡng Định kỳ.",
             PortalScope = "Both", SortOrder = 38
         },
         new EcosystemApp
         {
             Slug = "minidevhub", Name = "MiniDevHub", Cat = "infra", CatLabel = "Hạ tầng & SSO",
             Url = "https://minidevhub.onrender.com", HealthPath = "/healthz",
-            Description = "[Nội bộ / Sẵn sàng GitHub] Cổng Tài liệu Kiến trúc & Lịch sử Dev VinaCore (39 Blueprint nghiệp vụ, Thư viện chuẩn VinaCore.Core & @vinacore/ui-kit).",
+            Description = "Cổng Tài liệu Kiến trúc & Lịch sử Dev VinaCore (39 Blueprint nghiệp vụ, Thư viện chuẩn VinaCore.Core & @vinacore/ui-kit).",
             PortalScope = "Internal", SortOrder = 39
         }
     ];

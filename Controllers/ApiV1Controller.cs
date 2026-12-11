@@ -1018,7 +1018,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         var app = await db.EcosystemApps.FirstOrDefaultAsync(a => a.Id == id && a.IsActive, ct);
         if (app == null) return NotFound(new { error = "Không tìm thấy ứng dụng." });
 
-        var isPendingDeploy = app.Slug is "miniveloca" or "minihcc" or "minidevhub";
+        var isPendingDeploy = false;
         if (app.LastCheckedAt.HasValue
             && (DateTime.UtcNow - app.LastCheckedAt.Value) < TimeSpan.FromSeconds(30)
             && !string.IsNullOrWhiteSpace(app.LastHealthStatus))
@@ -1039,15 +1039,6 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
                 waking = cachedSleeping,
                 cached = true
             });
-        }
-
-        if (isPendingDeploy)
-        {
-            app.LastHealthStatus = "Chờ deploy Render";
-            app.LastLatencyMs = 0;
-            app.LastCheckedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync(ct);
-            return Ok(new { ok = false, status = "Chờ deploy Render", statusCode = 0, ms = 0, pendingDeploy = true, sleeping = false });
         }
 
         if (app.Slug == "minisso")

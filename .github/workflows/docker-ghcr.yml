@@ -1,8 +1,8 @@
-name: Build & Push MiniSSO Docker Image to GHCR
+name: Build & Push Docker Image to GHCR
 
 on:
   push:
-    branches: ["master", "main"]
+    branches: ["main", "master"]
   workflow_dispatch:
 
 env:
@@ -47,7 +47,12 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Trigger Render Existing-Image Deploy Hook
-        if: ${{ secrets.RENDER_DEPLOY_HOOK_URL != '' }}
+      - name: Optional Render Deploy Hook (zero build minutes on Render)
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
         run: |
-          curl -fsSL -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+          if [ -n "$RENDER_DEPLOY_HOOK_URL" ]; then
+            curl -fsSL -X POST "$RENDER_DEPLOY_HOOK_URL"
+          else
+            echo "RENDER_DEPLOY_HOOK_URL not configured; skipping hook."
+          fi
