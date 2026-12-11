@@ -217,7 +217,17 @@ public static class Seeder
             "https://miniloyalty-pj9w.onrender.com",
             "https://minihr-kz1i.onrender.com",
             "https://minirbac.onrender.com",
-            "https://minigate-pasj.onrender.com"
+            "https://minigate-pasj.onrender.com",
+            "https://minisales.onrender.com",
+            "https://minipricing.onrender.com",
+            "https://miniform.onrender.com",
+            "https://minibooking.onrender.com",
+            "https://minivehicle.onrender.com",
+            "https://minipay-mje6.onrender.com",
+            "https://minipay.onrender.com",
+            "https://minireconcile.onrender.com",
+            "https://miniinsurance.onrender.com",
+            "https://minishowroom.onrender.com"
         };
         var defaults = DefaultEcosystemApps();
         var existingApps = await db.EcosystemApps.ToListAsync(ct);
@@ -1310,35 +1320,35 @@ public static class Seeder
         new EcosystemApp
         {
             Slug = "minishowroom", Name = "MiniShowroom", Cat = "auto", CatLabel = "Ô tô & Đại lý",
-            Url = "https://minishowroom.onrender.com", HealthPath = "/healthz",
+            Url = "https://minishowroom-b4f4.onrender.com", HealthPath = "/healthz",
             Description = "Quản lý Showroom & Phễu bán xe 7 bước (Walk-in, Lái thử, Báo giá LPTB/Trả góp VN 2026, Đặt cọc, Vay ngân hàng, Checklist bàn giao PDI).",
             PortalScope = "Internal", SortOrder = 20
         },
         new EcosystemApp
         {
             Slug = "miniinsurance", Name = "MiniInsurance", Cat = "auto", CatLabel = "Ô tô & Đại lý",
-            Url = "https://miniinsurance.onrender.com", HealthPath = "/healthz",
+            Url = "https://miniinsurance-n1vy.onrender.com", HealthPath = "/healthz",
             Description = "Môi giới Bảo hiểm Xe cơ giới (Hợp đồng, Tái tục 30/60 ngày + NCB, Quy trình Bồi thường 5 bước FNOL→Giám định→Duyệt→Chi trả, BI Hoa hồng & Loss-Ratio).",
             PortalScope = "Internal", SortOrder = 21
         },
         new EcosystemApp
         {
             Slug = "minisales", Name = "MiniSales", Cat = "auto", CatLabel = "Ô tô & Đại lý",
-            Url = "https://minisales.onrender.com", HealthPath = "/healthz",
+            Url = "https://minisales-vy1f.onrender.com", HealthPath = "/healthz",
             Description = "Bán hàng đa kênh Lead-to-Cash (Khóa duyệt chiết khấu >10%, Chặn trùng VIN, Hợp đồng, Lệnh giao xe DO, Hóa đơn TT78 2.1.0 & BI Pipeline).",
             PortalScope = "Internal", SortOrder = 22
         },
         new EcosystemApp
         {
             Slug = "minivehicle", Name = "MiniVehicle", Cat = "auto", CatLabel = "Ô tô & Đại lý",
-            Url = "https://minivehicle.onrender.com", HealthPath = "/healthz",
+            Url = "https://minivehicle-x8ln.onrender.com", HealthPath = "/healthz",
             Description = "Vòng đời xe & Số khung VIN 12 trạng thái (PDI Checklist, Chiến dịch Triệu hồi Recall, Giám định Bảo hành, Quản trị Fleet & ODO Guard).",
             PortalScope = "Internal", SortOrder = 23
         },
         new EcosystemApp
         {
             Slug = "minibooking", Name = "MiniBooking", Cat = "auto", CatLabel = "Ô tô & Đại lý",
-            Url = "https://minibooking.onrender.com", HealthPath = "/healthz",
+            Url = "https://minibooking-ufn2.onrender.com", HealthPath = "/healthz",
             Description = "Đặt hẹn & Điều phối Xưởng Dịch vụ (Bảng Gantt khoang/KTV chống trùng đa giờ, Waitlist, Nhắc bảo dưỡng 5k–40k km, BI Công suất khoang).",
             PortalScope = "Internal", SortOrder = 24
         },
@@ -1359,21 +1369,21 @@ public static class Seeder
         new EcosystemApp
         {
             Slug = "minipay", Name = "MiniPay", Cat = "finance", CatLabel = "Tài chính & Kế toán",
-            Url = "https://minipay-mje6.onrender.com", HealthPath = "/healthz",
+            Url = "https://minipay-yvvf.onrender.com", HealthPath = "/healthz",
             Description = "Cổng Thanh toán & Thu hộ VietQR EMVCo/VNPay/MoMo (State Machine Thanh toán→Đối soát→Hoàn tiền→Chargeback, Sổ cái kép & BI dòng tiền).",
             PortalScope = "Internal", SortOrder = 27
         },
         new EcosystemApp
         {
             Slug = "minipricing", Name = "MiniPricing", Cat = "finance", CatLabel = "Tài chính & Kế toán",
-            Url = "https://minipricing.onrender.com", HealthPath = "/healthz",
+            Url = "https://minipricing-ktv7.onrender.com", HealthPath = "/healthz",
             Description = "Động cơ Quản trị Giá & Bảo vệ Biên (Khóa kích hoạt biên tối thiểu 422, Maker≠Checker, Simulator kênh/MOQ, Đối thủ & Circuit Breaker).",
             PortalScope = "Internal", SortOrder = 28
         },
         new EcosystemApp
         {
             Slug = "minireconcile", Name = "MiniReconcile", Cat = "finance", CatLabel = "Tài chính & Kế toán",
-            Url = "https://minireconcile.onrender.com", HealthPath = "/healthz",
+            Url = "https://minireconcile-tw1x.onrender.com", HealthPath = "/healthz",
             Description = "Đối soát Tự động 3 Chiều (Sao kê Ngân hàng ↔ Sàn/COD ↔ Sổ cái, Công nợ AR/AP Aging TT48/2019 & Xử lý tranh chấp lệch số).",
             PortalScope = "Internal", SortOrder = 29
         },
@@ -1415,7 +1425,7 @@ public static class Seeder
         new EcosystemApp
         {
             Slug = "miniform", Name = "MiniForm", Cat = "infra", CatLabel = "Quản trị & Nhân sự",
-            Url = "https://miniform.onrender.com", HealthPath = "/healthz",
+            Url = "https://miniform-kq7n.onrender.com", HealthPath = "/healthz",
             Description = "Trình thiết kế Biểu mẫu động & Phê duyệt đa cấp (Logic điều kiện, Link công khai /f/:slug, Đếm ngược SLA, Audit Hash-Chain & BI TAT).",
             PortalScope = "Both", SortOrder = 35
         },
