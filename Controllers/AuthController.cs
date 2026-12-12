@@ -496,6 +496,178 @@ public class AuthController(
             cache.Remove($"mfa_fail:c:{challengeId}");
     }
 
+    private sealed class HandoffTicketEntry
+    {
+        public Guid UserId { get; init; }
+        public Guid? SessionId { get; init; }
+        public string TargetOrigin { get; init; } = "";
+        public DateTime ExpiresAtUtc { get; init; }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex AllowedVinaRenderHostRegex =
+        new(@"^(mini[a-z0-9-]+|qinvoicelite|macroflowatlas|dropshipopsvn|personalopshub)(-[a-z0-9]+)?\.onrender\.com$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private async Task<bool> IsAllowedHandoffOriginAsync(string? rawOrigin)
+    {
+        if (string.IsNullOrWhiteSpace(rawOrigin) || !Uri.TryCreate(rawOrigin.Trim(), UriKind.Absolute, out var uri))
+            return false;
+        var host = uri.Host.ToLowerInvariant();
+        var isProd = string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Production", StringComparison.OrdinalIgnoreCase);
+        if (!isProd && (host is "127.0.0.1" or "localhost") && uri.Scheme is "http" or "https")
+            return true;
+        if (uri.Scheme != "https") return false;
+        if (host is "vinacore-edge-gateway.kientlt59.workers.dev" or "vinacore-portal.pages.dev")
+            return true;
+        if (AllowedVinaRenderHostRegex.IsMatch(host))
+            return true;
+        var dbUrls = await db.EcosystemApps.AsNoTracking()
+            .Where(a => a.IsActive && !string.IsNullOrEmpty(a.Url))
+            .Select(a => a.Url)
+            .ToListAsync();
+        foreach (var u in dbUrls)
+        {
+            if (Uri.TryCreate(u, UriKind.Absolute, out var parsed) &&
+                string.Equals(parsed.Host, host, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    [HttpPost("handoff/mint")]
+    [AllowAnonymous]
+    public async Task<IActionResult> MintHandoffTicket([FromBody] HandoffMintReq req)
+    {
+        await keys.EnsureLoadedAsync(db);
+        if (req is null || !await IsAllowedHandoffOriginAsync(req.TargetOrigin))
+            return BadRequest(new { error = "TargetOrigin không nằm trong danh sách ứng dụng VinaCore được phép." });
+
+        Guid userId = Guid.Empty;
+        Guid? sessionId = null;
+
+        // 1. Authenticate via refreshToken (Edge SSO Broker or app backend)
+        if (!string.IsNullOrWhiteSpace(req.RefreshToken))
+        {
+            var rtHash = TokenService.Sha256Hex(req.RefreshToken.Trim());
+            var rtRow = await db.RefreshTokens.AsNoTracking()
+                .FirstOrDefaultAsync(x => x.Token == rtHash && !x.Revoked && x.ExpiresAt > DateTime.UtcNow);
+            if (rtRow != null)
+            {
+                userId = rtRow.UserId;
+                sessionId = rtRow.SessionId;
+            }
+        }
+
+        // 2. Or authenticate via current valid cookie / JWT principal
+        if (userId == Guid.Empty && User.Identity?.IsAuthenticated == true)
+        {
+            var sub = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+            if (Guid.TryParse(sub, out var parsedUid))
+            {
+                userId = parsedUid;
+                if (Guid.TryParse(User.FindFirstValue("sid"), out var parsedSid))
+                    sessionId = parsedSid;
+            }
+        }
+
+        if (userId == Guid.Empty)
+            return Unauthorized(new { error = "Phiên đăng nhập không hợp lệ hoặc đã hết hạn." });
+
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId && u.IsActive);
+        if (user == null)
+            return Unauthorized(new { error = "Tài khoản không còn hoạt động." });
+
+        var normalizedOrigin = new Uri(req.TargetOrigin.Trim()).GetLeftPart(UriPartial.Authority).TrimEnd('/');
+        var ticket = "vcht_" + TokenService.NewOpaque();
+        var entry = new HandoffTicketEntry
+        {
+            UserId = user.Id,
+            SessionId = sessionId,
+            TargetOrigin = normalizedOrigin,
+            ExpiresAtUtc = DateTime.UtcNow.AddSeconds(60)
+        };
+        cache.Set($"handoff:{ticket}", entry, new MemoryCacheEntryOptions
+        {
+            AbsoluteExpiration = entry.ExpiresAtUtc
+        });
+
+        return Ok(new { ok = true, ticket, expiresIn = 60, targetOrigin = normalizedOrigin });
+    }
+
+    [HttpPost("handoff/exchange")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ExchangeHandoffTicket([FromBody] HandoffExchangeReq req)
+    {
+        await keys.EnsureLoadedAsync(db);
+        if (req is null || string.IsNullOrWhiteSpace(req.Ticket) || string.IsNullOrWhiteSpace(req.TargetOrigin))
+            return BadRequest(new { error = "Thiếu ticket hoặc targetOrigin." });
+
+        var key = $"handoff:{req.Ticket.Trim()}";
+        if (!cache.TryGetValue(key, out HandoffTicketEntry? entry) || entry == null)
+            return Unauthorized(new { error = "Handoff ticket không tồn tại, đã dùng hoặc đã hết hạn." });
+
+        // Strictly single-use: remove immediately upon lookup
+        cache.Remove(key);
+
+        if (entry.ExpiresAtUtc < DateTime.UtcNow)
+            return Unauthorized(new { error = "Handoff ticket đã hết hạn." });
+
+        if (!Uri.TryCreate(req.TargetOrigin.Trim(), UriKind.Absolute, out var reqUri))
+            return BadRequest(new { error = "TargetOrigin không hợp lệ." });
+
+        var normalizedOrigin = reqUri.GetLeftPart(UriPartial.Authority).TrimEnd('/');
+        if (!string.Equals(entry.TargetOrigin, normalizedOrigin, StringComparison.OrdinalIgnoreCase))
+            return Unauthorized(new { error = "TargetOrigin không khớp với ticket đã cấp." });
+
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == entry.UserId && u.IsActive);
+        if (user == null)
+            return Unauthorized(new { error = "Tài khoản không khả dụng." });
+
+        var issuer = $"{Request.Scheme}://{Request.Host}";
+        var accessToken = tokens.IssueAccessToken(user, issuer, "vinacore-fleet-sso", "openid profile email roles tenant api", entry.SessionId);
+        var rawRefreshToken = TokenService.NewOpaque();
+        db.RefreshTokens.Add(new RefreshToken
+        {
+            Token = TokenService.Sha256Hex(rawRefreshToken),
+            TokenPrefix = rawRefreshToken.Length >= 8 ? rawRefreshToken[..8] : rawRefreshToken,
+            UserId = user.Id,
+            ClientId = "vinacore-fleet-sso",
+            Scope = "openid profile email roles tenant api",
+            FamilyId = Guid.NewGuid(),
+            SessionId = entry.SessionId,
+            CreatedAt = DateTime.UtcNow,
+            ExpiresAt = DateTime.UtcNow.AddDays(TokenService.RefreshDays)
+        });
+        await db.SaveChangesAsync();
+
+        return Ok(new
+        {
+            ok = true,
+            accessToken,
+            refreshToken = rawRefreshToken,
+            expiresIn = 7200,
+            user = new
+            {
+                id = user.Id,
+                email = user.Email,
+                fullName = user.FullName,
+                roles = user.RoleList,
+                tenant = user.Tenant
+            }
+        });
+    }
+
+    [HttpPost("handoff/revoke")]
+    [AllowAnonymous]
+    public async Task<IActionResult> RevokeHandoffRefresh([FromBody] HandoffRevokeReq req)
+    {
+        if (!string.IsNullOrWhiteSpace(req?.RefreshToken))
+        {
+            await auth.RevokeRefreshTokenAsync(req.RefreshToken.Trim(), "vinacore-fleet-sso", "EdgeSsoLogout");
+        }
+        return Ok(new { ok = true });
+    }
+
     private string ExtractClientIp()
     {
         var fwd = Request.Headers["X-Forwarded-For"].FirstOrDefault();
@@ -539,4 +711,21 @@ public class RegisterReq
     public bool ConsentProfileAndLogin { get; set; }
     public bool ConsentPreferencesAndAiHistory { get; set; }
     public string? PolicyVersion { get; set; }
+}
+
+public class HandoffMintReq
+{
+    public string? RefreshToken { get; set; }
+    public string TargetOrigin { get; set; } = "";
+}
+
+public class HandoffExchangeReq
+{
+    public string Ticket { get; set; } = "";
+    public string TargetOrigin { get; set; } = "";
+}
+
+public class HandoffRevokeReq
+{
+    public string? RefreshToken { get; set; }
 }
