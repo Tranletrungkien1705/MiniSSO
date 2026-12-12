@@ -378,6 +378,7 @@ app.MapGet("/oauth/userinfo", HandleUserInfo);
 app.MapGet("/connect/userinfo", HandleUserInfo);
 
 app.MapVinaCopilotEndpoints("/api/v1/copilot", app.Services.GetRequiredService<VinaCoreOptions>().ResolveActor);
+VinaCore.Core.Security.VinaScreenRbacEndpoints.MapVinaScreenRbacEndpoints(app);
 app.MapControllers();
 app.MapFallbackToFile("index.html");
 app.Run();
