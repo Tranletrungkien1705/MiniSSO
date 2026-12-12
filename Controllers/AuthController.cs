@@ -357,7 +357,22 @@ public class AuthController(
 
         var issuer = $"{Request.Scheme}://{Request.Host}";
         var picture = TokenService.ResolvePictureUrl(user.AvatarUrl, issuer);
-        var accessToken = tokens.IssueAccessToken(user, issuer, "minisso-spa", "openid profile email roles", session.Id);
+        var accessToken = tokens.IssueAccessToken(user, issuer, "vinacore-fleet-sso", "openid profile email roles tenant api", session.Id);
+
+        var rawRefreshToken = TokenService.NewOpaque();
+        db.RefreshTokens.Add(new RefreshToken
+        {
+            Token = TokenService.Sha256Hex(rawRefreshToken),
+            TokenPrefix = rawRefreshToken.Length >= 8 ? rawRefreshToken[..8] : rawRefreshToken,
+            UserId = user.Id,
+            ClientId = "vinacore-fleet-sso",
+            Scope = "openid profile email roles tenant api",
+            FamilyId = Guid.NewGuid(),
+            SessionId = session.Id,
+            CreatedAt = DateTime.UtcNow,
+            ExpiresAt = DateTime.UtcNow.AddDays(TokenService.RefreshDays)
+        });
+        await db.SaveChangesAsync();
 
         var latestConsent = await db.UserConsents.AsNoTracking()
             .Where(c => (c.UserId == user.Id || c.Email == user.Email) && c.RevokedAtUtc == null)
@@ -371,6 +386,8 @@ public class AuthController(
             ok = true,
             mfaRequired = false,
             accessToken,
+            refreshToken = rawRefreshToken,
+            expiresIn = 7200,
             needsConsentConfirmation = needsConsent,
             user = new
             {
