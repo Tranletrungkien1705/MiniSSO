@@ -152,12 +152,14 @@ public sealed class SearchSsoUsersAndSessionsTool(IServiceScopeFactory scopeFact
     private static readonly HashSet<string> StopWords = new(StringComparer.OrdinalIgnoreCase)
     {
         "tra", "cuu", "tai", "khoan", "phien", "dang", "nhap", "sso",
-        "hien", "tai", "nguoi", "dung", "tim", "kiem", "danh", "sach", "user", "mfa", "session"
+        "hien", "tai", "nguoi", "dung", "tim", "kiem", "danh", "sach", "user", "users",
+        "mfa", "session", "sessions", "quet", "cho", "toi", "co", "bao", "nhieu",
+        "active", "hoat", "dong", "song", "chua", "bat", "lop", "nao", "cac", "trong", "he", "thong", "xem"
     };
 
     public string Name => "search_sso_users_and_sessions";
     public string DisplayName => "Tra cứu tài khoản & phiên SSO";
-    public string Description => "Tìm kiếm người dùng, vai trò, trạng thái MFA và phiên đăng nhập SSO đang hoạt động.";
+    public string Description => "Tìm kiếm người dùng, đếm số user đang hoạt động (active), kiểm tra trạng thái MFA và phiên đăng nhập SSO đang sống.";
     public CopilotAccessMode AccessMode => CopilotAccessMode.ReadOnly;
     public IReadOnlyList<string> AllowedRoles => ["Admin", "SuperAdmin", "IT Security", "ITSecurity", "Security"];
 
@@ -168,8 +170,10 @@ public sealed class SearchSsoUsersAndSessionsTool(IServiceScopeFactory scopeFact
 
     public IReadOnlyList<string> VietnameseKeywords =>
     [
-        "nguoi dung", "tai khoan", "tim user", "danh sach user",
-        "phien dang nhap", "phien hoat dong", "kiem tra mfa", "brute force", "khoa tai khoan"
+        "user", "users", "user active", "bao nhieu user", "quet user",
+        "nguoi dung", "tai khoan", "tim user", "danh sach user", "tai khoan hoat dong",
+        "phien dang nhap", "phien hoat dong", "phien sso", "kiem tra mfa", "chua bat mfa",
+        "mfa", "brute force", "khoa tai khoan"
     ];
 
     public async Task<CopilotToolResult> ExecuteAsync(
@@ -178,6 +182,7 @@ public sealed class SearchSsoUsersAndSessionsTool(IServiceScopeFactory scopeFact
         CancellationToken ct = default)
     {
         var rawQuery = arguments.TryGetValue("query", out var qObj) ? qObj?.ToString()?.Trim() : null;
+        var normQuery = SsoCopilotTextHelper.Normalize(rawQuery);
         var emailHint = SsoCopilotTextHelper.ExtractEmail(rawQuery);
 
         await using var scope = scopeFactory.CreateAsyncScope();
@@ -194,21 +199,33 @@ public sealed class SearchSsoUsersAndSessionsTool(IServiceScopeFactory scopeFact
             .Select(m => m.UserId)
             .ToListAsync(ct)).ToHashSet();
 
-        var filteredUsers = users;
+        var activeUsers = users.Where(u => u.IsActive && !(u.LockoutEndUtc > now)).ToList();
+        var wantsActiveOnly = normQuery.Contains("active") || normQuery.Contains("hoat dong");
+        var wantsNoMfa = normQuery.Contains("chua bat mfa") || normQuery.Contains("khong bat mfa") || normQuery.Contains("chua co mfa");
+        var wantsLockedOnly = normQuery.Contains("bi khoa") || normQuery.Contains("tam khoa") || normQuery.Contains("ngung");
+
+        var filteredUsers = wantsNoMfa
+            ? users.Where(u => !mfaUserIds.Contains(u.Id)).ToList()
+            : wantsLockedOnly
+                ? users.Where(u => !u.IsActive || u.LockoutEndUtc > now).ToList()
+                : wantsActiveOnly
+                    ? activeUsers
+                    : users;
+
         if (!string.IsNullOrWhiteSpace(emailHint))
         {
             var matched = users.Where(u => u.Email.Contains(emailHint, StringComparison.OrdinalIgnoreCase)).ToList();
             if (matched.Count > 0) filteredUsers = matched;
         }
-        else if (!string.IsNullOrWhiteSpace(rawQuery))
+        else if (!string.IsNullOrWhiteSpace(rawQuery) && !wantsNoMfa && !wantsLockedOnly)
         {
-            var terms = SsoCopilotTextHelper.Normalize(rawQuery)
+            var terms = normQuery
                 .Split(' ', StringSplitOptions.RemoveEmptyEntries)
                 .Where(t => t.Length >= 3 && !StopWords.Contains(t))
                 .ToList();
             if (terms.Count > 0)
             {
-                var matched = users.Where(u =>
+                var matched = filteredUsers.Where(u =>
                 {
                     var hay = SsoCopilotTextHelper.Normalize($"{u.Email} {u.FullName} {u.Roles} {u.Tenant}");
                     return terms.Any(t => hay.Contains(t, StringComparison.Ordinal));
@@ -240,13 +257,17 @@ public sealed class SearchSsoUsersAndSessionsTool(IServiceScopeFactory scopeFact
             };
         }).ToList();
 
-        var totalLocked = users.Count(u => u.LockoutEndUtc > now || !u.IsActive);
-        var summary = $"Hệ thống có **{users.Count}** tài khoản ({mfaUserIds.Count} bật MFA, {totalLocked} khóa/tạm ngừng) và **{activeSessions.Count}** phiên SSO đang sống. Trả về {rows.Count} tài khoản phù hợp.";
+        var totalLocked = users.Count - activeUsers.Count;
+        var summary = wantsNoMfa
+            ? $"Có **{filteredUsers.Count}/{users.Count}** tài khoản **chưa bật MFA 2 lớp** ({mfaUserIds.Count} đã bật MFA, {activeUsers.Count} đang hoạt động)."
+            : wantsActiveOnly
+                ? $"Hệ thống hiện có **{activeUsers.Count}/{users.Count}** tài khoản (user) **đang hoạt động (active)** ({mfaUserIds.Count} bật MFA, {totalLocked} khóa/ngừng) và **{activeSessions.Count}** phiên SSO đang sống."
+                : $"Hệ thống có **{activeUsers.Count}/{users.Count}** tài khoản đang hoạt động ({mfaUserIds.Count} bật MFA, {totalLocked} khóa/tạm ngừng) và **{activeSessions.Count}** phiên SSO đang sống. Hiển thị {rows.Count} tài khoản phù hợp.";
 
         return new CopilotToolResult(
             Summary: summary,
             Table: new CopilotTableData(
-                Title: "Danh sách Tài khoản & Phiên SSO",
+                Title: wantsActiveOnly ? $"Danh sách {activeUsers.Count} Tài khoản đang hoạt động (Active)" : "Danh sách Tài khoản & Phiên SSO",
                 Columns: columns,
                 Rows: rows),
             ExportLinks:

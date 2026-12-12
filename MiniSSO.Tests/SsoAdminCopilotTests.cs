@@ -222,5 +222,18 @@ public class SsoAdminCopilotTests
         // Native ConsentController admin endpoint remains 200 OK for Admin
         var recordsResp = await adminClient.GetAsync("/api/v1/consent/records");
         Assert.Equal(HttpStatusCode.OK, recordsResp.StatusCode);
+
+        // Regression: "quét cho tôi có bao nhiều user active" MUST invoke search_sso_users_and_sessions (NEVER system/notifications!) + return dynamic follow-up prompts
+        var activeScanResp = await adminClient.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "quét cho tôi có bao nhiều user active" });
+        Assert.Equal(HttpStatusCode.OK, activeScanResp.StatusCode);
+        var activeScanJson = await activeScanResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("search_sso_users_and_sessions", activeScanJson.GetProperty("toolExecuted").GetString());
+        var activeReply = activeScanJson.GetProperty("reply").GetString() ?? "";
+        Assert.Contains("đang hoạt động (active)", activeReply);
+        Assert.DoesNotContain("notifications", activeReply, StringComparison.OrdinalIgnoreCase);
+        Assert.True(activeScanJson.GetProperty("table").GetProperty("rows").GetArrayLength() >= 1);
+        var followUps = activeScanJson.GetProperty("suggestedPrompts").EnumerateArray().Select(x => x.GetString()).ToList();
+        Assert.True(followUps.Count >= 3);
+        Assert.Contains(followUps, f => f != null && f.Contains("MFA", StringComparison.OrdinalIgnoreCase));
     }
 }
