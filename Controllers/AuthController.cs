@@ -325,6 +325,14 @@ public class AuthController(
 
     private async Task<IActionResult> IssueSessionAndCookieAsync(AppUser user, string ip, bool rememberMe, bool mfaVerified)
     {
+        // Strict per-user isolation: if this browser already held a MiniSSO session for another account (or previous login),
+        // immediately revoke the previous session & its refresh tokens so 2 users NEVER share tokens on the same device.
+        if (User.Identity?.IsAuthenticated == true && Guid.TryParse(User.FindFirstValue("sid"), out var prevSid))
+        {
+            await auth.RevokeSessionAndTokensAsync(prevSid, "AccountSwitchedOrRelogin");
+            await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        }
+
         var rawUa = Request.Headers.UserAgent.ToString() ?? "";
         var ua = TruncateUa(rawUa);
         var ttlHours = rememberMe ? 24 * 7 : 12;
