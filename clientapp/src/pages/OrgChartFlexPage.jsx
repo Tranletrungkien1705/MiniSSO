@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { Building2, ChevronLeft, ChevronRight, Copy, Eye, FilePenLine, History, Loader2, MoreVertical, Minus, Network, Plus, Printer, RotateCcw, Save, Search, SlidersHorizontal, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react'
 import { api } from '../api'
 import { Flash, Modal } from '../components/Ui'
 import { VinaAvatar, VinaImageUploader, useVinaI18n } from '../vinacore-ui/index.js'
-import OrgDetailModal from './OrgDetailModal.jsx'
 
 const ICON = { size: 18, strokeWidth: 2 }
 const TIER_COLOR = { 0: '#00703c', 1: '#00703c', 2: '#2f9e6b', 3: '#7cc4a0' }
@@ -47,7 +47,7 @@ function OrgCard({ node, isAdmin, zoomed, hl, onMenu, menuId, setMenuId }) {
         <div className="oc-card-head">
           {node.logoUrl ? <VinaAvatar src={node.logoUrl} name={node.name} size={30} shape="rounded" /> : <Building2 {...ICON} aria-hidden="true" style={{ flex: 'none', color: '#00703c' }} />}
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div className="oc-name" title={node.name}>{node.name}</div>
+            <Link to={`/org-chart/units/${node.id}`} className="oc-name" style={{ display: 'block', color: 'inherit' }} title={node.name}>{node.name}</Link>
             <div className="oc-code">
               {node.code}
               {node.orgType ? ` · ${typeLbl(node.orgType)}` : ''}
@@ -119,6 +119,7 @@ const btnIcon = { display: 'inline-flex', alignItems: 'center', gap: 6 }
 
 export default function OrgChartFlexPage({ authUser }) {
   const tt = useTt()
+  const navigate = useNavigate()
   const isAdmin = !!authUser?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
   const [asOf, setAsOf] = useState(today())
   const [planned, setPlanned] = useState(true)
@@ -137,7 +138,6 @@ export default function OrgChartFlexPage({ authUser }) {
   const [usersFor, setUsersFor] = useState(null)
   const [pick, setPick] = useState('')
   const [busy, setBusy] = useState(false)
-  const [detailId, setDetailId] = useState(null)
   const [networks, setNetworks] = useState([])
 
   const typeLbl = (k) => tt(`org.type.${k}`, ORG_TYPE_FB[k] || k)
@@ -184,7 +184,7 @@ export default function OrgChartFlexPage({ authUser }) {
 
   const onMenu = async (act, node) => {
     setMenuId(null)
-    if (act === 'detail') setDetailId(node.id)
+    if (act === 'detail') navigate(`/org-chart/units/${node.id}`)
     else if (act === 'copy') { navigator.clipboard?.writeText(node.code); setMsg({ ok: true, text: tt('org.copied', 'Đã sao chép mã {code}', { code: node.code }) }) }
     else if (act === 'history') { const { data: rows } = await api.orgHistory(node.id); setHist({ unit: node, rows }) }
     else if (act === 'users') { setPick(''); setUsersFor(node.id) }
@@ -214,7 +214,7 @@ export default function OrgChartFlexPage({ authUser }) {
   const offset = dayDiff(asOf)
 
   return (
-    <div className="oc-page">
+    <div className="oc-page" data-no-row-detail="true">
       <div className="row" style={{ marginBottom: 12, alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <h1 style={{ margin: 0, fontSize: 20, flex: 1, display: 'flex', alignItems: 'center', gap: 10 }}>
           <Network size={20} strokeWidth={2} aria-hidden="true" style={{ color: '#00703c' }} />{tt('org.title', 'Sơ đồ Tổ chức & Lịch sử')}
@@ -251,7 +251,7 @@ export default function OrgChartFlexPage({ authUser }) {
           </div>
           <div className="oc-tree">
             {matches.map((u) => (
-              <button type="button" key={u.id} className={`oc-tree-item${hl === u.id ? ' on' : ''}`} style={{ paddingLeft: 8 + (u.orgLevel - 1) * 14 }} onClick={() => focus(u.id)} onDoubleClick={() => setDetailId(u.id)}>
+              <button type="button" key={u.id} className={`oc-tree-item${hl === u.id ? ' on' : ''}`} style={{ paddingLeft: 8 + (u.orgLevel - 1) * 14 }} onClick={() => focus(u.id)} onDoubleClick={() => navigate(`/org-chart/units/${u.id}`)}>
                 {u.name} <span className="oc-muted">{u.code}</span>
               </button>
             ))}
@@ -275,8 +275,6 @@ export default function OrgChartFlexPage({ authUser }) {
           </div>
         </section>
       </div>
-
-      {detailId && <OrgDetailModal unitId={detailId} isAdmin={isAdmin} onClose={() => setDetailId(null)} onChanged={load} />}
 
       {form && (
         <Modal title={form.mode === 'add' ? tt('org.form_add_title', 'Thêm đơn vị tổ chức') : tt('org.form_edit_title', 'Quyết định thay đổi cơ cấu: {name}', { name: form.unit.name })} wide onClose={() => setForm(null)}>
@@ -382,7 +380,7 @@ export default function OrgChartFlexPage({ authUser }) {
             <div key={m.id} className="oc-user-row">
               <span className="oc-avatar sm">{initials(m.fullName)}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div>{m.fullName}</div>
+                <Link to={`/users/${m.id}`} style={{ fontWeight: 600 }}>{m.fullName}</Link>
                 <div className="oc-muted" style={{ fontSize: 12 }}>{m.jobTitle || m.email}{m.employeeCode ? ` · ${m.employeeCode}` : ''}</div>
               </div>
               {isAdmin && <button type="button" className="btn gray sm" style={btnIcon} disabled={busy} onClick={() => run(() => api.assignOrgUsers(uf.id, { remove: [m.id] }), tt('org.msg_user_removed', 'Đã gỡ user khỏi đơn vị.'))}><UserMinus size={18} aria-hidden="true" />{tt('org.remove', 'Gỡ')}</button>}

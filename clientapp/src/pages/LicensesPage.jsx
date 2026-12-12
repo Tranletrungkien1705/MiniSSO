@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { BadgeCheck, ScrollText, KeyRound, Plus, Pencil, CalendarPlus, Ban, RotateCcw, Trash2, RefreshCw, Copy, Users, ShieldAlert } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { BadgeCheck, ScrollText, KeyRound, Plus, Eye, CalendarPlus, Ban, RotateCcw, Trash2, RefreshCw, Users, ShieldAlert } from 'lucide-react'
 import { api } from '../api'
-import { Badge, ExportToolbarButtons, Field, Flash, Modal, Pagination, fmtDateTime, RowDetail, dblRow } from '../components/Ui'
+import { Badge, ExportToolbarButtons, Flash, Pagination, fmtDateTime, RowDetail, dblRow } from '../components/Ui'
 import { useVinaI18n } from '../vinacore-ui/index.js'
 
 const ICON = { size: 16, strokeWidth: 2, 'aria-hidden': true }
@@ -24,6 +25,7 @@ function Kpi({ icon, label, value, tone = '#00703c' }) {
 
 export default function LicensesPage({ onExport, exporting }) {
   const { t } = useVinaI18n()
+  const navigate = useNavigate()
   const [tab, setTab] = useState('licenses')
   const [detail, setDetail] = useState(null)
   const [msg, setMsg] = useState(null)
@@ -35,9 +37,6 @@ export default function LicensesPage({ onExport, exporting }) {
   const [licPageSize, setLicPageSize] = useState(15)
   const [licQ, setLicQ] = useState('')
   const [licStatus, setLicStatus] = useState('')
-  const [showIssue, setShowIssue] = useState(false)
-  const [editLic, setEditLic] = useState(null)
-  const [issuedKey, setIssuedKey] = useState('')
 
   // Logs state
   const [logs, setLogs] = useState([])
@@ -125,9 +124,9 @@ export default function LicensesPage({ onExport, exporting }) {
         </div>
         <ExportToolbarButtons exporting={exporting} onExport={onExport} />
         {tab === 'licenses' && (
-          <button type="button" className="btn sm" style={BTN_ICON} onClick={() => setShowIssue(true)}>
+          <Link to="/licenses/new" className="btn sm" style={BTN_ICON}>
             <Plus size={14} aria-hidden="true" />{t('lic.issue', 'Cấp bản quyền')}
-          </button>
+          </Link>
         )}
       </div>
 
@@ -174,9 +173,9 @@ export default function LicensesPage({ onExport, exporting }) {
             </select>
           </div>
 
-          <div className="card" style={{ padding: 0 }}>
+          <div className="card" style={{ padding: 0 }} data-no-row-detail="true">
             <div className="table-wrap">
-              <table>
+              <table data-no-row-detail="true">
                 <thead>
                   <tr>
                     <th>{t('lic.col_key', 'License (Đã che)')}</th>
@@ -191,9 +190,9 @@ export default function LicensesPage({ onExport, exporting }) {
                 </thead>
                 <tbody>
                   {licenses.map((l) => (
-                    <tr key={l.id} className="dbl" title={t('lic.dbl_hint', 'Nhấp đúp để xem chi tiết')} onDoubleClick={() => setEditLic(l)}>
-                      <td className="mono">{l.licenseKeyMasked}</td>
-                      <td><strong>{l.ownerName}</strong></td>
+                    <tr key={l.id} className="dbl" title={t('lic.dbl_hint', 'Nhấp đúp để xem chi tiết')} onDoubleClick={() => navigate(`/licenses/${l.id}`)}>
+                      <td className="mono"><Link to={`/licenses/${l.id}`} style={{ fontWeight: 700 }}>{l.licenseKeyMasked}</Link></td>
+                      <td><Link to={`/licenses/${l.id}`} style={{ color: 'inherit', fontWeight: 700 }}>{l.ownerName}</Link></td>
                       <td><span className="pill">{l.planName}</span></td>
                       <td>{l.maxSeats}</td>
                       <td className="muted" style={{ fontSize: 12 }}>
@@ -209,9 +208,9 @@ export default function LicensesPage({ onExport, exporting }) {
                       </td>
                       <td className="right">
                         <div className="actions-cell">
-                          <button type="button" className="btn gray sm" style={BTN_ICON} onClick={() => setEditLic(l)}>
-                            <Pencil size={14} aria-hidden="true" />{t('lic.edit', 'Sửa')}
-                          </button>
+                          <Link to={`/licenses/${l.id}`} className="btn gray sm" style={BTN_ICON}>
+                            <Eye size={14} aria-hidden="true" />{t('lic.detail', 'Xem chi tiết')}
+                          </Link>
                           <button type="button" className="btn gray sm" style={BTN_ICON} onClick={() => renew(l)}>
                             <CalendarPlus size={14} aria-hidden="true" />{t('lic.renew', 'Gia hạn')}
                           </button>
@@ -265,9 +264,9 @@ export default function LicensesPage({ onExport, exporting }) {
             </button>
           </div>
 
-          <div className="card" style={{ padding: 0 }}>
+          <div className="card" style={{ padding: 0 }} data-no-row-detail="true">
             <div className="table-wrap">
-              <table>
+              <table data-no-row-detail="true">
                 <thead>
                   <tr>
                     <th>{t('lic.col_time', 'Thời gian')}</th>
@@ -315,122 +314,7 @@ export default function LicensesPage({ onExport, exporting }) {
         </>
       )}
 
-      {showIssue && (
-        <LicenseModal
-          onClose={() => setShowIssue(false)}
-          onSaved={(res) => {
-            setShowIssue(false)
-            if (res?.licenseKey) setIssuedKey(res.licenseKey)
-            setMsg({ ok: true, text: t('lic.msg_issued', 'Đã cấp bản quyền mới.') })
-            loadLicenses()
-          }}
-        />
-      )}
-
-      {editLic && (
-        <LicenseModal
-          license={editLic}
-          onClose={() => setEditLic(null)}
-          onSaved={() => {
-            setEditLic(null)
-            setMsg({ ok: true, text: t('lic.msg_updated', 'Đã cập nhật bản quyền.') })
-            loadLicenses()
-          }}
-        />
-      )}
-
-      {issuedKey && (
-        <Modal title={t('lic.issued_title', 'License Key vừa cấp (Chỉ hiện 1 lần)')} onClose={() => setIssuedKey('')}>
-          <p className="muted" style={{ fontSize: 13 }}>
-            {t('lic.issued_note', 'Sao chép và lưu trữ License Key này ngay. Trên bảng quản trị key sẽ luôn được che.')}
-          </p>
-          <div className="secret-box">{issuedKey}</div>
-          <div className="row" style={{ marginTop: 12 }}>
-            <button
-              type="button"
-              className="btn"
-              style={BTN_ICON}
-              onClick={() => { navigator.clipboard?.writeText(issuedKey); setMsg({ ok: true, text: t('lic.msg_copied', 'Đã sao chép License Key.') }) }}
-            >
-              <Copy size={14} aria-hidden="true" />{t('lic.copy_key', 'Sao chép Key')}
-            </button>
-            <button type="button" className="btn gray" onClick={() => setIssuedKey('')}>{t('lic.close', 'Đóng')}</button>
-          </div>
-        </Modal>
-      )}
       <RowDetail title={t('lic.detail', 'Chi tiết')} item={detail} onClose={() => setDetail(null)} />
     </>
-  )
-}
-
-function LicenseModal({ license, onClose, onSaved }) {
-  const { t } = useVinaI18n()
-  const isEdit = !!license
-  const [f, setF] = useState({
-    ownerName: license?.ownerName || '',
-    planName: license?.planName || 'Enterprise Fleet',
-    maxSeats: license?.maxSeats || 50,
-    allowedAppSlugs: license?.allowedAppSlugs || '',
-    allowedHosts: license?.allowedHosts || '',
-    notes: license?.notes || '',
-    expiresAt: license?.expiresAt ? String(license.expiresAt).slice(0, 10) : ''
-  })
-  const [err, setErr] = useState('')
-  const up = (k, v) => setF({ ...f, [k]: v })
-
-  const save = async () => {
-    try {
-      if (!f.ownerName.trim()) { setErr(t('lic.err_owner', 'Cần tên chủ sở hữu.')); return }
-      const payload = {
-        ownerName: f.ownerName,
-        planName: f.planName,
-        maxSeats: Number(f.maxSeats) || 50,
-        allowedAppSlugs: f.allowedAppSlugs,
-        allowedHosts: f.allowedHosts,
-        notes: f.notes,
-        expiresAt: f.expiresAt ? new Date(`${f.expiresAt}T23:59:59Z`).toISOString() : null,
-        clearExpiry: isEdit && !f.expiresAt
-      }
-      if (isEdit) {
-        await api.updateLicense(license.id, payload)
-        onSaved(null)
-      } else {
-        const res = await api.issueLicense(payload)
-        onSaved(res.data)
-      }
-    } catch (e) {
-      setErr(e.message)
-    }
-  }
-
-  return (
-    <Modal
-      title={isEdit ? t('lic.modal_edit', 'Sửa bản quyền: {key}').replace('{key}', license.licenseKeyMasked) : t('lic.modal_issue', 'Cấp bản quyền sử dụng mới')}
-      onClose={onClose}
-      wide
-    >
-      {err && <Flash msg={{ ok: false, text: err }} />}
-      <div className="row">
-        <Field label={t('lic.f_owner', 'Chủ sở hữu / Tổ chức *')}><input value={f.ownerName} onChange={(e) => up('ownerName', e.target.value)} /></Field>
-        <Field label={t('lic.f_plan', 'Gói cước')}><input value={f.planName} onChange={(e) => up('planName', e.target.value)} /></Field>
-      </div>
-      <div className="row">
-        <Field label={t('lic.f_seats', 'Số Seats tối đa')}><input type="number" min={1} value={f.maxSeats} onChange={(e) => up('maxSeats', e.target.value)} /></Field>
-        <Field label={t('lic.f_expires', 'Ngày hết hạn (để trống = vĩnh viễn)')}><input type="date" value={f.expiresAt} onChange={(e) => up('expiresAt', e.target.value)} /></Field>
-      </div>
-      <Field label={t('lic.f_slugs', 'App Slugs được phép (csv, để trống = tất cả)')}>
-        <input value={f.allowedAppSlugs} onChange={(e) => up('allowedAppSlugs', e.target.value)} placeholder={t('lic.f_slugs_ph', 'vd: minidms,minihtc,qinvoicelite')} />
-      </Field>
-      <Field label={t('lic.f_hosts', 'Allowed Hosts (csv, để trống = không khóa domain)')}>
-        <input value={f.allowedHosts} onChange={(e) => up('allowedHosts', e.target.value)} placeholder={t('lic.f_hosts_ph', 'vd: minidms-tk.onrender.com')} />
-      </Field>
-      <Field label={t('lic.f_notes', 'Ghi chú')}>
-        <input value={f.notes} onChange={(e) => up('notes', e.target.value)} />
-      </Field>
-      <div className="row" style={{ marginTop: 16 }}>
-        <button type="button" className="btn gray" onClick={onClose}>{t('lic.cancel', 'Hủy')}</button>
-        <button type="button" className="btn" onClick={save}>{isEdit ? t('lic.save_changes', 'Lưu thay đổi') : t('lic.issue_key', 'Cấp mã bản quyền')}</button>
-      </div>
-    </Modal>
   )
 }

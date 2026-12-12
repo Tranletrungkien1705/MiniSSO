@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { AppWindow, ShieldCheck, Building2, Plus, Search, Pencil, KeyRound, Power, Trash2, Copy, X } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { AppWindow, ShieldCheck, Building2, Plus, Search, Pencil, KeyRound, Power, Trash2, Copy, X, Eye } from 'lucide-react'
 import { api } from '../api'
 import { VinaAvatar, VinaImageUploader, useVinaI18n } from '../vinacore-ui/index.js'
 import { ExportToolbarButtons, Field, Flash, Modal, Pagination } from '../components/Ui'
@@ -41,6 +42,7 @@ const tableCard = { ...cardStyle, padding: 0, overflow: 'hidden' }
 
 export default function ClientsPage({ onExport, exporting }) {
   const { t } = useVinaI18n()
+  const navigate = useNavigate()
   const [tab, setTab] = useState('clients')
   const [msg, setMsg] = useState(null)
 
@@ -51,8 +53,6 @@ export default function ClientsPage({ onExport, exporting }) {
   const [pageSize, setPageSize] = useState(15)
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('')
-  const [showCreate, setShowCreate] = useState(false)
-  const [editClient, setEditClient] = useState(null)
   const [rotatedSecret, setRotatedSecret] = useState(null)
 
   // Scopes state
@@ -144,7 +144,7 @@ export default function ClientsPage({ onExport, exporting }) {
     { key: 'tenants', icon: Building2, label: t('clients.tab_tenants', 'Công ty trong mạng lưới') }
   ]
   const cta = {
-    clients: { label: t('clients.btn_add_client', 'Thêm ứng dụng'), onClick: () => setShowCreate(true) },
+    clients: { label: t('clients.btn_add_client', 'Thêm ứng dụng'), onClick: () => navigate('/clients/new') },
     scopes: { label: t('clients.btn_add_scope', 'Thêm phạm vi quyền'), onClick: () => setShowScopeCreate(true) },
     tenants: { label: t('clients.btn_add_tenant', 'Thêm công ty'), onClick: () => setShowTenantCreate(true) }
   }[tab]
@@ -193,9 +193,9 @@ export default function ClientsPage({ onExport, exporting }) {
             </select>
           </div>
 
-          <div className="card" style={tableCard}>
+          <div className="card" style={tableCard} data-no-row-detail="true">
             <div className="table-wrap">
-              <table>
+              <table data-no-row-detail="true">
                 <thead>
                   <tr>
                     <th>{t('clients.col_client_id', 'Mã ứng dụng')}</th>
@@ -211,9 +211,9 @@ export default function ClientsPage({ onExport, exporting }) {
                 </thead>
                 <tbody>
                   {rows.map((c) => (
-                    <tr key={c.id} className="dbl" title={dblHint} onDoubleClick={() => setEditClient(c)}>
-                      <td className="mono">{c.clientId}</td>
-                      <td>{c.name}</td>
+                    <tr key={c.id} className="dbl" title={dblHint} onDoubleClick={() => navigate(`/clients/${c.id}`)}>
+                      <td className="mono"><Link to={`/clients/${c.id}`} style={{ fontWeight: 700 }}>{c.clientId}</Link></td>
+                      <td><Link to={`/clients/${c.id}`} style={{ color: 'inherit', fontWeight: 600 }}>{c.name}</Link></td>
                       <td>
                         <span className="pill">{c.ownerTenantCode || t('clients.global', 'Toàn hệ thống')}</span>{' '}
                         <span className="muted" style={{ fontSize: 12 }}>{t('clients.ttl_minutes', '{n}p', { n: c.accessTokenTtlMinutes || 15 })}</span>
@@ -225,7 +225,7 @@ export default function ClientsPage({ onExport, exporting }) {
                       <td>{onOff(c.isActive)}</td>
                       <td className="right">
                         <div className="actions-cell">
-                          <button type="button" className="btn gray sm" style={iconBtn} onClick={() => setEditClient(c)}><Pencil size={13} />{t('clients.act_edit', 'Sửa')}</button>
+                          <Link to={`/clients/${c.id}`} className="btn gray sm" style={iconBtn}><Eye size={13} />{t('clients.act_detail', 'Xem chi tiết')}</Link>
                           <button type="button" className="btn gray sm" style={iconBtn} onClick={() => rotateSecret(c)}><KeyRound size={13} />{t('clients.act_rotate', 'Đổi mã bí mật')}</button>
                           <button type="button" className="btn gray sm" style={iconBtn} onClick={() => toggle(c.id)}>
                             <Power size={13} />{c.isActive ? t('clients.act_turn_off', 'Tắt') : t('clients.act_turn_on', 'Bật')}
@@ -257,9 +257,9 @@ export default function ClientsPage({ onExport, exporting }) {
           <div style={filterCard}>
             <SearchBox value={scopeQ} placeholder={t('clients.scope_search_ph', 'Tìm tên scope, mô tả, claims...')} onChange={(e) => { setScopeQ(e.target.value); setScopePage(1) }} />
           </div>
-          <div className="card" style={tableCard}>
+          <div className="card" style={tableCard} data-no-row-detail="true">
             <div className="table-wrap">
-              <table>
+              <table data-no-row-detail="true">
                 <thead>
                   <tr>
                     <th>{t('clients.col_scope', 'Phạm vi quyền')}</th>
@@ -330,9 +330,9 @@ export default function ClientsPage({ onExport, exporting }) {
           <div style={filterCard}>
             <SearchBox value={tenantQ} placeholder={t('clients.tenant_search_ph', 'Tìm mã công ty, tên doanh nghiệp, MST...')} onChange={(e) => { setTenantQ(e.target.value); setTenantPage(1) }} />
           </div>
-          <div className="card" style={tableCard}>
+          <div className="card" style={tableCard} data-no-row-detail="true">
             <div className="table-wrap">
-              <table>
+              <table data-no-row-detail="true">
                 <thead>
                   <tr>
                     <th>{t('clients.col_tenant_code', 'Mã công ty')}</th>
@@ -392,19 +392,6 @@ export default function ClientsPage({ onExport, exporting }) {
         </>
       )}
 
-      {showCreate && (
-        <ClientModal
-          onClose={() => setShowCreate(false)}
-          onSaved={(created) => { setShowCreate(false); setMsg({ ok: true, text: t('clients.msg_created', 'Đã đăng ký ứng dụng kết nối mới.') }); if (created) setRotatedSecret(created); loadClients() }}
-        />
-      )}
-      {editClient && (
-        <ClientModal
-          client={editClient}
-          onClose={() => setEditClient(null)}
-          onSaved={() => { setEditClient(null); setMsg({ ok: true, text: t('clients.msg_updated', 'Đã cập nhật client OAuth.') }); loadClients() }}
-        />
-      )}
       {rotatedSecret && (
         <Modal title={t('clients.secret_title', 'Secret mới cho {id}', { id: rotatedSecret.clientId })} onClose={() => setRotatedSecret(null)}>
           <p className="muted" style={{ fontSize: 13 }}>
@@ -449,104 +436,6 @@ function Check({ checked, onChange, label }) {
       <input type="checkbox" style={{ width: 'auto' }} checked={checked} onChange={(e) => onChange(e.target.checked)} />
       {label}
     </label>
-  )
-}
-
-function ClientModal({ client, onClose, onSaved }) {
-  const { t } = useVinaI18n()
-  const isEdit = !!client
-  const [f, setF] = useState({
-    clientId: client?.clientId || '',
-    name: client?.name || '',
-    ownerTenantCode: client?.ownerTenantCode || '',
-    accessTokenTtlMinutes: client?.accessTokenTtlMinutes || 15,
-    appCategory: client?.appCategory || '',
-    redirectUris: client?.redirectUris || '',
-    postLogoutRedirectUris: client?.postLogoutRedirectUris || '',
-    grants: client?.allowedGrants || 'authorization_code,refresh_token',
-    scopes: client?.allowedScopes || 'openid,profile,email',
-    secret: '',
-    requirePkce: client ? client.requirePkce : true,
-    isActive: client ? client.isActive : true
-  })
-  const [err, setErr] = useState('')
-  const up = (k, v) => setF({ ...f, [k]: v })
-
-  const save = async () => {
-    try {
-      if (!isEdit && !f.clientId.trim()) { setErr(t('clients.err_client_id', 'Cần Client ID.')); return }
-      const payload = {
-        ...f,
-        accessTokenTtlMinutes: Number(f.accessTokenTtlMinutes) || 15
-      }
-      if (isEdit) {
-        await api.updateClient(client.id, payload)
-      } else {
-        await api.createClient(payload)
-        onSaved(payload.secret ? { clientId: payload.clientId, secret: payload.secret } : undefined)
-        return
-      }
-      onSaved()
-    } catch (e) {
-      setErr(e.message)
-    }
-  }
-
-  return (
-    <Modal
-      title={isEdit ? t('clients.modal_edit_title', 'Cập nhật ứng dụng: {id}', { id: client.clientId }) : t('clients.modal_create_title', 'Thêm ứng dụng kết nối')}
-      onClose={onClose}
-      wide
-    >
-      {err && <Flash msg={{ ok: false, text: err }} />}
-      <div style={modalGrid}>
-        <Field label={t('clients.f_client_id', 'Mã ứng dụng *')}>
-          <input value={f.clientId} disabled={isEdit} onChange={(e) => up('clientId', e.target.value)} />
-        </Field>
-        <Field label={t('clients.f_name', 'Tên ứng dụng')}>
-          <input value={f.name} onChange={(e) => up('name', e.target.value)} />
-        </Field>
-        <Field label={t('clients.f_owner_tenant', 'Mã công ty sở hữu (để trống = toàn hệ thống)')}>
-          <input value={f.ownerTenantCode} onChange={(e) => up('ownerTenantCode', e.target.value)} />
-        </Field>
-        <Field label={t('clients.f_ttl', 'Access Token TTL (phút)')}>
-          <input type="number" min={5} max={1440} value={f.accessTokenTtlMinutes} onChange={(e) => up('accessTokenTtlMinutes', e.target.value)} />
-        </Field>
-        <div style={full}>
-          <Field label={t('clients.f_redirect_uris', 'Redirect URIs (phân cách bằng dấu phẩy hoặc xuống dòng)')}>
-            <textarea rows={2} value={f.redirectUris} onChange={(e) => up('redirectUris', e.target.value)} />
-          </Field>
-        </div>
-        <div style={full}>
-          <Field label={t('clients.f_post_logout', 'Post-Logout Redirect URIs (csv)')}>
-            <input value={f.postLogoutRedirectUris} onChange={(e) => up('postLogoutRedirectUris', e.target.value)} />
-          </Field>
-        </div>
-        <Field label={t('clients.f_grants', 'Allowed Grants (csv)')}>
-          <input value={f.grants} onChange={(e) => up('grants', e.target.value)} />
-        </Field>
-        <Field label={t('clients.f_scopes', 'Allowed Scopes (csv)')}>
-          <input value={f.scopes} onChange={(e) => up('scopes', e.target.value)} />
-        </Field>
-        {!isEdit && (
-          <div style={full}>
-            <Field label={t('clients.f_secret', 'Mã bí mật (để trống = ứng dụng công khai)')}>
-              <input type="password" value={f.secret} onChange={(e) => up('secret', e.target.value)} />
-            </Field>
-          </div>
-        )}
-      </div>
-      <div className="row" style={{ marginTop: 10 }}>
-        <Check checked={f.requirePkce} onChange={(v) => up('requirePkce', v)} label={t('clients.f_require_pkce', 'Bắt buộc xác minh an toàn')} />
-        <Check checked={f.isActive} onChange={(v) => up('isActive', v)} label={t('clients.f_is_active', 'Kích hoạt')} />
-      </div>
-      <div className="row" style={{ marginTop: 16 }}>
-        <button type="button" className="btn gray" onClick={onClose}>{t('common.cancel', 'Hủy')}</button>
-        <button type="button" className="btn" style={{ background: BRAND }} onClick={save}>
-          {isEdit ? t('clients.btn_save_config', 'Lưu cấu hình') : t('clients.btn_create_client', 'Tạo client')}
-        </button>
-      </div>
-    </Modal>
   )
 }
 

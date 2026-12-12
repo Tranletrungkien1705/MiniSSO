@@ -119,11 +119,18 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         {
             Email = email,
             FullName = (r.FullName ?? "").Trim(),
+            Phone = string.IsNullOrWhiteSpace(r.Phone) ? null : r.Phone.Trim(),
+            EmployeeCode = string.IsNullOrWhiteSpace(r.EmployeeCode) ? null : r.EmployeeCode.Trim(),
+            JobTitle = string.IsNullOrWhiteSpace(r.JobTitle) ? null : r.JobTitle.Trim(),
             Roles = (r.Roles ?? "").Trim(),
             Tenant = string.IsNullOrWhiteSpace(r.Tenant) ? null : r.Tenant.Trim(),
+            NetworkId = r.NetworkId.HasValue && r.NetworkId.Value != Guid.Empty ? r.NetworkId : null,
+            OrgUnitId = r.OrgUnitId.HasValue && r.OrgUnitId.Value != Guid.Empty ? r.OrgUnitId : null,
             PasswordHash = PasswordHasher.Hash(r.Password),
             IsActive = r.IsActive ?? true
         };
+        if (u.OrgUnitId != null && u.NetworkId == null)
+            u.NetworkId = (await db.OrgUnits.FindAsync(u.OrgUnitId))?.NetworkId;
         db.Users.Add(u);
         audit.Add("USER_CREATED", "AppUser", u.Id.ToString(), "INFO", $"Tạo tài khoản {u.Email} (Roles: {u.Roles}).");
         await db.SaveChangesAsync();
@@ -145,6 +152,8 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             u.Email = newEmail;
         }
         if (r.FullName != null) u.FullName = r.FullName.Trim();
+        if (r.Phone != null) u.Phone = string.IsNullOrWhiteSpace(r.Phone) ? null : r.Phone.Trim();
+        if (r.EmployeeCode != null) u.EmployeeCode = string.IsNullOrWhiteSpace(r.EmployeeCode) ? null : r.EmployeeCode.Trim();
         if (r.Roles != null) u.Roles = r.Roles.Trim();
         if (r.Tenant != null) u.Tenant = string.IsNullOrWhiteSpace(r.Tenant) ? null : r.Tenant.Trim();
         if (r.JobTitle != null) u.JobTitle = string.IsNullOrWhiteSpace(r.JobTitle) ? null : r.JobTitle.Trim();
@@ -240,6 +249,36 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         return Ok(new { ok = true });
     }
 
+    [HttpPost("users/{id:guid}/mfa/disable")]
+    public async Task<IActionResult> AdminDisableUserMfa(Guid id)
+    {
+        var u = await db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+        if (u == null) return NotFound(new { error = "Không tìm thấy người dùng." });
+        var mfa = await db.UserMfaSettings.FirstOrDefaultAsync(m => m.UserId == id);
+        if (mfa == null || !mfa.IsEnabled)
+            return BadRequest(new { error = "Tài khoản chưa bật MFA 2 lớp." });
+
+        mfa.IsEnabled = false;
+        var oldCodes = await db.UserRecoveryCodes.Where(c => c.UserId == id).ToListAsync();
+        db.UserRecoveryCodes.RemoveRange(oldCodes);
+        audit.Add("ADMIN_MFA_DISABLED", "UserMfaSetting", id.ToString(), "WARN", $"Admin tắt MFA 2 lớp cho {u.Email}.", u.Id, u.Email);
+        await db.SaveChangesAsync();
+        await cache.RemoveByPrefixAsync("sso:dash");
+        return Ok(new { ok = true });
+    }
+
+    [HttpPost("users/{id:guid}/tokens/{tokenId:guid}/revoke")]
+    public async Task<IActionResult> AdminRevokeUserToken(Guid id, Guid tokenId)
+    {
+        var pat = await db.PersonalApiTokens.FirstOrDefaultAsync(t => t.Id == tokenId && t.UserId == id);
+        if (pat == null) return NotFound(new { error = "Không tìm thấy Personal API Token." });
+        pat.IsActive = false;
+        pat.RevokedAtUtc = DateTime.UtcNow;
+        audit.Add("ADMIN_PAT_REVOKED", "PersonalApiToken", tokenId.ToString(), "WARN", $"Admin thu hồi PAT '{pat.TokenName}' của {pat.UserEmail}.", pat.UserId, pat.UserEmail);
+        await db.SaveChangesAsync();
+        return Ok(new { ok = true });
+    }
+
     // ── Clients CRUD (Tìm kiếm + Lọc + Phân trang + Rotate Secret) ─────────────
     [HttpGet("clients")]
     public async Task<IActionResult> Clients(
@@ -291,6 +330,86 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             c.UpdatedAt
         });
         return Ok(new { items, total, page, pageSize });
+    }
+
+    [HttpGet("clients/{id:guid}")]
+    public async Task<IActionResult> ClientDetail(Guid id)
+    {
+        var c = await db.Clients.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+        if (c == null) return NotFound(new { error = "Không tìm thấy ứng dụng OIDC." });
+
+        var now = DateTime.UtcNow;
+        var tokensRaw = await db.RefreshTokens.AsNoTracking()
+            .Where(t => t.ClientId == c.ClientId)
+            .OrderByDescending(t => t.CreatedAt)
+            .Take(30)
+            .ToListAsync();
+        var userIds = tokensRaw.Select(t => t.UserId).Distinct().ToList();
+        var userEmails = userIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Email);
+
+        var activeTokens = await db.RefreshTokens.AsNoTracking().CountAsync(t => t.ClientId == c.ClientId && !t.Revoked && t.ExpiresAt > now);
+        var totalTokens = await db.RefreshTokens.AsNoTracking().CountAsync(t => t.ClientId == c.ClientId);
+        var auditLogs = await db.SecurityAuditLogs.AsNoTracking()
+            .Where(a => a.TargetId == c.ClientId || a.TargetId == c.Id.ToString())
+            .OrderByDescending(a => a.CreatedAt)
+            .Take(30)
+            .ToListAsync();
+        var scopesCatalog = await db.OAuthScopes.AsNoTracking()
+            .Where(s => s.IsActive)
+            .OrderBy(s => s.ScopeName)
+            .Select(s => new { s.ScopeName, s.DisplayNameVi, s.SensitivityLevel, s.IsDefault })
+            .ToListAsync();
+
+        return Ok(new
+        {
+            client = new
+            {
+                c.Id,
+                c.ClientId,
+                c.Name,
+                c.OwnerTenantCode,
+                c.AccessTokenTtlMinutes,
+                c.AppCategory,
+                c.ClientType,
+                redirectUris = c.RedirectUris,
+                redirects = c.Redirects,
+                postLogoutRedirectUris = c.PostLogoutRedirectUris,
+                postLogoutRedirects = c.PostLogoutRedirects,
+                allowedGrants = c.AllowedGrants,
+                grants = c.Grants,
+                allowedScopes = c.AllowedScopes,
+                scopes = c.Scopes,
+                c.RequirePkce,
+                isPublic = c.ClientSecretHash == null,
+                c.IsActive,
+                c.CreatedAt,
+                c.UpdatedAt
+            },
+            usage = new
+            {
+                activeRefreshTokens = activeTokens,
+                totalRefreshTokens = totalTokens,
+                distinctUsers = userIds.Count
+            },
+            recentTokens = tokensRaw.Select(t => new
+            {
+                t.Id,
+                t.TokenPrefix,
+                t.UserId,
+                userEmail = userEmails.GetValueOrDefault(t.UserId, "—"),
+                t.Scope,
+                t.CreatedAt,
+                t.ExpiresAt,
+                t.Revoked,
+                t.RevokedAt,
+                t.RevokedReason,
+                isExpired = t.ExpiresAt <= now
+            }),
+            scopesCatalog,
+            auditLogs
+        });
     }
 
     [HttpPost("clients")]
@@ -441,6 +560,80 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             };
         });
         return Ok(new { items, total, page, pageSize });
+    }
+
+    [HttpGet("licenses/{id:guid}")]
+    public async Task<IActionResult> LicenseDetail(Guid id)
+    {
+        var l = await db.Licenses.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+        if (l == null) return NotFound(new { error = "Không tìm thấy bản quyền." });
+
+        var now = DateTime.UtcNow;
+        var expired = l.ExpiresAt.HasValue && l.ExpiresAt.Value <= now;
+        var logsQ = db.LicenseCheckLogs.AsNoTracking().Where(x => x.LicenseKey == l.LicenseKey);
+        var totalChecks = await logsQ.CountAsync();
+        var deniedChecks = await logsQ.CountAsync(x => !x.Result);
+        var overSeatChecks = await logsQ.CountAsync(x => x.AlertFlag == "OverSeat");
+        var shadowHostChecks = await logsQ.CountAsync(x => x.AlertFlag == "ShadowHost");
+        var maxReportedSeats = await logsQ.Where(x => x.ReportedSeats != null).MaxAsync(x => (int?)x.ReportedSeats) ?? 0;
+
+        var checkLogs = await logsQ
+            .OrderByDescending(x => x.CheckedAt)
+            .Take(50)
+            .Select(log => new
+            {
+                log.Id,
+                log.AppSlug,
+                licenseKeyMasked = SsoExportService.MaskKey(log.LicenseKey),
+                log.InstanceHost,
+                log.RemoteIp,
+                log.ReportedSeats,
+                log.AlertFlag,
+                log.Result,
+                log.Message,
+                log.CheckedAt
+            })
+            .ToListAsync();
+
+        var lidStr = l.Id.ToString();
+        var auditLogs = await db.SecurityAuditLogs.AsNoTracking()
+            .Where(a => a.TargetId == lidStr)
+            .OrderByDescending(a => a.CreatedAt)
+            .Take(30)
+            .ToListAsync();
+
+        return Ok(new
+        {
+            license = new
+            {
+                l.Id,
+                licenseKeyMasked = SsoExportService.MaskKey(l.LicenseKey),
+                l.KeyPrefix,
+                l.OwnerName,
+                l.PlanName,
+                l.MaxSeats,
+                l.AllowedAppSlugs,
+                l.AllowedHosts,
+                l.Notes,
+                l.IsActive,
+                isExpired = expired,
+                statusLabel = !l.IsActive ? "Đã thu hồi" : expired ? "Hết hạn" : "Hợp lệ",
+                l.CreatedAt,
+                l.UpdatedAt,
+                l.ExpiresAt
+            },
+            metrics = new
+            {
+                totalChecks,
+                deniedChecks,
+                overSeatChecks,
+                shadowHostChecks,
+                maxReportedSeats,
+                seatOverage = maxReportedSeats > l.MaxSeats ? maxReportedSeats - l.MaxSeats : 0
+            },
+            checkLogs,
+            auditLogs
+        });
     }
 
     [HttpPost("licenses")]
@@ -1199,8 +1392,13 @@ public class UserReq
     public string Email { get; set; } = "";
     public string Password { get; set; } = "";
     public string? FullName { get; set; }
+    public string? Phone { get; set; }
+    public string? EmployeeCode { get; set; }
+    public string? JobTitle { get; set; }
     public string? Roles { get; set; }
     public string? Tenant { get; set; }
+    public Guid? NetworkId { get; set; }
+    public Guid? OrgUnitId { get; set; }
     public bool? IsActive { get; set; }
 }
 
@@ -1208,6 +1406,8 @@ public class UserUpdateReq
 {
     public string? Email { get; set; }
     public string? FullName { get; set; }
+    public string? Phone { get; set; }
+    public string? EmployeeCode { get; set; }
     public string? Roles { get; set; }
     public string? Tenant { get; set; }
     public bool? IsActive { get; set; }

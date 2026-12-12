@@ -10,11 +10,14 @@ import { TwoTierConsentBox } from './components/ConsentBox'
 import { ExportToolbarButtons, Flash } from './components/Ui'
 import { VinaAppSwitcherButton, VinaCopilotDrawer, VinaI18nProvider, VinaLanguageSwitcher, VinaNotifBell, VinaRowDetailHost, VinaWorkflowMap, useVinaI18n } from './vinacore-ui/index.js'
 import AdminConsentsPage from './pages/AdminConsentsPage.jsx'
+import ClientDetailPage from './pages/ClientDetailPage.jsx'
 import ClientsPage from './pages/ClientsPage.jsx'
 import ConsentPage from './pages/ConsentPage.jsx'
 import CustomerPortalPage from './pages/CustomerPortalPage.jsx'
+import LicenseDetailPage from './pages/LicenseDetailPage.jsx'
 import LicensesPage from './pages/LicensesPage.jsx'
 import OrgChartFlexPage from './pages/OrgChartFlexPage.jsx'
+import OrgUnitDetailPage from './pages/OrgUnitDetailPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import PortalPage from './pages/PortalPage.jsx'
 import RbacPage from './pages/RbacPage.jsx'
@@ -22,6 +25,7 @@ import PrivacyConsentPage from './pages/PrivacyConsentPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
 import SecurityPage from './pages/SecurityPage.jsx'
 import SystemConfigPage from './pages/SystemConfigPage.jsx'
+import UserDetailPage from './pages/UserDetailPage.jsx'
 import UsersPage from './pages/UsersPage.jsx'
 
 const IC = { size: 19, strokeWidth: 1.85, 'aria-hidden': true }
@@ -90,7 +94,7 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
   const isPortal = pathname === '/portal'
   const isUserSelfRoute = pathname === '/privacy-consent' || pathname === '/identity-hub'
   const isAdmin = !!authState.user?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
-  const isScopedRoute = pathname === '/users' || pathname === '/org-chart'
+  const isScopedRoute = pathname === '/users' || (pathname.startsWith('/users/') && pathname !== '/users/new') || pathname === '/org-chart' || pathname.startsWith('/org-chart/')
 
   const navGroups = [
     {
@@ -651,10 +655,17 @@ function AppInner() {
         <Route path="/" element={<AdminLayout authState={authState} exportErr={exportErr} onLogout={() => setAuthState({ loading: false, user: null })} onConsentConfirmed={refreshMe} />}>
           <Route index element={<Dashboard authState={authState} onExport={(t) => triggerExport(t, 'sso', 'minisso-tong-quan-idp')} exporting={exporting} />} />
           <Route path="users" element={<UsersPage currentUserEmail={authState.user?.email} onExport={(t) => triggerExport(t, 'users', 'minisso-nguoi-dung')} exporting={exporting} />} />
+          <Route path="users/new" element={<UserDetailPage mode="create" currentUserEmail={authState.user?.email} />} />
+          <Route path="users/:id" element={<UserDetailPage currentUserEmail={authState.user?.email} />} />
           <Route path="rbac" element={<RbacPage />} />
           <Route path="org-chart" element={<OrgChartFlexPage authUser={authState.user} />} />
+          <Route path="org-chart/units/:id" element={<OrgUnitDetailPage authUser={authState.user} />} />
           <Route path="clients" element={<ClientsPage onExport={(t) => triggerExport(t, 'clients', 'minisso-oidc-clients')} exporting={exporting} />} />
+          <Route path="clients/new" element={<ClientDetailPage mode="create" />} />
+          <Route path="clients/:id" element={<ClientDetailPage />} />
           <Route path="licenses" element={<LicensesPage onExport={(t) => triggerExport(t, 'licenses', 'minisso-ban-quyen-saas')} exporting={exporting} />} />
+          <Route path="licenses/new" element={<LicenseDetailPage mode="create" />} />
+          <Route path="licenses/:id" element={<LicenseDetailPage />} />
           <Route path="security" element={<SecurityPage onExport={(t) => triggerExport(t, 'security', 'minisso-nhat-ky-an-ninh')} exporting={exporting} />} />
           <Route path="consents" element={<AdminConsentsPage onExport={(t) => triggerExport(t, 'consents', 'minisso-dong-thuan-nd13')} exporting={exporting} />} />
           <Route path="oidc" element={<OidcPage />} />

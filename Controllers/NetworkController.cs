@@ -222,4 +222,173 @@ public class NetworkController(AppDbContext db, ScopeService scope, AuditService
         });
         return Ok(new { items, total, page, pageSize, level, canManage = ScopeService.IsSystemAdmin(User) });
     }
+
+    /// <summary>Hồ sơ 360° chi tiết tài khoản (tôn trọng phạm vi RBAC): hồ sơ, RoleGrants, phiên SSO, MFA, PAT, Đồng thuận NĐ 13 &amp; Nhật ký bảo mật.</summary>
+    [HttpGet("api/rbac/users/{id:guid}/detail")]
+    public async Task<IActionResult> UserDetail360(Guid id)
+    {
+        var me = await scope.MeAsync(User);
+        if (me == null) return Unauthorized();
+        var level = await scope.LevelAsync(User, "users.view");
+        var u = await (await scope.UsersInScopeAsync(db.Users.AsNoTracking().Where(x => x.Id == id), level, me)).FirstOrDefaultAsync();
+        if (u == null) return NotFound(new { error = "Không tìm thấy tài khoản hoặc ngoài phạm vi truy cập." });
+
+        var now = DateTime.UtcNow;
+        var since24h = now.AddHours(-24);
+        var net = u.NetworkId == null ? null : await db.OrgNetworks.AsNoTracking().FirstOrDefaultAsync(n => n.Id == u.NetworkId.Value);
+        var org = u.OrgUnitId == null ? null : await db.OrgUnits.AsNoTracking().FirstOrDefaultAsync(o => o.Id == u.OrgUnitId.Value);
+
+        var effectiveRoles = u.RoleList.Length > 0 ? u.RoleList : ["User"];
+        var roleGrants = await db.RoleGrants.AsNoTracking()
+            .Where(g => effectiveRoles.Contains(g.Role))
+            .OrderBy(g => g.Role).ThenBy(g => g.Permission)
+            .Select(g => new { g.Id, g.Role, g.Permission, g.Scope })
+            .ToListAsync();
+
+        var sessionsRaw = await db.UserSessions.AsNoTracking()
+            .Where(s => s.UserId == u.Id)
+            .OrderByDescending(s => s.LastActivityAt)
+            .Take(50)
+            .ToListAsync();
+        var sids = sessionsRaw.Select(s => s.Id).ToList();
+        var tokenCounts = sids.Count == 0
+            ? new Dictionary<Guid, int>()
+            : await db.RefreshTokens.AsNoTracking()
+                .Where(t => t.SessionId != null && sids.Contains(t.SessionId.Value) && !t.Revoked && t.ExpiresAt > now)
+                .GroupBy(t => t.SessionId!.Value)
+                .Select(g => new { SessionId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.SessionId, x => x.Count);
+        var sessions = sessionsRaw.Select(s => new
+        {
+            s.Id,
+            s.UserId,
+            s.UserEmail,
+            s.IpAddress,
+            s.UserAgent,
+            deviceOsBrowser = string.IsNullOrWhiteSpace(s.DeviceOsBrowser) ? TotpHelper.DescribeDevice(s.UserAgent) : s.DeviceOsBrowser,
+            geoLocation = string.IsNullOrWhiteSpace(s.GeoLocation) ? TotpHelper.InferGeo(s.IpAddress) : s.GeoLocation,
+            s.MfaVerified,
+            s.CreatedAt,
+            s.LastActivityAt,
+            s.ExpiresAt,
+            s.RevokedAt,
+            s.RevokedReason,
+            s.IsActive,
+            isExpired = s.ExpiresAt <= now,
+            activeRefreshTokens = tokenCounts.TryGetValue(s.Id, out var c) ? c : 0
+        }).ToList();
+
+        var mfaRow = await db.UserMfaSettings.AsNoTracking().FirstOrDefaultAsync(m => m.UserId == u.Id);
+        var unusedRecovery = await db.UserRecoveryCodes.AsNoTracking().CountAsync(c => c.UserId == u.Id && !c.IsUsed);
+
+        var patsRaw = await db.PersonalApiTokens.AsNoTracking()
+            .Where(t => t.UserId == u.Id)
+            .OrderByDescending(t => t.CreatedAtUtc)
+            .Take(50)
+            .ToListAsync();
+        var tokens = patsRaw.Select(t => new
+        {
+            t.Id,
+            t.TokenName,
+            tokenMasked = $"{t.TokenPrefix}••••••••••••",
+            t.Scopes,
+            t.CreatedAtUtc,
+            t.ExpiresAtUtc,
+            t.LastUsedAtUtc,
+            t.RevokedAtUtc,
+            t.IsActive,
+            isExpired = t.ExpiresAtUtc.HasValue && t.ExpiresAtUtc.Value <= now
+        }).ToList();
+
+        var consents = await db.UserConsents.AsNoTracking()
+            .Where(c => c.UserId == u.Id || c.Email.ToLower() == u.Email.ToLower())
+            .OrderByDescending(c => c.AcceptedAtUtc)
+            .Take(50)
+            .ToListAsync();
+        var latestConsent = consents.FirstOrDefault();
+        var consentRevoked = latestConsent?.RevokedAtUtc.HasValue == true;
+        var hasTier1 = latestConsent != null && !consentRevoked && latestConsent.ConsentProfileAndLogin;
+        var hasTier2 = hasTier1 && latestConsent!.ConsentPreferencesAndAiHistory;
+        var policyVersion = await ConsentController.ResolvePolicyVersionAsync(db);
+
+        var uidStr = u.Id.ToString();
+        var emailLower = u.Email.ToLower();
+        var auditLogs = await db.SecurityAuditLogs.AsNoTracking()
+            .Where(a => a.ActorUserId == u.Id || a.ActorEmail.ToLower() == emailLower || a.TargetId == uidStr)
+            .OrderByDescending(a => a.CreatedAt)
+            .Take(50)
+            .ToListAsync();
+
+        var activeSessionCount = sessions.Count(s => s.IsActive && !s.isExpired);
+        var securityAlertsCount = auditLogs.Count(a => a.Severity != "INFO" && a.CreatedAt >= since24h);
+        var totalSecurityAlerts = auditLogs.Count(a => a.Severity != "INFO");
+        var activePatCount = tokens.Count(t => t.IsActive && !t.isExpired);
+
+        return Ok(new
+        {
+            canManage = ScopeService.IsSystemAdmin(User),
+            level,
+            user = new
+            {
+                u.Id,
+                u.Email,
+                u.FullName,
+                u.Phone,
+                u.EmployeeCode,
+                u.JobTitle,
+                roles = u.RoleList,
+                rolesCsv = u.Roles,
+                u.Tenant,
+                u.AvatarUrl,
+                u.IsActive,
+                u.FailedLoginCount,
+                isLockedOut = u.LockoutEndUtc != null && u.LockoutEndUtc > now,
+                u.LockoutEndUtc,
+                u.LastLoginAt,
+                u.LastLoginIp,
+                u.CreatedAt,
+                u.NetworkId,
+                networkName = net?.Name,
+                networkCode = net?.Code,
+                u.OrgUnitId,
+                orgUnitName = org?.Name,
+                orgUnitCode = org?.Code
+            },
+            kpis = new
+            {
+                activeSessions = activeSessionCount,
+                totalSessions = sessions.Count,
+                mfaEnabled = mfaRow?.IsEnabled ?? false,
+                consentTier1 = hasTier1,
+                consentTier2 = hasTier2,
+                consentPolicyVersion = latestConsent?.PolicyVersion ?? policyVersion,
+                securityAlerts24h = securityAlertsCount,
+                totalSecurityAlerts,
+                activePats = activePatCount
+            },
+            permissionsCatalog = RbacCatalog.Permissions.Select(p => new { key = p.Key, label = p.Label }),
+            roleGrants,
+            sessions,
+            mfa = new
+            {
+                isEnabled = mfaRow?.IsEnabled ?? false,
+                friendlyName = mfaRow?.FriendlyName ?? "Authenticator App",
+                enrolledAtUtc = mfaRow?.EnrolledAtUtc,
+                lastVerifiedAtUtc = mfaRow?.LastVerifiedAtUtc,
+                unusedRecoveryCodesCount = unusedRecovery
+            },
+            tokens,
+            consent = new
+            {
+                hasAcceptedTier1 = hasTier1,
+                hasAcceptedTier2 = hasTier2,
+                isRevoked = consentRevoked,
+                policyVersion = latestConsent?.PolicyVersion ?? policyVersion,
+                currentPolicyVersion = policyVersion,
+                latestRecord = latestConsent,
+                history = consents
+            },
+            auditLogs
+        });
+    }
 }

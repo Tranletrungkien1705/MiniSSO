@@ -72,14 +72,18 @@ export const api = {
   dashboard: () => req(`${base}/dashboard`),
 
   users: (params) => req(`${base}/users${qs(params)}`),
+  userDetail: (id) => req(`/api/rbac/users/${id}/detail`),
   createUser: (b) => req(`${base}/users`, { method: 'POST', body: b }),
   updateUser: (id, b) => req(`${base}/users/${id}`, { method: 'PUT', body: b }),
   deleteUser: (id) => req(`${base}/users/${id}`, { method: 'DELETE' }),
   toggleUser: (id) => req(`${base}/users/${id}/toggle`, { method: 'POST' }),
   resetUserPassword: (id, newPassword) => req(`${base}/users/${id}/reset-password`, { method: 'POST', body: { newPassword } }),
   unlockUser: (id) => req(`${base}/users/${id}/unlock`, { method: 'POST' }),
+  disableUserMfa: (id) => req(`${base}/users/${id}/mfa/disable`, { method: 'POST' }),
+  revokeUserToken: (id, tokenId) => req(`${base}/users/${id}/tokens/${tokenId}/revoke`, { method: 'POST' }),
 
   clients: (params) => req(`${base}/clients${qs(params)}`),
+  clientDetail: (id) => req(`${base}/clients/${id}`),
   createClient: (b) => req(`${base}/clients`, { method: 'POST', body: b }),
   updateClient: (id, b) => req(`${base}/clients/${id}`, { method: 'PUT', body: b }),
   deleteClient: (id) => req(`${base}/clients/${id}`, { method: 'DELETE' }),
@@ -97,6 +101,7 @@ export const api = {
   deleteScope: (id) => req(`${base}/scopes/${id}`, { method: 'DELETE' }),
 
   licenses: (params) => req(`${base}/licenses${qs(params)}`),
+  licenseDetail: (id) => req(`${base}/licenses/${id}`),
   issueLicense: (b) => req(`${base}/licenses`, { method: 'POST', body: b }),
   updateLicense: (id, b) => req(`${base}/licenses/${id}`, { method: 'PUT', body: b }),
   renewLicense: (id, days) => req(`${base}/licenses/${id}/renew`, { method: 'POST', body: { days } }),
