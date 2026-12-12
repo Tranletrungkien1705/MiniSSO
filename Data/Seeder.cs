@@ -10,6 +10,7 @@ public static class Seeder
     {
         await db.Database.EnsureCreatedAsync(ct);
 
+        await VinaCore.Data.VinaEfSchemaHealer.EnsureSchemaAsync(db, ct);
         if (db.Database.IsNpgsql())
         {
             await EnsurePostgresSchemaAsync(db, ct);
