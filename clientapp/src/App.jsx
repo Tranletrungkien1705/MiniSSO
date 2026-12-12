@@ -1,14 +1,13 @@
-import React, { useEffect, useState } from 'react'
-import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import React, { useEffect, useMemo, useState } from 'react'
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
-  Building2, Network, ShieldCheck, Compass, LayoutDashboard, Tags, Users, ScrollText, LockKeyhole, KeyRound,
-  EyeOff, Puzzle, Handshake, Radar, CreditCard, Globe2, ReceiptText, LineChart, ChevronDown, ChevronRight,
-  Menu, X, PanelLeftClose, PanelLeftOpen, LogOut, ShieldAlert
+  Network, ShieldCheck, Compass, Users, ScrollText, LockKeyhole, KeyRound,
+  EyeOff, Puzzle, Globe2, ReceiptText, LineChart, LogOut, ShieldAlert
 } from 'lucide-react'
 import { api, authApi, consentApi, downloadExportFile } from './api'
 import { TwoTierConsentBox } from './components/ConsentBox'
 import { ExportToolbarButtons, Flash } from './components/Ui'
-import { VinaAppSwitcherButton, VinaCopilotDrawer, VinaI18nProvider, VinaLanguageSwitcher, VinaNotifBell, VinaRowDetailHost, VinaWorkflowMap, useVinaI18n } from './vinacore-ui/index.js'
+import { VinaCopilotDrawer, VinaI18nProvider, VinaLanguageSwitcher, VinaNotifBell, VinaRowDetailHost, VinaSkyTopbar, VinaWorkflowMap, useVinaI18n } from './vinacore-ui/index.js'
 import AdminConsentsPage from './pages/AdminConsentsPage.jsx'
 import ClientDetailPage from './pages/ClientDetailPage.jsx'
 import ClientsPage from './pages/ClientsPage.jsx'
@@ -85,9 +84,6 @@ function FirstLoginConsentBanner({ user, onConfirmed }) {
 
 function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
   const { t, config } = useVinaI18n()
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const [mobileNavOpen, setMobileNavOpen] = useState(false)
-  const [navFilter, setNavFilter] = useState('')
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
 
@@ -96,54 +92,48 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
   const isAdmin = !!authState.user?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
   const isScopedRoute = pathname === '/users' || (pathname.startsWith('/users/') && pathname !== '/users/new') || pathname === '/org-chart' || pathname.startsWith('/org-chart/')
 
-  const navGroups = [
+  const navGroups = useMemo(() => [
     {
-      key: 'tier1',
-      icon: Building2, label: t('menu.tier1', 'Tổ chức & Tài khoản'),
+      id: 'tier1',
+      label: t('menu.tier1', 'Tổ chức & Tài khoản'),
       items: [
-        { to: '/org-chart', icon: Network, label: t('menu.org_chart', 'Sơ đồ Tổ chức & Đa Mạng lưới') },
-        ...(isAdmin ? [{ to: '/rbac', icon: Compass, label: t('menu.rbac', 'Cấu hình Phân quyền') }] : []),
-        { to: '/', icon: LayoutDashboard, label: t('menu.overview', 'Tổng quan'), end: true },
-        { to: '/clients', icon: Tags, label: t('menu.clients', 'Mạng lưới & Ứng dụng kết nối') },
-        { to: '/users', icon: Users, label: t('menu.users', 'Người dùng & Đồng thuận NĐ 13') },
-        { to: '/consents', icon: ScrollText, label: t('menu.consents', 'Nhật ký NĐ 13/2023') }
+        { id: 'overview', to: '/', label: t('menu.overview', 'Tổng quan'), end: true },
+        { id: 'org-chart', to: '/org-chart', label: t('menu.org_chart', 'Sơ đồ Tổ chức & Đa Mạng lưới') },
+        ...(isAdmin ? [{ id: 'rbac', to: '/rbac', label: t('menu.rbac', 'Cấu hình Phân quyền') }] : []),
+        { id: 'clients', to: '/clients', label: t('menu.clients', 'Mạng lưới & Ứng dụng kết nối') },
+        { id: 'users', to: '/users', label: t('menu.users', 'Người dùng & Đồng thuận NĐ 13') },
+        { id: 'consents', to: '/consents', label: t('menu.consents', 'Nhật ký NĐ 13/2023') }
       ]
     },
     {
-      key: 'tier2',
-      icon: LockKeyhole, label: t('menu.tier2', 'Đăng nhập & Cổng ứng dụng'),
+      id: 'tier2',
+      label: t('menu.tier2', 'Đăng nhập & Cổng ứng dụng'),
       items: [
-        { to: '/identity-hub', icon: KeyRound, label: t('menu.identity_hub', 'Xác thực SSO, Bảo mật 2 lớp & Khóa đăng nhập') },
-        { to: '/privacy-consent', icon: EyeOff, label: t('menu.privacy', 'Quyền riêng tư NĐ 13/2023') },
-        { to: '/portal', icon: Puzzle, label: t('menu.portal', 'Cổng Ứng dụng') },
-        { to: '/customer', icon: Handshake, label: t('menu.customer_portal', 'Cổng Khách hàng') }
+        { id: 'portal', to: '/portal', label: t('menu.portal', 'Cổng Ứng dụng') },
+        { id: 'customer', to: '/customer', label: t('menu.customer_portal', 'Cổng Khách hàng') },
+        { id: 'identity-hub', to: '/identity-hub', label: t('menu.identity_hub', 'Xác thực SSO, Bảo mật 2 lớp & Khóa đăng nhập') },
+        { id: 'privacy-consent', to: '/privacy-consent', label: t('menu.privacy', 'Quyền riêng tư NĐ 13/2023') }
       ]
     },
     {
-      key: 'tier3',
-      icon: ShieldCheck, label: t('menu.tier3', 'Giám sát & An ninh'),
+      id: 'tier3',
+      label: t('menu.tier3', 'Giám sát & An ninh'),
       items: [
-        { to: '/security', icon: Radar, label: t('menu.security', 'Phiên đăng nhập & Bảo mật') }
+        { id: 'security', to: '/security', label: t('menu.security', 'Phiên đăng nhập & Bảo mật') },
+        { id: 'oidc', to: '/oidc', label: t('menu.oidc', 'Báo cáo kết nối') }
       ]
     },
     {
-      key: 'tier4',
-      icon: CreditCard, label: t('menu.tier4', 'Bản quyền, Cấu hình & Báo cáo'),
+      id: 'tier4',
+      label: t('menu.tier4', 'Bản quyền & Cấu hình'),
       items: [
-        ...(isAdmin ? [{ to: '/system-config', icon: Globe2, label: t('menu.system_config', 'Cấu hình Hệ thống & Đa ngôn ngữ') }] : []),
-        { to: '/licenses', icon: ReceiptText, label: t('menu.licenses', 'Bản quyền sử dụng & Hạn mức người dùng') },
-        { to: '/oidc', icon: LineChart, label: t('menu.oidc', 'Báo cáo kết nối') }
+        { id: 'licenses', to: '/licenses', label: t('menu.licenses', 'Bản quyền sử dụng & Hạn mức người dùng') },
+        ...(isAdmin ? [{ id: 'system-config', to: '/system-config', label: t('menu.system_config', 'Cấu hình Hệ thống & Đa ngôn ngữ') }] : [])
       ]
     }
-  ]
+  ], [isAdmin, t])
 
-  const [openGroups, setOpenGroups] = useState({})
-
-  useEffect(() => {
-    setMobileNavOpen(false)
-  }, [pathname])
-
-  // Direct full-page login redirect when unauthenticated (NEVER show sidebar/menu or login popup)
+  // Direct full-page login redirect when unauthenticated (NEVER show navigation/menu or login popup)
   if (authState.loading) {
     return (
       <div className="auth-page">
@@ -164,138 +154,46 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
     navigate('/login', { replace: true })
   }
 
-  const toggleGroup = (key) => {
-    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }))
-  }
-
-  const q = navFilter.trim().toLowerCase()
-  const visibleGroups = q
-    ? navGroups.map((g) => ({ ...g, items: g.items.filter((i) => i.label.toLowerCase().includes(q)) })).filter((g) => g.items.length > 0)
-    : navGroups
-
   return (
-    <div className="vc-shell">
+    <div className="vsky-shell">
       <VinaRowDetailHost />
-      {mobileNavOpen && (
-        <div
-          className="mobile-nav-backdrop"
-          aria-hidden="true"
-          onClick={() => setMobileNavOpen(false)}
-        />
-      )}
-
-      <aside className={`sidebar${sidebarCollapsed ? ' collapsed' : ''}${mobileNavOpen ? ' mobile-open' : ''}`} aria-label={t('nav.aria', 'Điều hướng MiniSSO')}>
-        <div className="sidebar-head">
-          <div className="brand-block">
-            <div className="brand-badge"><ShieldCheck size={19} strokeWidth={1.85} aria-hidden="true" /></div>
-            <div style={{ minWidth: 0 }}>
-              <div className="brand-name">MiniSSO</div>
-              <div className="brand-sub">{t('brand.tagline', 'Tài khoản · Tổ chức · Bảo mật')}</div>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="sidebar-close"
-            aria-label={t('nav.close', 'Đóng menu')}
-            onClick={() => setMobileNavOpen(false)}
-          >
-            <X {...IC} />
-          </button>
-        </div>
-
-        <div className="sidebar-search">
-          <input
-            type="text"
-            value={navFilter}
-            onChange={(e) => setNavFilter(e.target.value)}
-            placeholder={t('nav.filter', 'Lọc nhanh menu...')}
-            aria-label={t('nav.filter', 'Lọc nhanh menu...')}
-          />
-        </div>
-
-        <nav className="sidebar-nav">
-          {visibleGroups.map((g) => {
-            const expanded = Boolean(q) || Boolean(openGroups[g.key])
-            return (
-              <div key={g.key} className="sidebar-group">
-                <button
-                  type="button"
-                  className="sidebar-group-title"
-                  aria-expanded={expanded}
-                  onClick={() => toggleGroup(g.key)}
-                >
-                  <span className="sidebar-group-label"><span className="sidebar-ico" aria-hidden="true"><g.icon {...IC} /></span><span>{g.label}</span></span>
-                  <span className="sidebar-group-chev" aria-hidden="true">{expanded ? <ChevronDown size={16} strokeWidth={1.85} /> : <ChevronRight size={16} strokeWidth={1.85} />}</span>
-                </button>
-                {expanded && g.items.map((item) => (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.end}
-                    onClick={() => setMobileNavOpen(false)}
-                    className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}
-                  >
-                    <span className="sidebar-ico" aria-hidden="true"><item.icon {...IC} /></span><span>{item.label}</span>
-                  </NavLink>
-                ))}
-              </div>
-            )
-          })}
-        </nav>
-      </aside>
-
-      <div className="vc-main-wrap">
-        <header className="vc-topbar">
-          <div className="vc-topbar-left">
-            <button
-              type="button"
-              className="vc-hamburger-btn"
-              aria-label={t('nav.open', 'Mở menu')}
-              aria-expanded={mobileNavOpen}
-              onClick={() => setMobileNavOpen((v) => !v)}
-            >
-              <Menu {...IC} />
-            </button>
-            <button
-              type="button"
-              className="vc-sidebar-toggle-btn"
-              title={sidebarCollapsed ? t('nav.expand', 'Mở rộng menu trái') : t('nav.collapse', 'Thu gọn menu trái')}
-              aria-label={sidebarCollapsed ? t('nav.expand', 'Mở rộng menu trái') : t('nav.collapse', 'Thu gọn menu trái')}
-              onClick={() => setSidebarCollapsed((v) => !v)}
-            >
-              {sidebarCollapsed ? <PanelLeftOpen {...IC} /> : <PanelLeftClose {...IC} />}
-            </button>
-            <VinaAppSwitcherButton />
-            <div className="vc-topbar-title">
-              {config['branding.company_name']
-                ? `${config['branding.company_name']} · ${t('common.app_title_short', 'Quản trị Định danh & Tổ chức')}`
-                : t('common.app_title', 'Quản trị Tài khoản, Tổ chức & Bảo mật')}
-            </div>
-          </div>
-
-          <div className="vc-topbar-actions">
+      <VinaSkyTopbar
+        brandName="MiniSSO"
+        brandSub={config['branding.company_name'] || ''}
+        brandMark="SS"
+        brandIcon={<ShieldCheck size={17} strokeWidth={2.1} aria-hidden="true" />}
+        onBrandClick={() => navigate('/')}
+        groups={navGroups}
+        activePath={pathname}
+        onNavigate={(item) => item?.to && navigate(item.to)}
+        showAppSwitcher={true}
+        rightSlot={(
+          <>
             <VinaNotifBell />
             <VinaLanguageSwitcher />
-            <Link to="/privacy-consent" className="nav-user">
+            <Link to="/privacy-consent" className="nav-user" title={`${authState.user.tenant ? `[${authState.user.tenant}] ` : ''}${authState.user.email}`}>
               {authState.user.tenant ? `[${authState.user.tenant}] ` : ''}{authState.user.email}
             </Link>
-            <button type="button" className="btn sm gray" onClick={doLogout}><LogOut size={16} strokeWidth={1.85} aria-hidden="true" /><span className="btn-label">{t('common.logout', 'Đăng xuất')}</span></button>
-          </div>
-        </header>
+            <button type="button" className="btn sm gray" onClick={doLogout}>
+              <LogOut size={16} strokeWidth={1.85} aria-hidden="true" />
+              <span className="btn-label">{t('common.logout', 'Đăng xuất')}</span>
+            </button>
+          </>
+        )}
+      />
 
-        <main className={`wrap ${isPortal ? 'wide' : ''}`}>
-          {exportErr && <Flash msg={{ ok: false, text: exportErr }} />}
-          {authState.user?.needsConsentConfirmation === true && (
-            <FirstLoginConsentBanner user={authState.user} onConfirmed={onConsentConfirmed} />
-          )}
+      <main className="vsky-main">
+        {exportErr && <Flash msg={{ ok: false, text: exportErr }} />}
+        {authState.user?.needsConsentConfirmation === true && (
+          <FirstLoginConsentBanner user={authState.user} onConfirmed={onConsentConfirmed} />
+        )}
 
-          {!isPortal && !isUserSelfRoute && !isScopedRoute && !isAdmin ? (
-            <AdminGate user={authState.user} onLogout={doLogout} />
-          ) : (
-            <Outlet />
-          )}
-        </main>
-      </div>
+        {!isPortal && !isUserSelfRoute && !isScopedRoute && !isAdmin ? (
+          <AdminGate user={authState.user} onLogout={doLogout} />
+        ) : (
+          <Outlet />
+        )}
+      </main>
     </div>
   )
 }
