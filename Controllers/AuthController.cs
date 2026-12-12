@@ -659,13 +659,154 @@ public class AuthController(
 
     [HttpPost("handoff/revoke")]
     [AllowAnonymous]
-    public async Task<IActionResult> RevokeHandoffRefresh([FromBody] HandoffRevokeReq req)
+    public async Task<IActionResult> RevokeHandoffRefresh([FromBody] HandoffRevokeReq? req)
     {
+        Guid? sessionId = req?.SessionId;
+        Guid? userId = req?.UserId;
+        var reason = string.IsNullOrWhiteSpace(req?.Reason) ? "GlobalSsoLogout" : req!.Reason!.Trim();
+
         if (!string.IsNullOrWhiteSpace(req?.RefreshToken))
         {
-            await auth.RevokeRefreshTokenAsync(req.RefreshToken.Trim(), "vinacore-fleet-sso", "EdgeSsoLogout");
+            var rtHash = TokenService.Sha256Hex(req.RefreshToken.Trim());
+            var rtRow = await db.RefreshTokens.FirstOrDefaultAsync(t => t.Token == rtHash);
+            if (rtRow != null)
+            {
+                sessionId ??= rtRow.SessionId;
+                userId ??= rtRow.UserId;
+                if (!rtRow.Revoked)
+                {
+                    rtRow.Revoked = true;
+                    rtRow.RevokedAt = DateTime.UtcNow;
+                    rtRow.RevokedReason = reason;
+                }
+            }
         }
-        return Ok(new { ok = true });
+
+        if ((sessionId == null || userId == null) && !string.IsNullOrWhiteSpace(req?.AccessToken))
+        {
+            var (jwtUid, jwtSid) = TryExtractUidSidFromJwt(req.AccessToken.Trim());
+            sessionId ??= jwtSid;
+            userId ??= jwtUid;
+        }
+
+        if (req?.RevokeAllUserSessions == true && userId.HasValue)
+        {
+            await auth.RevokeAllUserSessionsAsync(userId.Value, reason);
+            audit.Add("GLOBAL_SSO_LOGOUT_ALL", "AppUser", userId.Value.ToString(), "INFO", $"Thu hồi toàn bộ phiên đăng nhập ({reason}).", userId);
+            await db.SaveChangesAsync();
+            return Ok(new { ok = true, scope = "all_user_sessions", userId });
+        }
+
+        if (sessionId.HasValue)
+        {
+            await auth.RevokeSessionAndTokensAsync(sessionId.Value, reason);
+            audit.Add("GLOBAL_SSO_LOGOUT", "UserSession", sessionId.Value.ToString(), "INFO", $"Đăng xuất tập trung toàn hệ sinh thái ({reason}).", userId);
+            await db.SaveChangesAsync();
+            return Ok(new { ok = true, scope = "session", sessionId, userId });
+        }
+
+        if (userId.HasValue)
+        {
+            await auth.RevokeAllUserSessionsAsync(userId.Value, reason);
+            audit.Add("GLOBAL_SSO_LOGOUT_USER", "AppUser", userId.Value.ToString(), "INFO", $"Đăng xuất tập trung theo tài khoản ({reason}).", userId);
+            await db.SaveChangesAsync();
+            return Ok(new { ok = true, scope = "user", userId });
+        }
+
+        await db.SaveChangesAsync();
+        return Ok(new { ok = true, scope = "none" });
+    }
+
+    /// <summary>
+    /// Kiểm tra tức thì phiên SSO & trạng thái Refresh Token cho toàn bộ 40 app con.
+    /// Trả active=false ngay lập tức nếu: đăng xuất ở bất kỳ app nào, phiên bị thu hồi/hết hạn,
+    /// refresh token hết hạn hoặc bị chặn, hoặc tài khoản bị khóa/vô hiệu hóa.
+    /// </summary>
+    [HttpGet("session-status")]
+    [AllowAnonymous]
+    public async Task<IActionResult> SessionStatus([FromQuery] Guid? sid, [FromQuery] Guid? uid, [FromQuery] string? rth)
+    {
+        Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+        var now = DateTime.UtcNow;
+
+        if (uid.HasValue)
+        {
+            var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid.Value);
+            if (user == null || !user.IsActive)
+                return Ok(new { active = false, reason = "user_disabled" });
+            if (user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value > now)
+                return Ok(new { active = false, reason = "user_locked" });
+        }
+
+        if (!string.IsNullOrWhiteSpace(rth))
+        {
+            var normHash = rth.Trim().ToLowerInvariant();
+            var specificRt = await db.RefreshTokens.AsNoTracking().FirstOrDefaultAsync(t => t.Token == normHash);
+            if (specificRt != null)
+            {
+                if (specificRt.Revoked)
+                    return Ok(new { active = false, reason = "refresh_token_revoked" });
+                if (specificRt.ExpiresAt <= now)
+                    return Ok(new { active = false, reason = "refresh_token_expired" });
+                sid ??= specificRt.SessionId;
+            }
+        }
+
+        if (sid.HasValue)
+        {
+            var session = await db.UserSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sid.Value);
+            if (session == null || !session.IsActive || session.RevokedAt != null || session.ExpiresAt <= now)
+                return Ok(new { active = false, reason = "session_revoked" });
+
+            // Enforce refresh-token liveness for this session: if refresh tokens were issued for this session
+            // and ALL of them are now revoked or expired (or none remain valid), block immediately across all 40 apps!
+            var sessionTokens = await db.RefreshTokens.AsNoTracking()
+                .Where(t => t.SessionId == sid.Value)
+                .Select(t => new { t.Revoked, t.ExpiresAt, t.RevokedReason })
+                .ToListAsync();
+            if (sessionTokens.Count > 0)
+            {
+                var hasAnyValidRt = sessionTokens.Any(t => !t.Revoked && t.ExpiresAt > now);
+                if (!hasAnyValidRt)
+                    return Ok(new { active = false, reason = "refresh_token_revoked_or_expired" });
+            }
+        }
+        else if (uid.HasValue)
+        {
+            var anyActiveSession = await db.UserSessions.AsNoTracking()
+                .AnyAsync(s => s.UserId == uid.Value && s.IsActive && s.RevokedAt == null && s.ExpiresAt > now);
+            var anyActiveRt = await db.RefreshTokens.AsNoTracking()
+                .AnyAsync(t => t.UserId == uid.Value && !t.Revoked && t.ExpiresAt > now);
+            if (!anyActiveSession && !anyActiveRt)
+                return Ok(new { active = false, reason = "no_active_session" });
+        }
+        else
+        {
+            return Ok(new { active = false, reason = "missing_identity" });
+        }
+
+        return Ok(new { active = true });
+    }
+
+    private static (Guid? Uid, Guid? Sid) TryExtractUidSidFromJwt(string jwt)
+    {
+        try
+        {
+            var parts = jwt.Split('.');
+            if (parts.Length < 2) return (null, null);
+            var padded = parts[1].Replace('-', '+').Replace('_', '/');
+            switch (padded.Length % 4)
+            {
+                case 2: padded += "=="; break;
+                case 3: padded += "="; break;
+            }
+            var json = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(padded));
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            Guid? uid = doc.RootElement.TryGetProperty("sub", out var uEl) && Guid.TryParse(uEl.GetString(), out var g1) ? g1 : null;
+            Guid? sid = doc.RootElement.TryGetProperty("sid", out var sEl) && Guid.TryParse(sEl.GetString(), out var g2) ? g2 : null;
+            return (uid, sid);
+        }
+        catch { return (null, null); }
     }
 
     private string ExtractClientIp()
@@ -728,4 +869,9 @@ public class HandoffExchangeReq
 public class HandoffRevokeReq
 {
     public string? RefreshToken { get; set; }
+    public string? AccessToken { get; set; }
+    public Guid? SessionId { get; set; }
+    public Guid? UserId { get; set; }
+    public bool RevokeAllUserSessions { get; set; }
+    public string? Reason { get; set; }
 }

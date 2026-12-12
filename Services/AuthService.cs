@@ -377,15 +377,20 @@ public sealed class AuthService(AppDbContext db, TokenService tokens, SigningKey
     {
         if (string.IsNullOrWhiteSpace(rawToken)) return false;
         var hash = TokenService.Sha256Hex(rawToken);
-        var rt = await db.RefreshTokens.FirstOrDefaultAsync(t => t.Token == hash && t.ClientId == clientId);
+        var rt = await db.RefreshTokens.FirstOrDefaultAsync(t => t.Token == hash && (string.IsNullOrEmpty(clientId) || t.ClientId == clientId));
         if (rt == null) return false;
-        if (!rt.Revoked)
+        if (rt.SessionId.HasValue)
+        {
+            // Cascade global revocation: killing any refresh token of a session kills the entire SSO session + all apps' tokens!
+            await RevokeSessionAndTokensAsync(rt.SessionId.Value, reason);
+        }
+        else if (!rt.Revoked)
         {
             rt.Revoked = true;
             rt.RevokedAt = DateTime.UtcNow;
             rt.RevokedReason = reason;
-            await db.SaveChangesAsync();
         }
+        await db.SaveChangesAsync();
         return true;
     }
 
