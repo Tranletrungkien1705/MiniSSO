@@ -38,6 +38,7 @@ export const authApi = {
   mfaVerify: (b) => req('/api/auth/mfa-verify', { method: 'POST', body: b }),
   register: (b) => req('/api/auth/register', { method: 'POST', body: b }),
   logout: () => req('/api/auth/logout', { method: 'POST' }),
+  edgeSync: (returnTo) => req('/api/auth/handoff/edge-sync', { method: 'POST', body: { returnTo } }),
   consentInfo: (params) => req(`/api/oauth/consent-info${qs(params)}`),
   submitConsent: (b) => req('/api/oauth/consent', { method: 'POST', body: b })
 }

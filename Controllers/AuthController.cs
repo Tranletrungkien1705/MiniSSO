@@ -244,25 +244,34 @@ public class AuthController(
             await db.SaveChangesAsync();
         }
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-        return Ok(new { ok = true });
+        var edgeBrokerUrl = ResolveEdgeBrokerUrl();
+        var scheme = string.Equals(Request.Headers["X-Forwarded-Proto"].FirstOrDefault(), "https", StringComparison.OrdinalIgnoreCase)
+            ? "https"
+            : Request.Scheme;
+        var loginReturn = $"{scheme}://{Request.Host}/login?checked=1";
+        var edgeLogoutUrl = !string.IsNullOrWhiteSpace(edgeBrokerUrl)
+            ? $"{edgeBrokerUrl}/edge/sso/logout?returnTo={Uri.EscapeDataString(loginReturn)}"
+            : null;
+        return Ok(new { ok = true, edgeLogoutUrl });
     }
 
     [HttpGet("me")]
     [AllowAnonymous]
     public async Task<IActionResult> Me()
     {
+        var edgeBrokerUrl = ResolveEdgeBrokerUrl();
         if (User.Identity?.IsAuthenticated != true)
-            return Ok(new { authenticated = false, user = (object?)null });
+            return Ok(new { authenticated = false, user = (object?)null, edgeBrokerUrl });
 
         var idStr = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
         if (!Guid.TryParse(idStr, out var uid))
-            return Ok(new { authenticated = false, user = (object?)null });
+            return Ok(new { authenticated = false, user = (object?)null, edgeBrokerUrl });
 
         var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid && u.IsActive);
         if (user == null)
         {
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-            return Ok(new { authenticated = false, user = (object?)null });
+            return Ok(new { authenticated = false, user = (object?)null, edgeBrokerUrl });
         }
 
         Guid? sessionId = null;
@@ -272,7 +281,7 @@ public class AuthController(
             if (session != null && (!session.IsActive || session.ExpiresAt < DateTime.UtcNow))
             {
                 await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return Ok(new { authenticated = false, user = (object?)null });
+                return Ok(new { authenticated = false, user = (object?)null, edgeBrokerUrl });
             }
             sessionId = sid;
         }
@@ -292,6 +301,7 @@ public class AuthController(
         return Ok(new
         {
             authenticated = true,
+            edgeBrokerUrl,
             user = new
             {
                 id = user.Id,
@@ -381,6 +391,13 @@ public class AuthController(
         var currentPolicyVersion = await ConsentController.ResolvePolicyVersionAsync(db);
         bool needsConsent = latestConsent == null || !latestConsent.ConsentProfileAndLogin || latestConsent.PolicyVersion != currentPolicyVersion;
 
+        var edgeBrokerUrl = ResolveEdgeBrokerUrl();
+        string? edgeTicket = null;
+        if (!string.IsNullOrWhiteSpace(edgeBrokerUrl))
+        {
+            edgeTicket = MintCachedHandoffTicket(user.Id, session.Id, edgeBrokerUrl);
+        }
+
         return Ok(new
         {
             ok = true,
@@ -388,6 +405,8 @@ public class AuthController(
             accessToken,
             refreshToken = rawRefreshToken,
             expiresIn = 7200,
+            edgeBrokerUrl,
+            edgeTicket,
             needsConsentConfirmation = needsConsent,
             user = new
             {
@@ -494,6 +513,145 @@ public class AuthController(
         cache.Remove($"mfa_fail:u:{userId:N}");
         if (!string.IsNullOrEmpty(challengeId))
             cache.Remove($"mfa_fail:c:{challengeId}");
+    }
+
+    private static string ResolveEdgeBrokerUrl()
+    {
+        var explicitUrl = Environment.GetEnvironmentVariable("SSO_EDGE_BROKER_URL");
+        if (!string.IsNullOrWhiteSpace(explicitUrl))
+        {
+            var trimmed = explicitUrl.Trim().TrimEnd('/');
+            if (trimmed.Equals("off", StringComparison.OrdinalIgnoreCase) || trimmed.Equals("none", StringComparison.OrdinalIgnoreCase))
+                return "";
+            return trimmed;
+        }
+        return "https://vinacore-edge-gateway.kientlt59.workers.dev";
+    }
+
+    private string MintCachedHandoffTicket(Guid userId, Guid? sessionId, string targetOrigin)
+    {
+        var normalizedOrigin = new Uri(targetOrigin.Trim()).GetLeftPart(UriPartial.Authority).TrimEnd('/');
+        var ticket = "vcht_" + TokenService.NewOpaque();
+        var entry = new HandoffTicketEntry
+        {
+            UserId = userId,
+            SessionId = sessionId,
+            TargetOrigin = normalizedOrigin,
+            ExpiresAtUtc = DateTime.UtcNow.AddSeconds(60)
+        };
+        cache.Set($"handoff:{ticket}", entry, new MemoryCacheEntryOptions
+        {
+            AbsoluteExpiration = entry.ExpiresAtUtc
+        });
+        return ticket;
+    }
+
+    [HttpPost("handoff/edge-sync")]
+    [AllowAnonymous]
+    public async Task<IActionResult> SyncEdgeBroker([FromBody] EdgeSyncReq? req)
+    {
+        if (User.Identity?.IsAuthenticated != true)
+            return Unauthorized(new { error = "Chưa đăng nhập MiniSSO." });
+
+        var sub = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        if (!Guid.TryParse(sub, out var uid))
+            return Unauthorized(new { error = "Phiên đăng nhập không hợp lệ." });
+
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid && u.IsActive);
+        if (user == null)
+            return Unauthorized(new { error = "Tài khoản không khả dụng." });
+
+        Guid? sessionId = Guid.TryParse(User.FindFirstValue("sid"), out var sid) ? sid : null;
+        if (sessionId.HasValue)
+        {
+            var s = await db.UserSessions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sessionId.Value);
+            if (s != null && (!s.IsActive || s.ExpiresAt < DateTime.UtcNow))
+                return Unauthorized(new { error = "Phiên đăng nhập đã bị thu hồi hoặc hết hạn." });
+        }
+
+        var edgeBrokerUrl = ResolveEdgeBrokerUrl();
+        if (string.IsNullOrWhiteSpace(edgeBrokerUrl))
+            return Ok(new { ok = true, edgeBrokerUrl = "", establishUrl = (string?)null });
+
+        var ticket = MintCachedHandoffTicket(user.Id, sessionId, edgeBrokerUrl);
+        var scheme = string.Equals(Request.Headers["X-Forwarded-Proto"].FirstOrDefault(), "https", StringComparison.OrdinalIgnoreCase)
+            ? "https"
+            : Request.Scheme;
+        var selfOrigin = $"{scheme}://{Request.Host}";
+        var safeReturn = $"{selfOrigin}/portal";
+        if (!string.IsNullOrWhiteSpace(req?.ReturnTo))
+        {
+            var raw = req.ReturnTo.Trim();
+            if (raw.StartsWith('/') && !raw.StartsWith("//"))
+                safeReturn = $"{selfOrigin}{raw}";
+            else if (await IsAllowedHandoffOriginAsync(raw))
+                safeReturn = raw;
+        }
+
+        var establishUrl = $"{edgeBrokerUrl}/edge/sso/establish?ticket={Uri.EscapeDataString(ticket)}&returnTo={Uri.EscapeDataString(safeReturn)}";
+        return Ok(new { ok = true, edgeBrokerUrl, edgeTicket = ticket, establishUrl });
+    }
+
+    [HttpGet("/sso-signin")]
+    [AllowAnonymous]
+    public IActionResult SsoSignInCompat([FromQuery] string? returnTo, [FromQuery] string? checkedFlag)
+    {
+        var checkedVal = Request.Query["checked"].FirstOrDefault() ?? checkedFlag;
+        var safeReturn = !string.IsNullOrWhiteSpace(returnTo) && returnTo.StartsWith('/') && !returnTo.StartsWith("//")
+            ? returnTo
+            : "/";
+        var qs = $"?returnUrl={Uri.EscapeDataString(safeReturn)}" + (checkedVal == "1" ? "&checked=1" : "");
+        return Redirect($"/login{qs}");
+    }
+
+    [HttpGet("/sso-handoff")]
+    [AllowAnonymous]
+    public async Task<IActionResult> SsoHandoffCompat([FromQuery] string? ticket, [FromQuery] string? returnTo)
+    {
+        var safeReturn = !string.IsNullOrWhiteSpace(returnTo) && returnTo.StartsWith('/') && !returnTo.StartsWith("//")
+            ? returnTo
+            : "/";
+        var fallback = $"/login?checked=1&returnUrl={Uri.EscapeDataString(safeReturn)}";
+        if (string.IsNullOrWhiteSpace(ticket))
+            return Redirect(fallback);
+
+        var key = $"handoff:{ticket.Trim()}";
+        if (!cache.TryGetValue(key, out HandoffTicketEntry? entry) || entry == null)
+            return Redirect(fallback);
+        cache.Remove(key);
+        if (entry.ExpiresAtUtc < DateTime.UtcNow)
+            return Redirect(fallback);
+
+        var scheme = string.Equals(Request.Headers["X-Forwarded-Proto"].FirstOrDefault(), "https", StringComparison.OrdinalIgnoreCase)
+            ? "https"
+            : Request.Scheme;
+        var selfOrigin = $"{scheme}://{Request.Host}".TrimEnd('/');
+        if (!string.Equals(entry.TargetOrigin, selfOrigin, StringComparison.OrdinalIgnoreCase))
+            return Redirect(fallback);
+
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == entry.UserId && u.IsActive);
+        if (user == null)
+            return Redirect(fallback);
+
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new(ClaimTypes.Email, user.Email),
+            new(ClaimTypes.Name, user.FullName),
+            new("email", user.Email),
+            new("name", user.FullName)
+        };
+        if (entry.SessionId.HasValue) claims.Add(new Claim("sid", entry.SessionId.Value.ToString()));
+        if (!string.IsNullOrWhiteSpace(user.Tenant)) claims.Add(new Claim("tenant", user.Tenant));
+        foreach (var r in user.RoleList) claims.Add(new Claim(ClaimTypes.Role, r));
+
+        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        await HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            new ClaimsPrincipal(identity),
+            new AuthenticationProperties { IsPersistent = true, ExpiresUtc = DateTime.UtcNow.AddDays(7) });
+
+        return Redirect(safeReturn);
     }
 
     private sealed class HandoffTicketEntry
@@ -852,6 +1010,11 @@ public class RegisterReq
     public bool ConsentProfileAndLogin { get; set; }
     public bool ConsentPreferencesAndAiHistory { get; set; }
     public string? PolicyVersion { get; set; }
+}
+
+public class EdgeSyncReq
+{
+    public string? ReturnTo { get; set; }
 }
 
 public class HandoffMintReq

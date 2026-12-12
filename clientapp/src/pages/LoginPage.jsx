@@ -87,11 +87,12 @@ export function AuthBrandPanel() {
   )
 }
 
-export default function LoginPage({ onLoggedIn }) {
+export default function LoginPage({ onLoggedIn, authState }) {
   const { t } = useVinaI18n()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const returnUrl = searchParams.get('returnUrl') || '/'
+  const checkedEdge = searchParams.get('checked') === '1'
   const [email, setEmail] = useState(() => localStorage.getItem(SAVED_EMAIL_KEY) || '')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -106,6 +107,20 @@ export default function LoginPage({ onLoggedIn }) {
     document.title = `${t('auth.login.docTitle', 'Đăng nhập')} — MiniSSO`
   }, [t])
 
+  // Bidirectional 0-click SSO: if user already logged in on ANY of the 39 child apps, Edge Broker auto-signs them into MiniSSO too
+  useEffect(() => {
+    if (checkedEdge || !authState || authState.loading || authState.user) return
+    if (returnUrl.startsWith('/oauth/')) return
+    const broker = authState.edgeBrokerUrl
+    if (!broker) return
+    const dest = returnUrl.startsWith('/') && !returnUrl.startsWith('//') ? returnUrl : '/'
+    const checkUrl =
+      `${broker}/edge/sso/check` +
+      `?target=${encodeURIComponent(window.location.origin)}` +
+      `&returnTo=${encodeURIComponent(dest)}`
+    window.location.assign(checkUrl)
+  }, [checkedEdge, authState?.loading, authState?.user, authState?.edgeBrokerUrl, returnUrl])
+
   const finishAuth = (resData) => {
     if (rememberMe && email) localStorage.setItem(SAVED_EMAIL_KEY, email.trim())
     else localStorage.removeItem(SAVED_EMAIL_KEY)
@@ -113,11 +128,25 @@ export default function LoginPage({ onLoggedIn }) {
     if (onLoggedIn) onLoggedIn(resData.user)
     if (returnUrl.startsWith('/oauth/')) {
       window.location.assign(returnUrl)
-    } else if (resData.user?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')) {
-      navigate(returnUrl.startsWith('/') ? returnUrl : '/', { replace: true })
-    } else {
-      navigate(returnUrl.startsWith('/privacy-consent') || returnUrl.startsWith('/identity-hub') || returnUrl.startsWith('/portal') ? returnUrl : '/privacy-consent', { replace: true })
+      return
     }
+    const isAdmin = resData.user?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
+    const destPath = isAdmin
+      ? (returnUrl.startsWith('/') ? returnUrl : '/')
+      : (returnUrl.startsWith('/privacy-consent') || returnUrl.startsWith('/identity-hub') || returnUrl.startsWith('/portal') ? returnUrl : '/privacy-consent')
+
+    // Establish central Cloudflare Edge SSO cookie immediately so all 39 child apps get 0-click instant login!
+    if (resData.edgeTicket && resData.edgeBrokerUrl) {
+      try { sessionStorage.setItem('vc_edge_synced_sid', String(resData.user?.sessionId || '1')) } catch {}
+      const fullReturn = `${window.location.origin}${destPath}`
+      const establishUrl =
+        `${resData.edgeBrokerUrl}/edge/sso/establish` +
+        `?ticket=${encodeURIComponent(resData.edgeTicket)}` +
+        `&returnTo=${encodeURIComponent(fullReturn)}`
+      window.location.assign(establishUrl)
+      return
+    }
+    navigate(destPath, { replace: true })
   }
 
   const submit = async (e) => {

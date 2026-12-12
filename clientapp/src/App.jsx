@@ -149,9 +149,14 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
   }
 
   const doLogout = async () => {
-    await authApi.logout().catch(() => {})
+    try { sessionStorage.removeItem('vc_edge_synced_sid') } catch {}
+    const res = await authApi.logout().catch(() => null)
     onLogout()
-    navigate('/login', { replace: true })
+    if (res?.data?.edgeLogoutUrl) {
+      window.location.assign(res.data.edgeLogoutUrl)
+      return
+    }
+    navigate('/login?checked=1', { replace: true })
   }
 
   return (
@@ -507,14 +512,18 @@ export default function App() {
 function AppInner() {
   const { t } = useVinaI18n()
   const navigate = useNavigate()
-  const [authState, setAuthState] = useState({ loading: true, user: null })
+  const [authState, setAuthState] = useState({ loading: true, user: null, edgeBrokerUrl: '' })
   const [exporting, setExporting] = useState('')
   const [exportErr, setExportErr] = useState('')
 
   const refreshMe = () => {
     authApi.me()
-      .then((r) => setAuthState({ loading: false, user: r.data?.authenticated ? r.data.user : null }))
-      .catch(() => setAuthState({ loading: false, user: null }))
+      .then((r) => setAuthState({
+        loading: false,
+        user: r.data?.authenticated ? r.data.user : null,
+        edgeBrokerUrl: r.data?.edgeBrokerUrl || ''
+      }))
+      .catch(() => setAuthState({ loading: false, user: null, edgeBrokerUrl: '' }))
   }
 
   useEffect(() => {
@@ -526,6 +535,26 @@ function AppInner() {
   useEffect(() => {
     refreshMe()
   }, [])
+
+  // Auto-sync existing MiniSSO browser sessions to Cloudflare Edge SSO Broker once per sessionId
+  useEffect(() => {
+    const sid = authState.user?.sessionId
+    if (authState.loading || !sid || !authState.edgeBrokerUrl) return
+    try {
+      const key = 'vc_edge_synced_sid'
+      if (sessionStorage.getItem(key) === String(sid)) return
+      sessionStorage.setItem(key, String(sid))
+    } catch {
+      return
+    }
+    authApi.edgeSync(window.location.href)
+      .then((r) => {
+        if (r.data?.establishUrl) {
+          window.location.assign(r.data.establishUrl)
+        }
+      })
+      .catch(() => {})
+  }, [authState.loading, authState.user?.sessionId, authState.edgeBrokerUrl])
 
   const triggerExport = async (type, scope = 'sso', fileBase = 'minisso-report') => {
     if (exporting) return
@@ -546,7 +575,7 @@ function AppInner() {
   return (
     <>
       <Routes>
-        <Route path="/login" element={<LoginPage onLoggedIn={(u) => { setAuthState({ loading: false, user: u }); refreshMe() }} />} />
+        <Route path="/login" element={<LoginPage authState={authState} onLoggedIn={(u) => { setAuthState((s) => ({ ...s, loading: false, user: u })); refreshMe() }} />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/oauth/consent" element={<ConsentPage />} />
         <Route path="/customer" element={<CustomerPortalPage authUser={authState.user} />} />
