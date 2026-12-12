@@ -271,29 +271,31 @@ export default function UserDetailPage({ mode = 'detail', currentUserEmail = '' 
       {/* Header & Action Bar */}
       <div className="card ws-header-card">
         <div className="ws-header-top" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0, flex: '1 1 360px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: '1 1 280px', flexWrap: 'wrap' }}>
               <Link to="/users" className="btn gray sm" style={{ ...ib, flex: 'none' }}>
                 <ArrowLeft size={15} /> Quay lại danh sách
               </Link>
-              {isCreate ? (
-                <div style={{ width: 44, height: 44, borderRadius: 12, background: '#e6f4ec', color: BRAND, display: 'grid', placeItems: 'center', flex: 'none' }}>
-                  <UserPlus size={22} />
-                </div>
-              ) : (
-                <VinaAvatar src={u.avatarUrl} name={u.fullName || u.email} size={46} />
-              )}
-              <div style={{ minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <h1 style={{ margin: 0, fontSize: 20 }}>
-                    {isCreate ? 'Tạo tài khoản định danh mới' : (u.fullName || u.email)}
-                  </h1>
-                  <StatusPill label={statusLabel} tone={statusTone} />
-                </div>
-                <div className="muted mono" style={{ fontSize: 12.5, marginTop: 2, overflowWrap: 'anywhere' }}>
-                  {isCreate
-                    ? 'Cấp tài khoản SSO tập trung kèm phân quyền & tổ chức'
-                    : `${u.email}${u.employeeCode ? ` · Mã NV: ${u.employeeCode}` : ''}${u.orgUnitName ? ` · ${u.orgUnitName}` : ''}`}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: '1 1 220px' }}>
+                {isCreate ? (
+                  <div style={{ width: 44, height: 44, borderRadius: 12, background: '#e6f4ec', color: BRAND, display: 'grid', placeItems: 'center', flex: 'none' }}>
+                    <UserPlus size={22} />
+                  </div>
+                ) : (
+                  <VinaAvatar src={u.avatarUrl} name={u.fullName || u.email} size={46} />
+                )}
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <h1 style={{ margin: 0, fontSize: 20 }}>
+                      {isCreate ? 'Tạo tài khoản định danh mới' : (u.fullName || u.email)}
+                    </h1>
+                    <StatusPill label={statusLabel} tone={statusTone} />
+                  </div>
+                  <div className="muted mono" style={{ fontSize: 12.5, marginTop: 2, overflowWrap: 'anywhere' }}>
+                    {isCreate
+                      ? 'Cấp tài khoản SSO tập trung kèm phân quyền & tổ chức'
+                      : `${u.email}${u.employeeCode ? ` · Mã NV: ${u.employeeCode}` : ''}${u.orgUnitName ? ` · ${u.orgUnitName}` : ''}`}
+                  </div>
                 </div>
               </div>
             </div>
