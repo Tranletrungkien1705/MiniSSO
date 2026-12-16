@@ -6,6 +6,7 @@ namespace MiniSSO.Data;
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
     public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<UserAppGrant> UserAppGrants => Set<UserAppGrant>();
     public DbSet<UserConsentRecord> UserConsents => Set<UserConsentRecord>();
     public DbSet<UserMfaSetting> UserMfaSettings => Set<UserMfaSetting>();
     public DbSet<UserRecoveryCode> UserRecoveryCodes => Set<UserRecoveryCode>();
@@ -39,6 +40,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             e.HasIndex(x => x.Email).IsUnique();
             e.Ignore(x => x.RoleList);
+        });
+        b.Entity<UserAppGrant>(e =>
+        {
+            e.HasIndex(x => new { x.UserId, x.AppCode }).IsUnique();
+            e.HasIndex(x => x.UserId);
         });
         b.Entity<UserConsentRecord>(e =>
         {

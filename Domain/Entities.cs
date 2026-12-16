@@ -27,6 +27,17 @@ public class AppUser
         : Roles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
 
+/// <summary>Phân quyền cô lập theo từng hệ thống (AppCode) cho từng người dùng — nhúng vào claim app_access của JWT.</summary>
+public class UserAppGrant
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public string AppCode { get; set; } = "";   // Chuẩn hóa không dấu gạch, chữ hoa: MINIDMS, MINIPROMO, MINIHR...
+    public bool IsActive { get; set; } = true;
+    public string GrantedBy { get; set; } = "system";
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
 /// <summary>Hồ sơ đồng thuận dữ liệu cá nhân 2 mức theo NĐ 13/2023/NĐ-CP.</summary>
 public class UserConsentRecord
 {

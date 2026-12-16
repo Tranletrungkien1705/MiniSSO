@@ -65,9 +65,27 @@ public sealed class SigningKeyStore
     public static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }
 
-public sealed class TokenService(SigningKeyStore keys)
+public sealed class TokenService(SigningKeyStore keys, AppDbContext db)
 {
     public const int AccessMinutes = 4320, DefaultClientAccessMinutes = 480, RefreshDays = 30; // 72 giờ (3 ngày) SPA Access Token, mặc định 480 phút cho OAuth Client + 30 ngày Refresh Token
+
+    private List<string> ResolveAppAccess(AppUser u)
+    {
+        if (u.RoleList.Any(r => r.Equals("Admin", StringComparison.OrdinalIgnoreCase) || r.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)))
+            return ["ALL"];
+        try
+        {
+            return db.UserAppGrants.AsNoTracking()
+                .Where(g => g.UserId == u.Id && g.IsActive)
+                .Select(g => g.AppCode)
+                .Distinct()
+                .ToList();
+        }
+        catch
+        {
+            return [];
+        }
+    }
 
     private SigningCredentials Creds() =>
         new(keys.GetSecurityKey(), SecurityAlgorithms.RsaSha256);
@@ -102,6 +120,10 @@ public sealed class TokenService(SigningKeyStore keys)
         {
             claims.Add(new Claim("role", r));
         }
+        foreach (var appCode in ResolveAppAccess(u))
+        {
+            claims.Add(new Claim("app_access", appCode));
+        }
         var effectiveMinutes = ttlMinutes.HasValue
             ? (ttlMinutes.Value > 0 ? ttlMinutes.Value : DefaultClientAccessMinutes)
             : AccessMinutes;
@@ -125,6 +147,7 @@ public sealed class TokenService(SigningKeyStore keys)
         if (sessionId.HasValue) claims.Add(new Claim("sid", sessionId.Value.ToString()));
         if (!string.IsNullOrEmpty(u.Tenant)) claims.Add(new Claim("tenant", u.Tenant));
         foreach (var r in u.RoleList) claims.Add(new Claim("role", r));
+        foreach (var appCode in ResolveAppAccess(u)) claims.Add(new Claim("app_access", appCode));
         var effectiveMinutes = ttlMinutes.HasValue
             ? (ttlMinutes.Value > 0 ? ttlMinutes.Value : DefaultClientAccessMinutes)
             : AccessMinutes;

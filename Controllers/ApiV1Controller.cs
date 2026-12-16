@@ -279,6 +279,60 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         return Ok(new { ok = true });
     }
 
+    [HttpGet("users/{id:guid}/app-access")]
+    public async Task<IActionResult> GetUserAppAccess(Guid id)
+    {
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id);
+        if (user == null) return NotFound(new { error = "Không tìm thấy người dùng." });
+        var grants = await db.UserAppGrants.AsNoTracking()
+            .Where(g => g.UserId == id && g.IsActive)
+            .OrderBy(g => g.AppCode)
+            .Select(g => new { g.AppCode, g.GrantedBy, g.UpdatedAtUtc })
+            .ToListAsync();
+        return Ok(new
+        {
+            userId = user.Id,
+            email = user.Email,
+            roles = user.RoleList,
+            appCodes = grants.Select(g => g.AppCode).ToArray(),
+            grants
+        });
+    }
+
+    public sealed record UpdateUserAppAccessReq(string[]? AppCodes);
+
+    [HttpPut("users/{id:guid}/app-access")]
+    public async Task<IActionResult> PutUserAppAccess(Guid id, [FromBody] UpdateUserAppAccessReq? req)
+    {
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id);
+        if (user == null) return NotFound(new { error = "Không tìm thấy người dùng." });
+        var normalized = (req?.AppCodes ?? [])
+            .Select(c => VinaCore.Core.Security.VinaScreenRbacEndpoints.NormalizeAppCode(c))
+            .Where(c => c.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var existing = await db.UserAppGrants.Where(g => g.UserId == id).ToListAsync();
+        db.UserAppGrants.RemoveRange(existing);
+        var actor = User.FindFirst("email")?.Value ?? User.Identity?.Name ?? "admin";
+        var now = DateTime.UtcNow;
+        foreach (var code in normalized)
+        {
+            db.UserAppGrants.Add(new UserAppGrant
+            {
+                UserId = id,
+                AppCode = code,
+                IsActive = true,
+                GrantedBy = actor,
+                UpdatedAtUtc = now
+            });
+        }
+        audit.Add("ADMIN_APP_ACCESS_UPDATED", "UserAppGrant", id.ToString(), "INFO",
+            $"Cập nhật quyền AppCode cho {user.Email}: [{string.Join(", ", normalized)}].", user.Id, user.Email);
+        await db.SaveChangesAsync();
+        return Ok(new { ok = true, userId = id, email = user.Email, appCodes = normalized });
+    }
+
     // ── Clients CRUD (Tìm kiếm + Lọc + Phân trang + Rotate Secret) ─────────────
     [HttpGet("clients")]
     public async Task<IActionResult> Clients(
