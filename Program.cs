@@ -115,7 +115,7 @@ builder.Services.AddCors(o =>
             if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
             var host = u.Host.ToLowerInvariant();
             if (host is "localhost" or "127.0.0.1") return true;
-            if (host.EndsWith(".onrender.com") || host.EndsWith(".pages.dev") || host.EndsWith(".github.io")) return true;
+            if (host.EndsWith(".onrender.com") || host.EndsWith(".pages.dev") || host.EndsWith(".github.io") || host.EndsWith(".vercel.app")) return true;
             var extra = Environment.GetEnvironmentVariable("CORS_ORIGINS");
             if (!string.IsNullOrWhiteSpace(extra))
             {

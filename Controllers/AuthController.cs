@@ -671,7 +671,7 @@ public class AuthController(
     }
 
     private static readonly System.Text.RegularExpressions.Regex AllowedVinaRenderHostRegex =
-        new(@"^(mini[a-z0-9-]+|qinvoicelite|macroflowatlas|dropshipopsvn|personalopshub)(-[a-z0-9]+)?\.onrender\.com$",
+        new(@"^(mini[a-z0-9-]+|qinvoicelite|macroflowatlas|dropshipopsvn|personalopshub|vinacore-[a-z0-9-]+)(-[a-z0-9-]+)?\.(onrender\.com|vercel\.app)$",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
     private async Task<bool> IsAllowedHandoffOriginAsync(string? rawOrigin)
