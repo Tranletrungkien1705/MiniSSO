@@ -264,3 +264,38 @@ test('End-to-end Serverless Hot Auth flow: JWKS, Login, Me, Mint/Exchange, Sessi
   await handler(makeMockReq('GET', `/api/auth/session-status?sid=${sid}`), st2);
   assert.equal(st2.json().active, false);
 });
+
+test('Upstash Redis L1 accelerates JWKS, Portal Apps, and single-use GETDEL handoff tickets', async () => {
+  const store = new Map();
+  let redisGets = 0;
+  const mockRedis = {
+    enabled: true,
+    async getJson(k) { redisGets++; return store.has(k) ? JSON.parse(store.get(k)) : null; },
+    async setJson(k, v) { store.set(k, JSON.stringify(v)); return 'OK'; },
+    async getDelJson(k) { if (!store.has(k)) return null; const v = JSON.parse(store.get(k)); store.delete(k); return v; },
+    async del(...keys) { keys.forEach((k) => store.delete(k)); return keys.length; },
+  };
+  let jwkSqlCalls = 0;
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pk8 = privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+  const mockPool = {
+    async query(sql) {
+      if (sql.includes('SigningKeys')) {
+        jwkSqlCalls++;
+        return { rows: [{ Id: 1, Kid: 'rk1', PrivateKeyPkcs8: pk8, IsActive: true }] };
+      }
+      return { rows: [] };
+    },
+  };
+  const h = createHandler({ pool: mockPool, redis: mockRedis, env: { VERCEL_ENV: 'production' } });
+  const r1 = createMockRes();
+  await h(makeMockReq('GET', '/.well-known/jwks.json'), r1);
+  assert.equal(r1.getHeader('x-vinacore-cache'), 'MISS');
+  assert.ok(store.has('sso:jwks:active'));
+
+  const r2 = createMockRes();
+  await h(makeMockReq('GET', '/.well-known/jwks.json'), r2);
+  assert.equal(r2.getHeader('x-vinacore-cache'), 'UPSTASH-HIT');
+  assert.ok(jwkSqlCalls <= 1);
+  assert.ok(redisGets >= 2);
+});

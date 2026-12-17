@@ -8,6 +8,7 @@
  */
 
 import crypto from 'node:crypto';
+import { createUpstashClient } from './upstashRedis.mjs';
 
 const SCHEMA = 'minisso';
 const DEFAULT_RENDER_SSO = 'https://minisso-pw2f.onrender.com';
@@ -362,6 +363,7 @@ async function readFormOrJsonBody(req) {
 
 export function createHandler(deps = {}) {
   const env = deps.env || process.env;
+  const redis = deps.redis || createUpstashClient(env, deps.fetchImpl);
 
   async function getPool() {
     if (deps.pool) return deps.pool;
@@ -605,9 +607,17 @@ export function createHandler(deps = {}) {
   }
 
   async function mintTicket(pool, kind, userId, sessionId, targetOrigin, ttlSec = 60) {
-    await ensureHandoffTable(pool);
     const ticket = `${kind === 'mfa' ? 'vcmfa_' : 'vcht_'}${newOpaque()}`;
     const normalized = new URL(targetOrigin).origin.replace(/\/+$/, '');
+    if (redis.enabled) {
+      const saved = await redis.setJson(
+        `sso:ticket:${kind}:${ticket}`,
+        { ticket_id: ticket, ticket_kind: kind, user_id: userId, session_id: sessionId || null, target_origin: normalized },
+        ttlSec
+      );
+      if (saved) return { ticket, normalizedOrigin: normalized };
+    }
+    await ensureHandoffTable(pool);
     const exp = new Date(Date.now() + ttlSec * 1000);
     await pool.query(`DELETE FROM ${SCHEMA}."EdgeHandoffTickets" WHERE expires_at_utc < now() - interval '5 minutes'`);
     await pool.query(
@@ -620,10 +630,15 @@ export function createHandler(deps = {}) {
 
   async function consumeTicket(pool, kind, ticket) {
     if (!ticket) return null;
+    const clean = ticket.trim();
+    if (redis.enabled) {
+      const fromRedis = await redis.getDelJson(`sso:ticket:${kind}:${clean}`);
+      if (fromRedis && fromRedis.ticket_kind === kind) return fromRedis;
+    }
     await ensureHandoffTable(pool);
     const { rows } = await pool.query(
       `DELETE FROM ${SCHEMA}."EdgeHandoffTickets" WHERE ticket_id = $1 AND ticket_kind = $2 RETURNING *`,
-      [ticket.trim(), kind]
+      [clean, kind]
     );
     const row = rows[0];
     if (!row) return null;
@@ -757,6 +772,9 @@ export function createHandler(deps = {}) {
 
   async function revokeSessionAndTokens(pool, sessionId, reason) {
     if (!sessionId) return;
+    if (redis.enabled) {
+      await redis.setJson(`sso:sess:${sessionId}`, { active: false, reason }, 300);
+    }
     await pool.query(
       `UPDATE ${SCHEMA}."UserSessions" SET "IsActive" = false, "RevokedAt" = now(), "RevokedReason" = $2 WHERE "Id" = $1 AND "IsActive" = true`,
       [sessionId, reason]
@@ -855,8 +873,14 @@ export function createHandler(deps = {}) {
       }
 
       if (route === 'jwks' || pathname === '/.well-known/jwks.json') {
+        if (redis.enabled) {
+          const cachedJwk = await redis.getJson('sso:jwks:active');
+          if (cachedJwk?.keys) return sendJson(res, 200, cachedJwk, { 'Cache-Control': 'public, max-age=300', 'X-VinaCore-Cache': 'UPSTASH-HIT' });
+        }
         const ks = await getActiveSigningKey(pool);
-        return sendJson(res, 200, { keys: [ks.jwk] }, { 'Cache-Control': 'public, max-age=300' });
+        const body = { keys: [ks.jwk] };
+        if (redis.enabled) await redis.setJson('sso:jwks:active', body, 300);
+        return sendJson(res, 200, body, { 'Cache-Control': 'public, max-age=300', 'X-VinaCore-Cache': 'MISS' });
       }
 
       // 2. Login + MFA
@@ -1025,16 +1049,28 @@ export function createHandler(deps = {}) {
           }
         }
         if (resolvedSid) {
+          if (redis.enabled && !rth) {
+            const cachedSess = await redis.getJson(`sso:sess:${resolvedSid}`);
+            if (cachedSess && typeof cachedSess.active === 'boolean') {
+              return sendJson(res, 200, cachedSess, { 'X-VinaCore-Cache': 'UPSTASH-HIT' });
+            }
+          }
           const { rows: sRows } = await pool.query(`SELECT "IsActive", "RevokedAt", "ExpiresAt" FROM ${SCHEMA}."UserSessions" WHERE "Id" = $1 LIMIT 1`, [resolvedSid]);
           const s = sRows[0];
           if (!s || !s.IsActive || s.RevokedAt != null || new Date(s.ExpiresAt).getTime() <= now) {
-            return sendJson(res, 200, { active: false, reason: 'session_revoked' });
+            const dead = { active: false, reason: 'session_revoked' };
+            if (redis.enabled) await redis.setJson(`sso:sess:${resolvedSid}`, dead, 300);
+            return sendJson(res, 200, dead);
           }
           const { rows: sessTokens } = await pool.query(`SELECT "Revoked", "ExpiresAt" FROM ${SCHEMA}."RefreshTokens" WHERE "SessionId" = $1`, [resolvedSid]);
           if (sessTokens.length > 0 && !sessTokens.some((t) => !t.Revoked && new Date(t.ExpiresAt).getTime() > now)) {
-            return sendJson(res, 200, { active: false, reason: 'refresh_token_revoked_or_expired' });
+            const deadRt = { active: false, reason: 'refresh_token_revoked_or_expired' };
+            if (redis.enabled) await redis.setJson(`sso:sess:${resolvedSid}`, deadRt, 300);
+            return sendJson(res, 200, deadRt);
           }
-          return sendJson(res, 200, { active: true });
+          const okRes = { active: true };
+          if (redis.enabled) await redis.setJson(`sso:sess:${resolvedSid}`, okRes, 15);
+          return sendJson(res, 200, okRes);
         }
         if (uid) {
           const { rows: sAny } = await pool.query(
@@ -1381,9 +1417,14 @@ export function createHandler(deps = {}) {
         return sendJson(res, 400, { error: 'unsupported_grant_type' });
       }
 
-      // 7. Portal Apps + Notifications (no Render wake needed on Portal load!)
+      // 7. Portal Apps + Notifications (Upstash Redis L1 + Neon PG, no Render wake needed on Portal load!)
       if (route === 'portal-apps' || pathname === '/api/v1/portal/apps') {
         const scopeFilter = String(query.scope || '').trim().toLowerCase();
+        const cacheKey = `sso:portal:apps:${scopeFilter || 'all'}`;
+        if (redis.enabled) {
+          const hit = await redis.getJson(cacheKey);
+          if (Array.isArray(hit)) return sendJson(res, 200, hit, { 'X-VinaCore-Cache': 'UPSTASH-HIT' });
+        }
         const { rows } = await pool.query(
           `SELECT * FROM ${SCHEMA}."EcosystemApps" WHERE "IsActive" = true ORDER BY "SortOrder" ASC, "Name" ASC`
         );
@@ -1392,32 +1433,30 @@ export function createHandler(deps = {}) {
           const ps = String(a.PortalScope || 'Internal').toLowerCase();
           return scopeFilter === 'customer' ? ps === 'customer' || ps === 'both' : ps === 'internal' || ps === 'both';
         });
-        return sendJson(
-          res,
-          200,
-          filtered.map((a) => {
-            const vercelUrl = buildVercelAppUrl(a.Slug, a.Url);
-            const renderUrl = String(a.Url || '').replace(/\/+$/, '');
-            const useRender = String(a.LastHealthStatus || '') === 'FallbackRender';
-            return {
-              id: a.Id,
-              slug: a.Slug,
-              name: a.Name,
-              cat: a.Cat,
-              catLabel: a.CatLabel,
-              url: useRender && renderUrl ? renderUrl : vercelUrl,
-              vercelUrl,
-              renderUrl,
-              preferredHost: useRender && renderUrl ? 'render' : 'vercel',
-              healthPath: a.HealthPath,
-              description: a.Description,
-              portalScope: a.PortalScope,
-              lastHealthStatus: a.LastHealthStatus,
-              lastLatencyMs: a.LastLatencyMs,
-              lastCheckedAt: a.LastCheckedAt,
-            };
-          })
-        );
+        const mapped = filtered.map((a) => {
+          const vercelUrl = buildVercelAppUrl(a.Slug, a.Url);
+          const renderUrl = String(a.Url || '').replace(/\/+$/, '');
+          const useRender = String(a.LastHealthStatus || '') === 'FallbackRender';
+          return {
+            id: a.Id,
+            slug: a.Slug,
+            name: a.Name,
+            cat: a.Cat,
+            catLabel: a.CatLabel,
+            url: useRender && renderUrl ? renderUrl : vercelUrl,
+            vercelUrl,
+            renderUrl,
+            preferredHost: useRender && renderUrl ? 'render' : 'vercel',
+            healthPath: a.HealthPath,
+            description: a.Description,
+            portalScope: a.PortalScope,
+            lastHealthStatus: a.LastHealthStatus,
+            lastLatencyMs: a.LastLatencyMs,
+            lastCheckedAt: a.LastCheckedAt,
+          };
+        });
+        if (redis.enabled) await redis.setJson(cacheKey, mapped, 120);
+        return sendJson(res, 200, mapped, { 'X-VinaCore-Cache': 'MISS' });
       }
 
       if (route === 'notifications-feed' || pathname === '/api/v1/notifications/feed') {
