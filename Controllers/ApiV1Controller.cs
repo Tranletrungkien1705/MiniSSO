@@ -44,7 +44,9 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             await db.Tenants.CountAsync(t => t.IsActive),
             await db.OAuthScopes.CountAsync(s => s.IsActive),
             await db.EcosystemApps.CountAsync(a => a.IsActive),
-            await db.OrgUnits.CountAsync(o => o.LifecycleState != "Dissolved"));
+            await db.OrgUnits.CountAsync(o => o.LifecycleState != "Dissolved"),
+            await db.OrgNetworks.CountAsync(n => n.Status == "Active"),
+            await db.OrgUnits.CountAsync(o => o.LifecycleState != "Dissolved" && o.OrgType != "PhongBan"));
         await cache.SetAsync(key, dto, TimeSpan.FromSeconds(15));
         Response.Headers["X-Cache"] = "MISS";
         return Ok(dto);
@@ -1533,7 +1535,9 @@ public record DashDto(
     int TenantsCount = 0,
     int ScopesCount = 0,
     int EcosystemAppsCount = 39,
-    int OrgUnitsCount = 0);
+    int OrgUnitsCount = 0,
+    int OrgNetworksCount = 0,
+    int LegalOrgsCount = 0);
 
 public class TenantReq
 {

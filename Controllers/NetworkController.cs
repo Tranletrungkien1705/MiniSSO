@@ -29,10 +29,32 @@ public class NetworkController(AppDbContext db, ScopeService scope, AuditService
         var q = db.OrgNetworks.AsNoTracking().AsQueryable();
         if (level != "ALL") { var nid = me?.NetworkId; q = q.Where(n => n.Id == nid); }
         var list = await q.OrderBy(n => n.Code).ToListAsync();
-        var orgCnt = await db.OrgUnits.AsNoTracking().Where(o => o.NetworkId != null).GroupBy(o => o.NetworkId).Select(g => new { g.Key, c = g.Count() }).ToDictionaryAsync(x => x.Key!.Value, x => x.c);
+        var orgStats = await db.OrgUnits.AsNoTracking()
+            .Where(o => o.NetworkId != null)
+            .GroupBy(o => o.NetworkId!.Value)
+            .Select(g => new
+            {
+                NetworkId = g.Key,
+                Total = g.Count(),
+                Legal = g.Count(o => o.LifecycleState != "Dissolved" && o.OrgType != "PhongBan"),
+                Depts = g.Count(o => o.LifecycleState != "Dissolved" && o.OrgType == "PhongBan")
+            })
+            .ToDictionaryAsync(x => x.NetworkId);
         var userCnt = await db.Users.AsNoTracking().Where(u => u.NetworkId != null).GroupBy(u => u.NetworkId).Select(g => new { g.Key, c = g.Count() }).ToDictionaryAsync(x => x.Key!.Value, x => x.c);
         var relCnt = await db.OrgRelationships.AsNoTracking().GroupBy(r => r.NetworkId).Select(g => new { g.Key, c = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.c);
-        return Ok(list.Select(n => new { n.Id, n.Code, n.Name, n.Description, n.Status, n.CreatedAtUtc, orgCount = orgCnt.GetValueOrDefault(n.Id), userCount = userCnt.GetValueOrDefault(n.Id), relationCount = relCnt.GetValueOrDefault(n.Id) }));
+        return Ok(list.Select(n =>
+        {
+            orgStats.TryGetValue(n.Id, out var st);
+            return new
+            {
+                n.Id, n.Code, n.Name, n.Description, n.Status, n.CreatedAtUtc,
+                orgCount = st?.Total ?? 0,
+                legalOrgCount = st?.Legal ?? 0,
+                departmentCount = st?.Depts ?? 0,
+                userCount = userCnt.GetValueOrDefault(n.Id),
+                relationCount = relCnt.GetValueOrDefault(n.Id)
+            };
+        }));
     }
 
     [HttpPost("api/org-chart/networks"), Authorize(Roles = AdminRoles)]
@@ -44,6 +66,19 @@ public class NetworkController(AppDbContext db, ScopeService scope, AuditService
         var n = new OrgNetwork { Code = code, Name = r.Name.Trim(), Description = r.Description, Status = r.Status is "Inactive" ? "Inactive" : "Active" };
         db.OrgNetworks.Add(n);
         audit.Add("NETWORK_CREATED", "OrgNetwork", n.Id.ToString(), "INFO", $"Tạo mạng lưới {n.Code} - {n.Name}.");
+        await db.SaveChangesAsync();
+        return Ok(n);
+    }
+
+    [HttpPut("api/org-chart/networks/{id:guid}"), Authorize(Roles = AdminRoles)]
+    public async Task<IActionResult> UpdateNetwork(Guid id, [FromBody] NetworkReq r)
+    {
+        var n = await db.OrgNetworks.FindAsync(id);
+        if (n == null) return NotFound(new { error = "Không tìm thấy mạng lưới." });
+        if (!string.IsNullOrWhiteSpace(r.Name)) n.Name = r.Name.Trim();
+        if (r.Description != null) n.Description = r.Description.Trim();
+        if (r.Status is "Active" or "Inactive") n.Status = r.Status;
+        audit.Add("NETWORK_UPDATED", "OrgNetwork", n.Id.ToString(), "INFO", $"Cập nhật mạng lưới {n.Code} - {n.Name}.");
         await db.SaveChangesAsync();
         return Ok(n);
     }
@@ -191,7 +226,14 @@ public class NetworkController(AppDbContext db, ScopeService scope, AuditService
 
     /// <summary>Danh sách tài khoản theo phạm vi: Admin hệ thống = tất cả; Admin Network/Công ty = trong phạm vi; User = chính mình.</summary>
     [HttpGet("api/rbac/users")]
-    public async Task<IActionResult> ScopedUsers([FromQuery] string? q, [FromQuery] string? status, [FromQuery] string? tenant, [FromQuery] int page = 1, [FromQuery] int pageSize = 15)
+    public async Task<IActionResult> ScopedUsers(
+        [FromQuery] string? q,
+        [FromQuery] string? status,
+        [FromQuery] string? tenant,
+        [FromQuery] Guid? networkId = null,
+        [FromQuery] Guid? orgUnitId = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 15)
     {
         var me = await scope.MeAsync(User);
         if (me == null) return Unauthorized();
@@ -200,12 +242,14 @@ public class NetworkController(AppDbContext db, ScopeService scope, AuditService
         if (!string.IsNullOrWhiteSpace(q))
         {
             var t = q.Trim().ToLowerInvariant();
-            query = query.Where(u => u.Email.ToLower().Contains(t) || u.FullName.ToLower().Contains(t) || u.Roles.ToLower().Contains(t) || (u.Tenant != null && u.Tenant.ToLower().Contains(t)));
+            query = query.Where(u => u.Email.ToLower().Contains(t) || u.FullName.ToLower().Contains(t) || u.Roles.ToLower().Contains(t) || (u.Tenant != null && u.Tenant.ToLower().Contains(t)) || (u.JobTitle != null && u.JobTitle.ToLower().Contains(t)) || (u.EmployeeCode != null && u.EmployeeCode.ToLower().Contains(t)));
         }
         if (string.Equals(status, "active", StringComparison.OrdinalIgnoreCase)) query = query.Where(u => u.IsActive);
         else if (string.Equals(status, "inactive", StringComparison.OrdinalIgnoreCase)) query = query.Where(u => !u.IsActive);
         else if (string.Equals(status, "locked", StringComparison.OrdinalIgnoreCase)) query = query.Where(u => u.LockoutEndUtc != null && u.LockoutEndUtc > DateTime.UtcNow);
         if (!string.IsNullOrWhiteSpace(tenant)) query = query.Where(u => u.Tenant == tenant.Trim());
+        if (networkId.HasValue && networkId.Value != Guid.Empty) query = query.Where(u => u.NetworkId == networkId.Value);
+        if (orgUnitId.HasValue && orgUnitId.Value != Guid.Empty) query = query.Where(u => u.OrgUnitId == orgUnitId.Value);
 
         page = Math.Max(1, page);
         pageSize = pageSize is 15 or 25 or 50 ? pageSize : 15;

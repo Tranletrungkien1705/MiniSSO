@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, Eye, EyeOff, KeyRound, Loader2, Lock, LogIn, Mail, ShieldCheck, Fingerprint, Scale, X } from 'lucide-react'
 import { authApi } from '../api'
 import { Flash } from '../components/Ui'
-import { VinaLanguageSwitcher, useVinaI18n, detectCurrentVinaAppSlug, lazyPrewarmRenderApp } from '../vinacore-ui/index.js'
+import { VinaLanguageSwitcher, VinaEffectsBackdrop, VinaLedMatrixTicker, useVinaI18n, detectCurrentVinaAppSlug, lazyPrewarmRenderApp } from '../vinacore-ui/index.js'
 
 const SAVED_EMAIL_KEY = 'minisso_remember_email'
 
@@ -68,11 +68,12 @@ export function AuthBrandPanel() {
   ]
   return (
     <aside className="as-brand">
-      <div className="as-logo">
+      <VinaEffectsBackdrop preset="vanta-net" mode="contained" />
+      <div className="as-logo" style={{ position: 'relative', zIndex: 1 }}>
         <span className="as-logo-ic"><ShieldCheck size={26} /></span>
         <span>Mini<span style={{ opacity: .8 }}>SSO</span></span>
       </div>
-      <div className="as-hero">
+      <div className="as-hero" style={{ position: 'relative', zIndex: 1 }}>
         <h2 className="as-tag">{t('auth.brand.tagline', 'Đăng nhập một lần, truy cập mọi ứng dụng VinaCore')}</h2>
         <p className="as-sub">{t('auth.brand.sub', 'Nền tảng định danh tập trung cho 39 ứng dụng trong hệ sinh thái.')}</p>
         {feats.map(({ Icon, k, title, desc }) => (
@@ -81,6 +82,12 @@ export function AuthBrandPanel() {
             <div><b>{title}</b><span>{desc}</span></div>
           </div>
         ))}
+        <div style={{ marginTop: 14 }}>
+          <VinaLedMatrixTicker
+            badge="SSO"
+            text="MINISSO RS256 OIDC  |  HANDOFF 60S  |  DONG BO 40 APPS  |  TUAN THU ND 13/2023"
+          />
+        </div>
       </div>
       <div className="as-foot">© VinaCore · {t('auth.brand.footer', 'Bảo mật cấp doanh nghiệp')}</div>
     </aside>

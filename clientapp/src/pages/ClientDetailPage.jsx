@@ -186,7 +186,7 @@ export default function ClientDetailPage({ mode = 'detail' }) {
       <nav className="ws-breadcrumb" aria-label="Breadcrumb">
         <Link to="/">MiniSSO</Link>
         <ChevronRight size={14} />
-        <Link to="/clients">Mạng lưới & Ứng dụng kết nối</Link>
+        <Link to="/clients">Ứng dụng kết nối & Tenant OIDC</Link>
         <ChevronRight size={14} />
         <span className="ws-bc-current">{isCreate ? 'Đăng ký ứng dụng OIDC' : c.clientId}</span>
       </nav>

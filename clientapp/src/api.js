@@ -116,7 +116,7 @@ export const api = {
   auditLogs: (params) => req(`${base}/audit-logs${qs(params)}`),
 
   orgChart: (params) => req(`${base}/org-units/chart${qs(params)}`),
-  orgUnits: () => req(`${base}/org-units`),
+  orgUnits: (params) => req(`${base}/org-units${qs(params)}`),
   createOrgUnit: (b) => req(`${base}/org-units`, { method: 'POST', body: b }),
   updateOrgUnit: (id, b) => req(`${base}/org-units/${id}`, { method: 'PUT', body: b }),
   dissolveOrgUnit: (id, b) => req(`${base}/org-units/${id}/dissolve`, { method: 'POST', body: b }),
@@ -124,6 +124,7 @@ export const api = {
   scopedUsers: (params) => req(`/api/rbac/users${qs(params)}`),
   networks: () => req('/api/org-chart/networks'),
   createNetwork: (b) => req('/api/org-chart/networks', { method: 'POST', body: b }),
+  updateNetwork: (id, b) => req(`/api/org-chart/networks/${id}`, { method: 'PUT', body: b }),
   relationships: (params) => req(`/api/org-chart/relationships${qs(params)}`),
   createRelationship: (b) => req('/api/org-chart/relationships', { method: 'POST', body: b }),
   updateRelationship: (id, b) => req(`/api/org-chart/relationships/${id}`, { method: 'PUT', body: b }),

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Building2, ChevronLeft, ChevronRight, Copy, Eye, FilePenLine, History, Loader2, MoreVertical, Minus, Network, Plus, Printer, RotateCcw, Save, Search, SlidersHorizontal, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react'
+import { Building2, ChevronLeft, ChevronRight, Copy, Eye, FilePenLine, Globe2, History, Layers, Loader2, MoreVertical, Minus, Network, Plus, Printer, RotateCcw, Save, Search, SlidersHorizontal, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react'
 import { api } from '../api'
 import { Flash, Modal } from '../components/Ui'
 import { VinaAvatar, VinaImageUploader, useVinaI18n } from '../vinacore-ui/index.js'
@@ -14,7 +14,8 @@ const initials = (n) => (n || '?').trim().split(/\s+/).slice(-2).map((w) => w[0]
 const HEAD_STATE_FB = { Stable: 'Đương nhiệm', Concurrent: 'Kiêm nhiệm', Interim: 'Tạm quyền', Vacant: 'Khuyết' }
 const ORG_TYPE_FB = { TapDoan: 'Tập đoàn / Công ty mẹ', CongTyCon: 'Công ty con', ChiNhanh: 'Chi nhánh', DaiLy: 'Đại lý / Đối tác', PhongBan: 'Phòng ban / Khối' }
 const CHANGE_TYPE_FB = { ESTABLISH: 'Thành lập', RENAME: 'Đổi tên', REPARENT: 'Đổi cấp trên', CHANGE_HEAD: 'Đổi trưởng đơn vị', UPDATE_INFO: 'Cập nhật thông tin', MERGE: 'Sáp nhập', DISSOLVE: 'Giải thể' }
-const EMPTY = { code: '', name: '', shortName: '', legalName: '', orgType: 'PhongBan', networkId: '', taxCode: '', address: '', phone: '', email: '', website: '', representativeName: '', parentId: '', classification: 'STANDARD', seatCount: 0, headName: '', headJobTitle: '', headState: 'Vacant', costCenterCode: '', effectiveDate: today(), decisionNo: '', reason: '' }
+const EMPTY = { code: '', name: '', shortName: '', legalName: '', orgType: 'CongTyCon', networkId: '', taxCode: '', address: '', phone: '', email: '', website: '', representativeName: '', parentId: '', classification: 'STANDARD', seatCount: 0, headName: '', headJobTitle: '', headState: 'Vacant', costCenterCode: '', effectiveDate: today(), decisionNo: '', reason: '' }
+const EMPTY_NET = { code: '', name: '', description: '' }
 
 /** t() có thay thế biến {name}. */
 function useTt() {
@@ -30,6 +31,7 @@ function OrgCard({ node, isAdmin, zoomed, hl, onMenu, menuId, setMenuId }) {
   const tt = useTt()
   const tier = Math.min(node.orgLevel, 3)
   const dissolved = node.lifecycleState === 'Dissolved'
+  const isDept = node.isDepartment || node.orgType === 'PhongBan'
   const shown = node.members.slice(0, 5)
   const typeLbl = (k) => tt(`org.type.${k}`, ORG_TYPE_FB[k] || k)
   const items = [
@@ -41,20 +43,29 @@ function OrgCard({ node, isAdmin, zoomed, hl, onMenu, menuId, setMenuId }) {
     ['add', Plus, tt('org.m_add_child', 'Thêm đơn vị con'), isAdmin && !dissolved],
     ['dissolve', Trash2, tt('org.m_dissolve', 'Giải thể'), isAdmin && !dissolved, 'danger']
   ]
+  const borderColor = isDept ? '#64748b' : (TIER_COLOR[tier] || TIER_COLOR[3])
   return (
     <div className="oc-node">
-      <div id={`oc-${node.id}`} style={{ borderLeft: `4px solid ${TIER_COLOR[tier] || TIER_COLOR[3]}`, borderRadius: 10, boxShadow: '0 1px 3px rgba(15,23,42,.08)' }} onDoubleClick={() => onMenu('detail', node)} title={tt('org.dblclick_hint', 'Nhấp đúp để xem chi tiết')} className={`oc-card tier-${tier}${dissolved ? ' dissolved' : ''}${node.classification === 'FTE_PLAN' ? ' plan' : ''}${hl === node.id ? ' hl' : ''}`}>
+      <div id={`oc-${node.id}`} style={{ borderLeft: `4px solid ${borderColor}`, borderRadius: 10, boxShadow: '0 1px 3px rgba(15,23,42,.08)' }} onDoubleClick={() => onMenu('detail', node)} title={tt('org.dblclick_hint', 'Nhấp đúp để xem chi tiết')} className={`oc-card tier-${tier}${isDept ? ' dept' : ''}${dissolved ? ' dissolved' : ''}${node.classification === 'FTE_PLAN' ? ' plan' : ''}${hl === node.id ? ' hl' : ''}`}>
         <div className="oc-card-head">
-          {node.logoUrl ? <VinaAvatar src={node.logoUrl} name={node.name} size={30} shape="rounded" /> : <Building2 {...ICON} aria-hidden="true" style={{ flex: 'none', color: '#00703c' }} />}
+          {node.logoUrl ? <VinaAvatar src={node.logoUrl} name={node.name} size={30} shape="rounded" /> : <Building2 {...ICON} aria-hidden="true" style={{ flex: 'none', color: isDept ? '#475469' : '#00703c' }} />}
           <div style={{ minWidth: 0, flex: 1 }}>
             <Link to={`/org-chart/units/${node.id}`} className="oc-name" style={{ display: 'block', color: 'inherit' }} title={node.name}>{node.name}</Link>
             <div className="oc-code">
-              {node.code}
-              {node.orgType ? ` · ${typeLbl(node.orgType)}` : ''}
+              <span className="mono">{node.code}</span>
               {node.taxCode ? ` · ${tt('org.tax_short', 'MST')}: ${node.taxCode}` : ''}
-              {node.networkName ? ` · ${node.networkName}` : ''}
               {node.classification === 'FTE_PLAN' ? ` · ${tt('org.plan', 'Kế hoạch')}` : ''}
               {dissolved ? ` · ${tt('org.dissolved', 'Đã giải thể')}` : ''}
+            </div>
+            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+              <span className={`oc-type-pill${isDept ? ' dept' : ''}`}>
+                {node.orgType ? typeLbl(node.orgType) : (isDept ? 'Khối / Phòng ban' : 'Tổ chức / Pháp nhân')}
+              </span>
+              {node.networkName && (
+                <span className="oc-type-pill net" title={node.networkName}>
+                  {node.networkCode || node.networkName}
+                </span>
+              )}
             </div>
           </div>
           <div className="oc-menu-wrap">
@@ -79,7 +90,7 @@ function OrgCard({ node, isAdmin, zoomed, hl, onMenu, menuId, setMenuId }) {
           <span className={`oc-state ${node.headState}`}>{tt(`org.head_state.${node.headState}`, HEAD_STATE_FB[node.headState] || node.headState)}</span>
         </div>
         <button type="button" className="oc-presence" onClick={() => onMenu('users', node)} title={tt('org.m_users', 'Quản lý User đơn vị')}>
-          {shown.map((m) => <span key={m.id} className="oc-avatar sm" title={m.fullName}>{initials(m.fullName)}</span>)}
+          {shown.map((m) => <span key={m.id} className="oc-avatar sm" title={`${m.fullName}${m.jobTitle ? ` — ${m.jobTitle}` : ''}${m.roles ? ` (${m.roles})` : ''}`}>{initials(m.fullName)}</span>)}
           {node.members.length > shown.length && <span className="oc-avatar sm more">+{node.members.length - shown.length}</span>}
           {node.members.length === 0 && <span className="oc-muted">{tt('org.no_members', 'Chưa có thành viên')}</span>}
         </button>
@@ -124,7 +135,10 @@ export default function OrgChartFlexPage({ authUser }) {
   const [asOf, setAsOf] = useState(today())
   const [planned, setPlanned] = useState(true)
   const [dissolvedOn, setDissolvedOn] = useState(true)
-  const [data, setData] = useState({ units: [], unassigned: [] })
+  const [selectedNetworkId, setSelectedNetworkId] = useState('')
+  const [showDepartments, setShowDepartments] = useState(false)
+  const [data, setData] = useState({ units: [], unassigned: [], summary: { networkCount: 0, legalOrgCount: 0, departmentCount: 0, visibleUnitCount: 0, assignedUserCount: 0 } })
+  const [allUnits, setAllUnits] = useState([])
   const [msg, setMsg] = useState(null)
   const [loading, setLoading] = useState(false)
   const [zoom, setZoom] = useState(100)
@@ -133,6 +147,7 @@ export default function OrgChartFlexPage({ authUser }) {
   const [hl, setHl] = useState(null)
   const [menuId, setMenuId] = useState(null)
   const [form, setForm] = useState(null)       // { mode: 'add'|'edit', unit }
+  const [netForm, setNetForm] = useState(null)
   const [dissolve, setDissolve] = useState(null)
   const [hist, setHist] = useState(null)       // { unit, rows }
   const [usersFor, setUsersFor] = useState(null)
@@ -144,19 +159,30 @@ export default function OrgChartFlexPage({ authUser }) {
   const headLbl = (k) => tt(`org.head_state.${k}`, HEAD_STATE_FB[k] || k)
   const changeLbl = (k) => tt(`org.change.${k}`, CHANGE_TYPE_FB[k] || k)
 
-  useEffect(() => {
+  const loadNetworksAndAllUnits = useCallback(() => {
     api.networks().then((r) => setNetworks(r.data || [])).catch(() => {})
+    api.orgUnits().then((r) => setAllUnits(r.data || [])).catch(() => {})
   }, [])
+
+  useEffect(() => {
+    loadNetworksAndAllUnits()
+  }, [loadNetworksAndAllUnits])
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const { data: d } = await api.orgChart({ asOfDate: asOf, includePlanned: planned, includeDissolved: dissolvedOn })
+      const { data: d } = await api.orgChart({
+        asOfDate: asOf,
+        includePlanned: planned,
+        includeDissolved: dissolvedOn,
+        networkId: selectedNetworkId || undefined,
+        includeDepartments: showDepartments
+      })
       setData(d)
       setMsg(null)
     } catch (e) { setMsg({ ok: false, text: e.message }) } finally { setLoading(false) }
-  }, [asOf, planned, dissolvedOn])
-  useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t) }, [load])
+  }, [asOf, planned, dissolvedOn, selectedNetworkId, showDepartments])
+  useEffect(() => { const t = setTimeout(load, 150); return () => clearTimeout(t) }, [load])
 
   const roots = useMemo(() => {
     const map = new Map(data.units.map((u) => [u.id, { ...u, children: [] }]))
@@ -177,7 +203,7 @@ export default function OrgChartFlexPage({ authUser }) {
 
   const run = async (fn, okText) => {
     setBusy(true)
-    try { await fn(); setMsg({ ok: true, text: okText }); await load(); return true }
+    try { await fn(); setMsg({ ok: true, text: okText }); await load(); loadNetworksAndAllUnits(); return true }
     catch (e) { setMsg({ ok: false, text: e.message }); return false }
     finally { setBusy(false) }
   }
@@ -188,18 +214,30 @@ export default function OrgChartFlexPage({ authUser }) {
     else if (act === 'copy') { navigator.clipboard?.writeText(node.code); setMsg({ ok: true, text: tt('org.copied', 'Đã sao chép mã {code}', { code: node.code }) }) }
     else if (act === 'history') { const { data: rows } = await api.orgHistory(node.id); setHist({ unit: node, rows }) }
     else if (act === 'users') { setPick(''); setUsersFor(node.id) }
-    else if (act === 'edit') setForm({ mode: 'edit', unit: node, v: { ...EMPTY, ...node, parentId: node.parentId || '', effectiveDate: today(), decisionNo: '', reason: '' } })
-    else if (act === 'add') setForm({ mode: 'add', v: { ...EMPTY, parentId: node.id } })
+    else if (act === 'edit') setForm({ mode: 'edit', unit: node, v: { ...EMPTY, ...node, parentId: node.parentId || '', networkId: node.networkId || '', orgType: node.orgType || 'CongTyCon', effectiveDate: today(), decisionNo: '', reason: '' } })
+    else if (act === 'add') setForm({ mode: 'add', v: { ...EMPTY, parentId: node.id, networkId: node.networkId || selectedNetworkId || '', orgType: showDepartments ? 'PhongBan' : 'ChiNhanh' } })
     else if (act === 'dissolve') setDissolve({ unit: node, v: { effectiveDate: today(), decisionNo: '', reason: '' } })
   }
 
   const submitForm = async (e) => {
     e.preventDefault()
     const v = form.v
-    const body = { ...v, parentId: v.parentId || null, networkId: v.networkId || null, seatCount: Number(v.seatCount) || 0 }
+    const body = { ...v, parentId: v.parentId || null, clearParent: !v.parentId, networkId: v.networkId || null, clearNetwork: !v.networkId, seatCount: Number(v.seatCount) || 0 }
     const ok = await run(() => (form.mode === 'add' ? api.createOrgUnit(body) : api.updateOrgUnit(form.unit.id, body)),
       form.mode === 'add' ? tt('org.msg_added', 'Đã thêm đơn vị và ghi lịch sử v1 (Thành lập).') : tt('org.msg_updated', 'Đã cập nhật đơn vị và ghi phiên bản lịch sử mới.'))
     if (ok) setForm(null)
+  }
+  const submitNetwork = async (e) => {
+    e.preventDefault()
+    let created = null
+    const ok = await run(async () => {
+      const res = await api.createNetwork(netForm)
+      created = res.data
+    }, 'Đã tạo Mạng lưới tổ chức mới.')
+    if (ok) {
+      if (created?.id) setSelectedNetworkId(created.id)
+      setNetForm(null)
+    }
   }
   const submitDissolve = async (e) => {
     e.preventDefault()
@@ -210,23 +248,124 @@ export default function OrgChartFlexPage({ authUser }) {
   const setF = (k) => (e) => setForm((f) => ({ ...f, v: { ...f.v, [k]: e.target.value } }))
   const setD = (k) => (e) => setDissolve((f) => ({ ...f, v: { ...f.v, [k]: e.target.value } }))
   const uf = usersFor ? data.units.find((u) => u.id === usersFor) : null
-  const parentOptions = data.units.filter((u) => u.lifecycleState !== 'Dissolved' && u.id !== form?.unit?.id)
+  const parentPool = allUnits.length > 0 ? allUnits : data.units
+  const parentOptions = parentPool.filter((u) => u.lifecycleState !== 'Dissolved' && u.id !== form?.unit?.id)
   const offset = dayDiff(asOf)
+  const summary = data.summary || {
+    networkCount: networks.length,
+    legalOrgCount: data.units.filter((u) => !u.isDepartment && u.orgType !== 'PhongBan').length,
+    departmentCount: data.units.filter((u) => u.isDepartment || u.orgType === 'PhongBan').length,
+    visibleUnitCount: data.units.length,
+    assignedUserCount: data.units.reduce((s, u) => s + (u.members?.length || 0), 0)
+  }
+  const totalAllLegal = networks.reduce((s, n) => s + (n.legalOrgCount ?? n.orgCount ?? 0), 0)
+  const totalAllUnits = networks.reduce((s, n) => s + (n.orgCount ?? 0), 0)
+  const activeNetwork = networks.find((n) => n.id === selectedNetworkId)
 
   return (
     <div className="oc-page" data-no-row-detail="true">
-      <div className="row" style={{ marginBottom: 12, alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <h1 style={{ margin: 0, fontSize: 20, flex: 1, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Network size={20} strokeWidth={2} aria-hidden="true" style={{ color: '#00703c' }} />{tt('org.title', 'Sơ đồ Tổ chức & Lịch sử')}
-        </h1>
+      <div className="row" style={{ marginBottom: 10, alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ flex: 1, minWidth: 240 }}>
+          <h1 style={{ margin: 0, fontSize: 20, display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Network size={20} strokeWidth={2} aria-hidden="true" style={{ color: '#00703c' }} />{tt('org.title', 'Sơ đồ Tổ chức & Đa Mạng lưới')}
+          </h1>
+          <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+            {tt('org.subtitle', 'Quản lý đa mạng lưới tổ chức, phân tách Pháp nhân với Khối / Phòng ban nội bộ & lịch sử cơ cấu.')}
+          </div>
+        </div>
         <div className="oc-toolbar">
-          {isAdmin && <button type="button" className="btn sm" style={btnIcon} onClick={() => setForm({ mode: 'add', v: { ...EMPTY } })}><Plus size={18} aria-hidden="true" />{tt('org.add_unit', 'Thêm đơn vị')}</button>}
+          {isAdmin && <button type="button" className="btn ghost sm" style={btnIcon} onClick={() => setNetForm({ ...EMPTY_NET })}><Globe2 size={16} aria-hidden="true" />{tt('org.add_network', 'Thêm Mạng lưới')}</button>}
+          {isAdmin && <button type="button" className="btn sm" style={btnIcon} onClick={() => setForm({ mode: 'add', v: { ...EMPTY, networkId: selectedNetworkId || networks[0]?.id || '', orgType: showDepartments ? 'PhongBan' : 'CongTyCon' } })}><Plus size={18} aria-hidden="true" />{tt('org.add_unit', 'Thêm đơn vị')}</button>}
           <button type="button" className="btn gray sm" style={btnIcon} onClick={() => setZoom((z) => Math.max(40, z - 10))} aria-label={tt('org.zoom_out', 'Thu nhỏ')}><Minus size={18} /></button>
           <button type="button" className="btn gray sm" style={btnIcon} onClick={() => setZoom(100)} title={tt('org.reset', 'Đặt lại')}><RotateCcw size={18} aria-hidden="true" />{zoom}%</button>
           <button type="button" className="btn gray sm" style={btnIcon} onClick={() => setZoom((z) => Math.min(150, z + 10))} aria-label={tt('org.zoom_in', 'Phóng to')}><Plus size={18} /></button>
           <button type="button" className="btn gray sm" style={btnIcon} onClick={() => window.print()}><Printer size={18} aria-hidden="true" />{tt('org.print', 'In sơ đồ')}</button>
         </div>
       </div>
+
+      {/* Summary Badges */}
+      <div className="oc-summary">
+        <span className="oc-stat-pill"><Globe2 size={14} style={{ color: '#00703c' }} />Mạng lưới: <strong>{networks.length || summary.networkCount}</strong></span>
+        <span className="oc-stat-pill"><Building2 size={14} style={{ color: '#00703c' }} />Tổ chức &amp; Pháp nhân: <strong>{summary.legalOrgCount}</strong></span>
+        <span className={`oc-stat-pill${showDepartments ? '' : ' muted'}`}>
+          <Layers size={14} style={{ color: showDepartments ? '#00703c' : '#64748b' }} />
+          Khối &amp; Phòng ban nội bộ: <strong>{summary.departmentCount}</strong>
+          <span className="muted">({showDepartments ? 'Đang hiện' : 'Đang ẩn'})</span>
+        </span>
+        <span className="oc-stat-pill"><Users size={14} style={{ color: '#00703c' }} />Nhân sự đang hiển thị: <strong>{summary.assignedUserCount}</strong></span>
+      </div>
+
+      {/* Multi-Network Selector Tabs + Legal vs Internal Departments Toggle */}
+      <div className="oc-net-bar">
+        <div className="oc-net-top">
+          <div className="oc-net-tabs" role="tablist" aria-label="Chọn Mạng lưới tổ chức">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedNetworkId === ''}
+              className={`oc-net-tab${selectedNetworkId === '' ? ' active' : ''}`}
+              onClick={() => setSelectedNetworkId('')}
+            >
+              <Globe2 size={14} aria-hidden="true" />
+              <span>{tt('org.all_networks', 'Tất cả Mạng lưới ({n})', { n: networks.length })}</span>
+              <span className="oc-cnt">{showDepartments ? totalAllUnits : totalAllLegal}</span>
+            </button>
+            {networks.map((n) => {
+              const cnt = showDepartments ? (n.orgCount ?? 0) : (n.legalOrgCount ?? n.orgCount ?? 0)
+              return (
+                <button
+                  key={n.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedNetworkId === n.id}
+                  className={`oc-net-tab${selectedNetworkId === n.id ? ' active' : ''}`}
+                  onClick={() => setSelectedNetworkId(n.id)}
+                  title={n.description || n.name}
+                >
+                  <span>{n.name}</span>
+                  <span className="oc-cnt">{cnt}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="oc-view-toggle" role="group" aria-label="Chế độ hiển thị Tổ chức và Khối phòng ban">
+            <button
+              type="button"
+              className={`oc-view-btn${!showDepartments ? ' active' : ''}`}
+              onClick={() => setShowDepartments(false)}
+            >
+              <Building2 size={14} aria-hidden="true" />
+              <span>{tt('org.view_legal_only', 'Chỉ Tổ chức & Pháp nhân ({n})', { n: summary.legalOrgCount })}</span>
+            </button>
+            <button
+              type="button"
+              className={`oc-view-btn${showDepartments ? ' active' : ''}`}
+              onClick={() => setShowDepartments(true)}
+            >
+              <Layers size={14} aria-hidden="true" />
+              <span>{tt('org.view_all_with_depts', 'Hiện cả Khối & Phòng ban nội bộ (+{n})', { n: summary.departmentCount })}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="oc-mode-hint">
+          <span>
+            {activeNetwork
+              ? <>Đang xem mạng lưới <strong>{activeNetwork.name}</strong> (<span className="mono">{activeNetwork.code}</span>){activeNetwork.description ? ` — ${activeNetwork.description}` : ''}.{' '}</>
+              : <>Đang xem toàn bộ <strong>{networks.length} mạng lưới</strong> trong hệ sinh thái.{' '}</>}
+            {!showDepartments
+              ? <>Đang lọc <strong>Chỉ Tổ chức &amp; Pháp nhân</strong> (Công ty mẹ, Công ty con, Chi nhánh, Đại lý); đã ẩn <strong>{summary.departmentCount}</strong> Khối &amp; Phòng ban nội bộ.</>
+              : <>Đang hiển thị đầy đủ cả <strong>{summary.legalOrgCount}</strong> Tổ chức/Pháp nhân và <strong>{summary.departmentCount}</strong> Khối &amp; Phòng ban nội bộ.</>}
+          </span>
+          {!showDepartments && summary.departmentCount > 0 && (
+            <button type="button" className="btn gray sm" style={{ flex: 'none' }} onClick={() => setShowDepartments(true)}>
+              Hiện cả Khối &amp; Phòng ban nội bộ (+{summary.departmentCount})
+            </button>
+          )}
+        </div>
+      </div>
+
       <Flash msg={msg} />
       <div className={`oc-layout${leftOpen ? '' : ' left-closed'}`}>
         <aside className="oc-left card">
@@ -234,6 +373,19 @@ export default function OrgChartFlexPage({ authUser }) {
             <strong style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 8 }}><SlidersHorizontal size={18} aria-hidden="true" />{tt('org.filters', 'Bộ lọc')}</strong>
             <button type="button" className="btn gray sm" style={{ flex: 'none' }} onClick={() => setLeftOpen(false)} aria-label={tt('org.collapse', 'Thu gọn')}><ChevronLeft size={18} /></button>
           </div>
+          <label>{tt('org.f.network', 'Mạng lưới tổ chức')}</label>
+          <select value={selectedNetworkId} onChange={(e) => setSelectedNetworkId(e.target.value)} aria-label="Lọc theo mạng lưới">
+            <option value="">Tất cả Mạng lưới ({networks.length})</option>
+            {networks.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.name} ({n.code}) — {showDepartments ? n.orgCount : (n.legalOrgCount ?? n.orgCount)} ĐV
+              </option>
+            ))}
+          </select>
+          <label className="oc-check">
+            <input type="checkbox" checked={showDepartments} onChange={(e) => setShowDepartments(e.target.checked)} />
+            Hiện cả Khối &amp; Phòng ban nội bộ
+          </label>
           <label>{tt('org.as_of', 'Ngày xem (asOfDate)')}</label>
           <input type="date" value={asOf} onChange={(e) => e.target.value && setAsOf(e.target.value)} />
           <input type="range" min={-730} max={365} value={Math.max(-730, Math.min(365, offset))}
@@ -275,6 +427,20 @@ export default function OrgChartFlexPage({ authUser }) {
           </div>
         </section>
       </div>
+
+      {netForm && (
+        <Modal title="Thêm Mạng lưới Tổ chức mới" onClose={() => setNetForm(null)}>
+          <form onSubmit={submitNetwork} className="oc-form">
+            <div><label>Mã mạng lưới *</label><input required value={netForm.code} onChange={(e) => setNetForm((p) => ({ ...p, code: e.target.value }))} placeholder="NET-..." /></div>
+            <div><label>Tên mạng lưới *</label><input required value={netForm.name} onChange={(e) => setNetForm((p) => ({ ...p, name: e.target.value }))} placeholder="Tên mạng lưới..." /></div>
+            <div style={{ gridColumn: '1 / -1' }}><label>Mô tả phạm vi</label><input value={netForm.description} onChange={(e) => setNetForm((p) => ({ ...p, description: e.target.value }))} placeholder="Mô tả các pháp nhân, công ty trực thuộc..." /></div>
+            <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8 }}>
+              <button className="btn" style={btnIcon} disabled={busy}>{busy ? <Loader2 size={18} aria-hidden="true" className="spin" /> : <Save size={18} aria-hidden="true" />}Tạo mạng lưới</button>
+              <button type="button" className="btn gray" style={btnIcon} onClick={() => setNetForm(null)}><X size={18} aria-hidden="true" />{tt('common.cancel', 'Hủy')}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
 
       {form && (
         <Modal title={form.mode === 'add' ? tt('org.form_add_title', 'Thêm đơn vị tổ chức') : tt('org.form_edit_title', 'Quyết định thay đổi cơ cấu: {name}', { name: form.unit.name })} wide onClose={() => setForm(null)}>

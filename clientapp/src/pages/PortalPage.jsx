@@ -7,6 +7,8 @@ import {
 } from 'lucide-react'
 import {
   VinaWorkflowMap,
+  VinaCountUp,
+  VinaLedMatrixTicker,
   useVinaI18n,
   resolveSmartAppUrl,
   resolveSmartRenderFallbackUrl,
@@ -429,20 +431,26 @@ export default function PortalPage({ authUser = null }) {
       </header>
 
       <div className="vp-body">
+        <div style={{ marginBottom: 12 }}>
+          <VinaLedMatrixTicker
+            badge="PORTAL"
+            text={`VINACORE CLOUD  |  ${apps.length} APPS CONNECTED  |  SAN SANG: ${readyCount}  |  VERCEL EDGE + RENDER FALLBACK`}
+          />
+        </div>
         <section className="vp-summary">
           <div className="vp-kpi">
             <div className="label">{t('portal.kpi_total', 'Tổng số dịch vụ')}</div>
-            <div className="val">{apps.length}</div>
+            <div className="val"><VinaCountUp value={apps.length} /></div>
             <div className="sub">{t('portal.kpi_total_sub', '100% React SPA + MiniSSO')}</div>
           </div>
           <div className="vp-kpi">
             <div className="label">{t('portal.kpi_ready', 'Đang sẵn sàng')}</div>
-            <div className="val">{readyCount}</div>
+            <div className="val"><VinaCountUp value={readyCount} /></div>
             <div className="sub">{t('portal.kpi_ready_sub', 'HTTP 2xx từ backend health check')}</div>
           </div>
           <div className="vp-kpi">
             <div className="label">{t('portal.kpi_checking', 'Đang kiểm tra')}</div>
-            <div className="val" style={{ color: '#d97706' }}>{wakingCount}</div>
+            <div className="val" style={{ color: '#d97706' }}><VinaCountUp value={wakingCount} /></div>
             <div className="sub">{t('portal.kpi_checking_sub', 'Đồng bộ trạng thái dịch vụ')}</div>
           </div>
           <div className="vp-kpi">

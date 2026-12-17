@@ -26,12 +26,18 @@ public class OrgChartController(AppDbContext db, ScopeService scope, AuditServic
     private string Actor => User.FindFirst("email")?.Value ?? User.Identity?.Name ?? "system";
 
     [HttpGet("chart")]
-    public async Task<IActionResult> Chart([FromQuery] DateTime? asOfDate, [FromQuery] bool includePlanned = true, [FromQuery] bool includeDissolved = true)
+    public async Task<IActionResult> Chart(
+        [FromQuery] DateTime? asOfDate,
+        [FromQuery] bool includePlanned = true,
+        [FromQuery] bool includeDissolved = true,
+        [FromQuery] Guid? networkId = null,
+        [FromQuery] bool includeDepartments = true)
     {
         var d = (asOfDate ?? DateTime.UtcNow).Date;
         var me = await scope.MeAsync(User);
         var orgLevel = await scope.LevelAsync(User, "orgs.view");
         var userLevel = await scope.LevelAsync(User, "users.view");
+        var netLevel = await scope.LevelAsync(User, "networks.view");
         var allowedOrgIds = await AllowedOrgIdsAsync(orgLevel, me);
 
         var versionsQ = db.OrgUnitHistories.AsNoTracking()
@@ -46,17 +52,38 @@ public class OrgChartController(AppDbContext db, ScopeService scope, AuditServic
         var assignedQ = usersBase.Where(u => u.OrgUnitId != null);
         if (allowedOrgIds != null) assignedQ = assignedQ.Where(u => allowedOrgIds.Contains(u.OrgUnitId!.Value));
         var users = await assignedQ
-            .Select(u => new { u.Id, u.FullName, u.Email, u.JobTitle, u.EmployeeCode, u.OrgUnitId }).ToListAsync();
+            .Select(u => new { u.Id, u.FullName, u.Email, u.JobTitle, u.EmployeeCode, u.OrgUnitId, u.Roles }).ToListAsync();
         var byUnit = users.ToLookup(u => u.OrgUnitId);
         var orgMetaQ = db.OrgUnits.AsNoTracking().AsQueryable();
         if (allowedOrgIds != null) orgMetaQ = orgMetaQ.Where(o => allowedOrgIds.Contains(o.Id));
         var orgMeta = await orgMetaQ.ToDictionaryAsync(o => o.Id);
-        var netNames = await db.OrgNetworks.AsNoTracking().ToDictionaryAsync(n => n.Id, n => n.Name);
-        var units = versions
+        var allNets = await db.OrgNetworks.AsNoTracking().ToListAsync();
+        var netById = allNets.ToDictionary(n => n.Id);
+        var visibleNetCount = netLevel == "ALL"
+            ? allNets.Count(n => n.Status == "Active")
+            : allNets.Count(n => n.Status == "Active" && me?.NetworkId != null && n.Id == me.NetworkId);
+
+        var scoped = versions
             .Where(v => (includePlanned || v.Classification != "FTE_PLAN") && (includeDissolved || v.LifecycleState != "Dissolved"))
             .Select(v =>
             {
                 orgMeta.TryGetValue(v.OrgUnitId, out var meta);
+                return (v, meta);
+            })
+            .Where(x => !networkId.HasValue || networkId.Value == Guid.Empty || x.meta?.NetworkId == networkId.Value)
+            .ToList();
+
+        static bool IsDept(OrgUnit? m) => string.Equals(m?.OrgType, "PhongBan", StringComparison.OrdinalIgnoreCase);
+        var legalOrgCount = scoped.Count(x => !IsDept(x.meta));
+        var departmentCount = scoped.Count(x => IsDept(x.meta));
+
+        var units = scoped
+            .Where(x => includeDepartments || !IsDept(x.meta))
+            .Select(x =>
+            {
+                var v = x.v;
+                var meta = x.meta;
+                var net = meta?.NetworkId != null ? netById.GetValueOrDefault(meta.NetworkId.Value) : null;
                 return new
                 {
                     id = v.OrgUnitId,
@@ -69,26 +96,47 @@ public class OrgChartController(AppDbContext db, ScopeService scope, AuditServic
                     website = meta?.Website,
                     representativeName = meta?.RepresentativeName,
                     orgType = meta?.OrgType,
+                    isDepartment = IsDept(meta),
                     networkId = meta?.NetworkId,
-                    networkName = meta?.NetworkId != null ? netNames.GetValueOrDefault(meta.NetworkId.Value) : null,
+                    networkCode = net?.Code,
+                    networkName = net?.Name,
                     v.Code, v.Name, v.ShortName, v.ParentId, v.OrgLevel, v.Classification, v.LifecycleState,
                     v.HeadUserId, v.HeadName, v.HeadJobTitle, v.HeadState, v.CostCenterCode, v.SeatCount, v.VersionNo, v.EffectiveDate,
-                    members = byUnit[v.OrgUnitId].Select(u => new { u.Id, u.FullName, u.Email, u.JobTitle, u.EmployeeCode }).ToList()
+                    members = byUnit[v.OrgUnitId].Select(u => new { u.Id, u.FullName, u.Email, u.JobTitle, u.EmployeeCode, u.Roles }).ToList()
                 };
             }).OrderBy(x => x.OrgLevel).ThenBy(x => x.Code).ToList();
+
+        var assignedUserCount = units.SelectMany(u => u.members).Select(m => m.Id).Distinct().Count();
         var unassigned = await usersBase.Where(u => u.OrgUnitId == null)
             .Select(u => new { u.Id, u.FullName, u.Email, u.JobTitle, u.EmployeeCode }).Take(200).ToListAsync();
-        return Ok(new { asOfDate = d.ToString("yyyy-MM-dd"), units, unassigned });
+        return Ok(new
+        {
+            asOfDate = d.ToString("yyyy-MM-dd"),
+            networkId,
+            includeDepartments,
+            summary = new
+            {
+                networkCount = visibleNetCount,
+                legalOrgCount,
+                departmentCount,
+                visibleUnitCount = units.Count,
+                assignedUserCount
+            },
+            units,
+            unassigned
+        });
     }
 
     [HttpGet]
-    public async Task<IActionResult> List()
+    public async Task<IActionResult> List([FromQuery] Guid? networkId = null, [FromQuery] bool includeDepartments = true)
     {
         var me = await scope.MeAsync(User);
         var orgLevel = await scope.LevelAsync(User, "orgs.view");
         var allowedOrgIds = await AllowedOrgIdsAsync(orgLevel, me);
         var q = db.OrgUnits.AsNoTracking().AsQueryable();
         if (allowedOrgIds != null) q = q.Where(o => allowedOrgIds.Contains(o.Id));
+        if (networkId.HasValue && networkId.Value != Guid.Empty) q = q.Where(o => o.NetworkId == networkId.Value);
+        if (!includeDepartments) q = q.Where(o => o.OrgType != "PhongBan");
         return Ok(await q.OrderBy(o => o.OrgLevel).ThenBy(o => o.Code).ToListAsync());
     }
 

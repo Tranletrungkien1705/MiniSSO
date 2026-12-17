@@ -42,19 +42,25 @@ export default function UsersPage({ onExport, exporting, currentUserEmail = '' }
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('')
   const [tenant, setTenant] = useState('')
+  const [networkId, setNetworkId] = useState('')
+  const [networks, setNetworks] = useState([])
   const [msg, setMsg] = useState(null)
   const [resetTarget, setResetTarget] = useState(null)
   const [canManage, setCanManage] = useState(false)
 
+  useEffect(() => {
+    api.networks().then((r) => setNetworks(r.data || [])).catch(() => {})
+  }, [])
+
   const load = useCallback(() => {
-    api.scopedUsers({ q, status, tenant, page, pageSize })
+    api.scopedUsers({ q, status, tenant, networkId, page, pageSize })
       .then((r) => {
         setCanManage(!!r.data.canManage)
         setRows(r.data.items || [])
         setTotal(r.data.total || 0)
       })
       .catch((e) => setMsg({ ok: false, text: e.message }))
-  }, [q, status, tenant, page, pageSize])
+  }, [q, status, tenant, networkId, page, pageSize])
 
   useEffect(() => {
     load()
@@ -131,6 +137,10 @@ export default function UsersPage({ onExport, exporting, currentUserEmail = '' }
           <option value="inactive">{t('users.filter_inactive', 'Đã khóa')}</option>
           <option value="locked">{t('users.filter_locked', 'Khóa Brute-force')}</option>
         </select>
+        <select value={networkId} onChange={(e) => { setNetworkId(e.target.value); setPage(1) }} style={{ width: 'auto', minWidth: 190 }}>
+          <option value="">{t('users.filter_all_networks', 'Tất cả Mạng lưới')}</option>
+          {networks.map((n) => <option key={n.id} value={n.id}>{n.name} ({n.code})</option>)}
+        </select>
         <div style={{ position: 'relative', width: 200 }}>
           <Building2 size={16} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#98a2b3' }} />
           <input
@@ -169,7 +179,16 @@ export default function UsersPage({ onExport, exporting, currentUserEmail = '' }
                         {u.email}
                       </Link>
                     </td>
-                    <td>{u.fullName || '—'}</td>
+                    <td>
+                      <div style={{ fontWeight: 500 }}>{u.fullName || '—'}</div>
+                      {(u.jobTitle || u.employeeCode) && (
+                        <div className="muted" style={{ fontSize: 11.5 }}>
+                          {u.employeeCode ? <span className="mono">{u.employeeCode}</span> : null}
+                          {u.employeeCode && u.jobTitle ? ' · ' : null}
+                          {u.jobTitle || ''}
+                        </div>
+                      )}
+                    </td>
                     <td>
                       {(u.roles || []).length > 0
                         ? u.roles.map((r, i) => <span key={i} className="pill" style={{ marginRight: 4 }}>{r}</span>)

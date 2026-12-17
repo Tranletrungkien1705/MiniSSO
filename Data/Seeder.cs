@@ -291,19 +291,26 @@ public static class Seeder
     {
         if (await db.OrgUnits.AnyAsync(ct)) return;
         var t0 = new DateTime(2024, 1, 1);
-        OrgUnit U(string code, string name, int lvl, Guid? parent, string head, string title, int seats, string og) => new()
+        OrgUnit U(string code, string name, int lvl, Guid? parent, string head, string title, int seats, string og, string orgType) => new()
         {
-            Code = code, Name = name, ShortName = code, OrgLevel = lvl, ParentId = parent, OfficeGroup = og,
+            Code = code, Name = name, ShortName = code, OrgLevel = lvl, ParentId = parent, OfficeGroup = og, OrgType = orgType,
             HeadName = head, HeadJobTitle = title, HeadState = "Stable", SeatCount = seats, CostCenterCode = "CC-" + code, EffectiveDate = t0
         };
-        var root = U("VINACORE", "Tổng Công ty VinaCore", 1, null, "Nguyễn Văn An", "Tổng Giám đốc", 3, "Middle");
-        var kdv = U("KVH", "Khối Vận hành", 2, root.Id, "Trần Thị Bình", "Giám đốc Khối", 6, "Back");
-        var kkd = U("KKD", "Khối Kinh doanh", 2, root.Id, "Lê Minh Cường", "Giám đốc Khối", 8, "Front");
-        var kns = U("KNS", "Khối Nhân sự & Hành chính", 2, root.Id, "Phạm Thu Dung", "Giám đốc Khối", 5, "Back");
-        var p1 = U("CNTT", "Phòng Công nghệ thông tin", 3, kdv.Id, "Hoàng Quốc Huy", "Trưởng phòng", 6, "Back");
-        var p2 = U("CSKH", "Phòng Chăm sóc khách hàng", 3, kkd.Id, "Vũ Ngọc Lan", "Trưởng phòng", 8, "Front");
-        var p3 = U("BANHANG", "Phòng Bán hàng", 3, kkd.Id, "Đặng Hữu Nghĩa", "Trưởng phòng", 8, "Front");
-        var p4 = U("NHANSU", "Phòng Nhân sự", 3, kns.Id, "Bùi Thanh Mai", "Trưởng phòng", 4, "Back");
+        var root = U("VINACORE", "Tổng Công ty VinaCore", 1, null, "Nguyễn Văn An", "Tổng Giám đốc", 3, "Middle", "TapDoan");
+        root.LegalName = "Tổng Công ty Cổ phần VinaCore";
+        root.TaxCode = "0108991234";
+        root.Address = "Tòa nhà VinaCore, Cầu Giấy, Hà Nội";
+        root.RepresentativeName = "Nguyễn Văn An";
+        root.Phone = "024-3999-1234";
+        root.Email = "contact@vinacore.vn";
+        root.Website = "https://vinacore.vn";
+        var kdv = U("KVH", "Khối Vận hành", 2, root.Id, "Trần Thị Bình", "Giám đốc Khối", 6, "Back", "PhongBan");
+        var kkd = U("KKD", "Khối Kinh doanh", 2, root.Id, "Lê Minh Cường", "Giám đốc Khối", 8, "Front", "PhongBan");
+        var kns = U("KNS", "Khối Nhân sự & Hành chính", 2, root.Id, "Phạm Thu Dung", "Giám đốc Khối", 5, "Back", "PhongBan");
+        var p1 = U("CNTT", "Phòng Công nghệ thông tin", 3, kdv.Id, "Hoàng Quốc Huy", "Trưởng phòng", 6, "Back", "PhongBan");
+        var p2 = U("CSKH", "Phòng Chăm sóc khách hàng", 3, kkd.Id, "Vũ Ngọc Lan", "Trưởng phòng", 8, "Front", "PhongBan");
+        var p3 = U("BANHANG", "Phòng Bán hàng", 3, kkd.Id, "Đặng Hữu Nghĩa", "Trưởng phòng", 8, "Front", "PhongBan");
+        var p4 = U("NHANSU", "Phòng Nhân sự", 3, kns.Id, "Bùi Thanh Mai", "Trưởng phòng", 4, "Back", "PhongBan");
         // Đơn vị đã đổi tên (v1 → v2) & đổi trưởng đơn vị (v1 → v2) để demo timeline.
         var all = new[] { root, kdv, kkd, kns, p1, p2, p3, p4 };
         db.OrgUnits.AddRange(all);
@@ -351,61 +358,252 @@ public static class Seeder
     }
 
 
-    /// <summary>Seed 2 Network + tổ chức/quan hệ mẫu + ma trận phân quyền mặc định. Chỉ chạy khi bảng tương ứng trống.</summary>
+    /// <summary>Đồng bộ idempotent 5 Mạng lưới (OrgNetworks), cây Pháp nhân vs Khối/Phòng ban (OrgType), quan hệ liên kết, nhân sự đại diện &amp; ma trận RBAC.</summary>
     private static async Task SeedNetworksAsync(AppDbContext db, CancellationToken ct)
     {
-        if (!await db.OrgNetworks.AnyAsync(ct))
+        var t0 = new DateTime(2025, 1, 1);
+        var nets = await db.OrgNetworks.ToListAsync(ct);
+        var netByCode = nets.ToDictionary(n => n.Code, StringComparer.OrdinalIgnoreCase);
+
+        OrgNetwork EnsureNet(string code, string name, string desc, string? legacyName = null)
         {
-            var vc = new OrgNetwork { Code = "NET-VINACORE", Name = "Tập đoàn VinaCore", Description = "Công ty mẹ, các công ty con và chi nhánh thuộc Tập đoàn VinaCore." };
-            var pn = new OrgNetwork { Code = "NET-PARTNER", Name = "Mạng lưới Đại lý Liên kết", Description = "Đại lý phân phối và đối tác liên doanh của VinaCore." };
-            db.OrgNetworks.AddRange(vc, pn);
-
-            var t0 = new DateTime(2025, 1, 1);
-            var all = await db.OrgUnits.ToListAsync(ct);
-            foreach (var o in all.Where(o => o.NetworkId == null)) o.NetworkId = vc.Id;
-            var root = all.FirstOrDefault(o => o.Code == "VINACORE");
-
-            OrgUnit Add(string code, string name, string legal, string tax, string addr, string head, OrgUnit? parent, OrgNetwork net)
+            if (netByCode.TryGetValue(code, out var cur))
             {
-                var u = all.FirstOrDefault(x => x.Code == code);
-                if (u != null) return u;
-                u = new OrgUnit
+                if (legacyName != null && string.Equals(cur.Name, legacyName, StringComparison.OrdinalIgnoreCase))
                 {
-                    Code = code, Name = name, ShortName = code, LegalName = legal, TaxCode = tax, Address = addr, HeadName = head, HeadJobTitle = "Giám đốc", HeadState = "Stable",
-                    ParentId = parent?.Id, OrgLevel = (parent?.OrgLevel ?? 0) + 1, NetworkId = net.Id, EffectiveDate = t0, SeatCount = 10, CostCenterCode = "CC-" + code
-                };
-                all.Add(u);
-                db.OrgUnits.Add(u);
-                db.OrgUnitHistories.Add(Snap(u, 1, "ESTABLISH", "QĐ-2025/001", t0, "Thành lập đơn vị", null, "Hệ thống"));
-                return u;
+                    cur.Name = name;
+                    cur.Description = desc;
+                }
+                else if (string.IsNullOrWhiteSpace(cur.Description))
+                {
+                    cur.Description = desc;
+                }
+                return cur;
             }
-            if (root != null) { root.LegalName ??= "Tổng Công ty Cổ phần VinaCore"; root.TaxCode ??= "0108991234"; root.Address ??= "Tòa nhà VinaCore, Cầu Giấy, Hà Nội"; }
-            var soft = Add("VC-SOFT", "Công ty Phần mềm VinaCore", "Công ty CP Phần mềm VinaCore", "0108991001", "Quận 1, TP.HCM", "Lê Quang Vinh", root, vc);
-            var logi = Add("VC-LOG", "Công ty Logistics VinaCore", "Công ty TNHH Logistics VinaCore", "0108991002", "Hải Phòng", "Trần Đức Long", root, vc);
-            var hcm = Add("VC-HCM", "Chi nhánh TP.HCM", "Chi nhánh TP.HCM - Tổng Công ty VinaCore", "0108991234-001", "Quận 3, TP.HCM", "Phạm Minh Tuấn", root, vc);
-            var dd = Add("DL-DONGDO", "Đại lý Ô tô Đông Đô", "Công ty TNHH Ô tô Đông Đô", "0108995588", "Đống Đa, Hà Nội", "Nguyễn Hữu Đông", null, pn);
-            var sm = Add("DL-SAOMAI", "Đại lý Sao Mai", "Công ty CP Thương mại Sao Mai", "0108995599", "Đà Nẵng", "Võ Thị Mai", null, pn);
-            var lv = Add("LD-VINAGREEN", "Liên doanh VinaGreen", "Công ty Liên doanh VinaGreen", "0108996600", "Bình Dương", "Kim Jae-won", null, pn);
-
-            if (root != null)
-            {
-                OrgRelationship R(OrgNetwork n, OrgUnit s, OrgUnit t, string type, decimal? pct, string note) =>
-                    new() { NetworkId = n.Id, SourceOrgId = s.Id, TargetOrgId = t.Id, RelationType = type, OwnershipPercent = pct, EffectiveDate = t0, Note = note };
-                db.OrgRelationships.AddRange(
-                    R(vc, root, soft, "PARENT_SUBSIDIARY", 100, "Công ty mẹ – con (sở hữu 100%)"),
-                    R(vc, root, logi, "PARENT_SUBSIDIARY", 70, "Công ty mẹ – con (sở hữu 70%)"),
-                    R(pn, root, dd, "DISTRIBUTOR", null, "Đại lý phân phối khu vực Hà Nội"),
-                    R(pn, root, sm, "DISTRIBUTOR", null, "Đại lý phân phối khu vực miền Trung"),
-                    R(pn, root, lv, "JOINT_VENTURE", 49, "Liên doanh VinaGreen – góp vốn 49%"));
-            }
-
-            foreach (var u in await db.Users.Where(u => u.NetworkId == null).ToListAsync(ct))
-            {
-                if (u.Email == "dealer@minisso.dev") { u.NetworkId = pn.Id; u.OrgUnitId ??= dd.Id; }
-                else u.NetworkId = vc.Id;
-            }
-            await db.SaveChangesAsync(ct);
+            var created = new OrgNetwork { Code = code, Name = name, Description = desc, Status = "Active" };
+            db.OrgNetworks.Add(created);
+            nets.Add(created);
+            netByCode[code] = created;
+            return created;
         }
+
+        var vc = EnsureNet("NET-VINACORE", "Tập đoàn VinaCore", "Công ty mẹ, các công ty công nghệ thành viên, chi nhánh và khối nghiệp vụ thuộc Tập đoàn VinaCore.");
+        var pn = EnsureNet("NET-PARTNER", "Đại lý Phân phối Ô tô", "Hệ thống đại lý ủy quyền, showroom và đối tác liên doanh phân phối ô tô.", "Mạng lưới Đại lý Liên kết");
+        var mfg = EnsureNet("NET-MFG-WMS", "Nhà máy Sản xuất & Kho vận", "Chuỗi nhà máy lắp ráp, trung tâm logistics, kho phụ tùng và điều vận.");
+        var ret = EnsureNet("NET-RETAIL-ECOM", "Chuỗi Bán lẻ & TMĐT", "Hệ thống bán lẻ đa kênh, sàn TMĐT, Dropshipping và chăm sóc khách hàng.");
+        var fin = EnsureNet("NET-FIN-TAX", "Tài chính – Kế toán – HĐĐT", "Khối tài chính doanh nghiệp, kế toán tổng hợp, cổng thuế T-VAN và thanh toán.");
+
+        var allUnits = await db.OrgUnits.ToListAsync(ct);
+        var unitByCode = allUnits.ToDictionary(o => o.Code, StringComparer.OrdinalIgnoreCase);
+
+        // Chuẩn hóa OrgType + NetworkId cho 8 đơn vị gốc nếu DB cũ chưa có
+        var legacyTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["VINACORE"] = "TapDoan",
+            ["KVH"] = "PhongBan",
+            ["KKD"] = "PhongBan",
+            ["KNS"] = "PhongBan",
+            ["CNTT"] = "PhongBan",
+            ["CSKH"] = "PhongBan",
+            ["BANHANG"] = "PhongBan",
+            ["NHANSU"] = "PhongBan"
+        };
+        foreach (var o in allUnits)
+        {
+            if (o.NetworkId == null) o.NetworkId = vc.Id;
+            if (string.IsNullOrWhiteSpace(o.OrgType) && legacyTypes.TryGetValue(o.Code, out var mappedType))
+                o.OrgType = mappedType;
+        }
+
+        var root = unitByCode.GetValueOrDefault("VINACORE");
+        if (root != null)
+        {
+            root.OrgType ??= "TapDoan";
+            root.LegalName ??= "Tổng Công ty Cổ phần VinaCore";
+            root.TaxCode ??= "0108991234";
+            root.Address ??= "Tòa nhà VinaCore, Cầu Giấy, Hà Nội";
+            root.RepresentativeName ??= "Nguyễn Văn An";
+            root.Phone ??= "024-3999-1234";
+            root.Email ??= "contact@vinacore.vn";
+            root.Website ??= "https://vinacore.vn";
+        }
+
+        OrgUnit EnsureUnit(string code, string name, string orgType, string? legal, string? tax, string? addr,
+            string head, string headTitle, OrgUnit? parent, OrgNetwork net, int seats = 10, string og = "Middle")
+        {
+            if (unitByCode.TryGetValue(code, out var existing))
+            {
+                if (string.IsNullOrWhiteSpace(existing.OrgType)) existing.OrgType = orgType;
+                if (existing.NetworkId == null) existing.NetworkId = net.Id;
+                if (!string.IsNullOrWhiteSpace(legal) && string.IsNullOrWhiteSpace(existing.LegalName)) existing.LegalName = legal;
+                if (!string.IsNullOrWhiteSpace(tax) && string.IsNullOrWhiteSpace(existing.TaxCode)) existing.TaxCode = tax;
+                if (!string.IsNullOrWhiteSpace(addr) && string.IsNullOrWhiteSpace(existing.Address)) existing.Address = addr;
+                if (string.IsNullOrWhiteSpace(existing.RepresentativeName) && orgType != "PhongBan") existing.RepresentativeName = head;
+                return existing;
+            }
+            var u = new OrgUnit
+            {
+                Code = code, Name = name, ShortName = code, OrgType = orgType,
+                LegalName = legal, TaxCode = tax, Address = addr,
+                RepresentativeName = orgType != "PhongBan" ? head : null,
+                HeadName = head, HeadJobTitle = headTitle, HeadState = "Stable",
+                ParentId = parent?.Id, OrgLevel = (parent?.OrgLevel ?? 0) + 1,
+                NetworkId = net.Id, EffectiveDate = t0, SeatCount = seats,
+                OfficeGroup = og, CostCenterCode = "CC-" + code
+            };
+            allUnits.Add(u);
+            unitByCode[code] = u;
+            db.OrgUnits.Add(u);
+            db.OrgUnitHistories.Add(Snap(u, 1, "ESTABLISH", "QĐ-2025/001", t0, "Thành lập đơn vị theo mô hình đa mạng lưới", null, "Hệ thống"));
+            return u;
+        }
+
+        // 1) NET-VINACORE (Tập đoàn & các pháp nhân công nghệ thành viên)
+        var soft = EnsureUnit("VC-SOFT", "Công ty Phần mềm VinaCore", "CongTyCon", "Công ty CP Phần mềm VinaCore", "0108991001", "Quận 1, TP.HCM", "Lê Quang Vinh", "Giám đốc", root, vc, 15, "Front");
+        var logi = EnsureUnit("VC-LOG", "Công ty Logistics VinaCore", "CongTyCon", "Công ty TNHH Logistics VinaCore", "0108991002", "Hải Phòng", "Trần Đức Long", "Giám đốc", root, vc, 12, "Back");
+        var hcm = EnsureUnit("VC-HCM", "Chi nhánh TP.HCM", "ChiNhanh", "Chi nhánh TP.HCM - Tổng Công ty VinaCore", "0108991234-001", "Quận 3, TP.HCM", "Phạm Minh Tuấn", "Giám đốc Chi nhánh", root, vc, 10, "Front");
+
+        // 2) NET-PARTNER (Đại lý Phân phối Ô tô & Liên doanh)
+        var dd = EnsureUnit("DL-DONGDO", "Đại lý Ô tô Đông Đô", "DaiLy", "Công ty TNHH Ô tô Đông Đô", "0108995588", "Đống Đa, Hà Nội", "Nguyễn Hữu Đông", "Giám đốc Đại lý", null, pn, 12, "Front");
+        var sm = EnsureUnit("DL-SAOMAI", "Đại lý Sao Mai", "DaiLy", "Công ty CP Thương mại Sao Mai", "0108995599", "Hải Châu, Đà Nẵng", "Võ Thị Mai", "Giám đốc Đại lý", null, pn, 10, "Front");
+        var lv = EnsureUnit("LD-VINAGREEN", "Liên doanh VinaGreen", "CongTyCon", "Công ty Liên doanh VinaGreen", "0108996600", "Thuận An, Bình Dương", "Kim Jae-won", "Tổng Giám đốc", null, pn, 14, "Middle");
+        var nsg = EnsureUnit("DL-NAMSAIGON", "Đại lý Ô tô Nam Sài Gòn", "DaiLy", "Công ty TNHH Ô tô Nam Sài Gòn", "0108995611", "Quận 7, TP.HCM", "Trương Quốc Bảo", "Giám đốc Showroom", null, pn, 10, "Front");
+        EnsureUnit("DD-KD", "Phòng Kinh doanh Xe Đông Đô", "PhongBan", null, null, "Đống Đa, Hà Nội", "Nguyễn Tuấn Kiệt", "Trưởng phòng Kinh doanh", dd, pn, 8, "Front");
+        EnsureUnit("DD-DV", "Xưởng Dịch vụ & Bảo hành Đông Đô", "PhongBan", null, null, "Đống Đa, Hà Nội", "Lê Thành Đạt", "Quản đốc Xưởng", dd, pn, 8, "Middle");
+
+        // 3) NET-MFG-WMS (Nhà máy Sản xuất & Kho vận)
+        var mfgFactory = EnsureUnit("MFG-VINAFACTORY", "Nhà máy Lắp ráp VinaFactory", "CongTyCon", "Công ty TNHH Sản xuất VinaFactory", "0108997100", "KCN Quế Võ, Bắc Ninh", "Phạm Văn Hùng", "Giám đốc Nhà máy", null, mfg, 25, "Middle");
+        var wmsBn = EnsureUnit("WMS-BACNINH", "Trung tâm Kho vận Bắc Ninh", "ChiNhanh", "Chi nhánh Kho vận VinaCore Bắc Ninh", "0108997100-001", "Từ Sơn, Bắc Ninh", "Đỗ Thị Hạnh", "Giám đốc Kho vận", mfgFactory, mfg, 16, "Back");
+        EnsureUnit("WMS-CHULAI", "Tổng kho Phụ tùng Miền Trung", "ChiNhanh", "Chi nhánh Tổng kho Chu Lai - VinaFactory", "0108997100-002", "Núi Thành, Quảng Nam", "Huỳnh Tấn Tài", "Trưởng Chi nhánh Kho", mfgFactory, mfg, 12, "Back");
+        EnsureUnit("MFG-SANXUAT", "Khối Sản xuất & Kiểm định QC", "PhongBan", null, null, "KCN Quế Võ, Bắc Ninh", "Nguyễn Văn Toàn", "Giám đốc Khối QC", mfgFactory, mfg, 15, "Middle");
+        EnsureUnit("WMS-DIEUVAN", "Phòng Điều vận & Xuất nhập kho", "PhongBan", null, null, "Từ Sơn, Bắc Ninh", "Đỗ Thị Hạnh", "Trưởng phòng Điều vận", wmsBn, mfg, 10, "Back");
+
+        // 4) NET-RETAIL-ECOM (Chuỗi Bán lẻ & TMĐT)
+        var rtRetail = EnsureUnit("RT-VINARETAIL", "Công ty CP Bán lẻ VinaRetail", "CongTyCon", "Công ty Cổ phần Bán lẻ VinaRetail", "0108998200", "Hai Bà Trưng, Hà Nội", "Trần Ngọc Linh", "Tổng Giám đốc", null, ret, 18, "Front");
+        var rtDrop = EnsureUnit("RT-DROPSHIP", "Công ty TMĐT DropshipOps VN", "CongTyCon", "Công ty TNHH Thương mại Điện tử DropshipOps VN", "0108998201", "Bình Thạnh, TP.HCM", "Bùi Gia Khánh", "Giám đốc TMĐT", rtRetail, ret, 14, "Front");
+        EnsureUnit("RT-SHOWROOM-HN", "Trung tâm Bán lẻ Hà Nội", "ChiNhanh", "Chi nhánh Bán lẻ Hà Nội - VinaRetail", "0108998200-001", "Hoàn Kiếm, Hà Nội", "Đào Minh Châu", "Giám đốc Cửa hàng", rtRetail, ret, 10, "Front");
+        EnsureUnit("RT-SANTMDT", "Khối Vận hành Sàn TMĐT & KOC", "PhongBan", null, null, "Bình Thạnh, TP.HCM", "Bùi Gia Khánh", "Giám đốc Khối TMĐT", rtDrop, ret, 12, "Front");
+
+        // 5) NET-FIN-TAX (Tài chính – Kế toán – HĐĐT)
+        var finPay = EnsureUnit("FIN-VINAPAY", "Công ty CP Thanh toán VinaPay", "CongTyCon", "Công ty Cổ phần Dịch vụ Thanh toán VinaPay", "0108999300", "Ba Đình, Hà Nội", "Ngô Thu Trang", "Giám đốc Tài chính", null, fin, 12, "Back");
+        EnsureUnit("FIN-QINVOICE", "Công ty Giải pháp HĐĐT Qinvoice", "CongTyCon", "Công ty TNHH Giải pháp Hóa đơn Qinvoice & T-VAN", "0108999301", "Cầu Giấy, Hà Nội", "Phan Thanh Tùng", "Giám đốc Sản phẩm Thuế", finPay, fin, 10, "Middle");
+        EnsureUnit("FIN-KETOAN", "Khối Tài chính – Kế toán Tập đoàn", "PhongBan", null, null, "Ba Đình, Hà Nội", "Ngô Thu Trang", "Kế toán trưởng", finPay, fin, 10, "Back");
+
+        // Đồng bộ quan hệ liên kết giữa tổ chức trên 5 Network
+        var existingRels = await db.OrgRelationships.ToListAsync(ct);
+        var relKeys = existingRels.Select(r => $"{r.NetworkId}|{r.SourceOrgId}|{r.TargetOrgId}|{r.RelationType}").ToHashSet(StringComparer.Ordinal);
+        void EnsureRel(OrgNetwork n, OrgUnit? s, OrgUnit? t, string type, decimal? pct, string note)
+        {
+            if (s == null || t == null) return;
+            var k = $"{n.Id}|{s.Id}|{t.Id}|{type}";
+            if (!relKeys.Add(k)) return;
+            db.OrgRelationships.Add(new OrgRelationship
+            {
+                NetworkId = n.Id, SourceOrgId = s.Id, TargetOrgId = t.Id,
+                RelationType = type, OwnershipPercent = pct, EffectiveDate = t0, Note = note
+            });
+        }
+        if (root != null)
+        {
+            EnsureRel(vc, root, soft, "PARENT_SUBSIDIARY", 100, "Công ty mẹ – con (sở hữu 100%)");
+            EnsureRel(vc, root, logi, "PARENT_SUBSIDIARY", 70, "Công ty mẹ – con (sở hữu 70%)");
+            EnsureRel(pn, root, dd, "DISTRIBUTOR", null, "Đại lý phân phối khu vực Hà Nội");
+            EnsureRel(pn, root, sm, "DISTRIBUTOR", null, "Đại lý phân phối khu vực miền Trung");
+            EnsureRel(pn, root, nsg, "DISTRIBUTOR", null, "Đại lý phân phối khu vực Nam Sài Gòn");
+            EnsureRel(pn, root, lv, "JOINT_VENTURE", 49, "Liên doanh VinaGreen – góp vốn 49%");
+            EnsureRel(mfg, root, mfgFactory, "PARENT_SUBSIDIARY", 85, "Công ty mẹ – Nhà máy VinaFactory (85%)");
+            EnsureRel(ret, root, rtRetail, "PARENT_SUBSIDIARY", 80, "Công ty mẹ – Chuỗi Bán lẻ VinaRetail (80%)");
+            EnsureRel(fin, root, finPay, "PARENT_SUBSIDIARY", 100, "Công ty mẹ – Thanh toán VinaPay (100%)");
+        }
+        EnsureRel(mfg, mfgFactory, wmsBn, "PARENT_SUBSIDIARY", 100, "Nhà máy trực tiếp vận hành Kho Bắc Ninh");
+        EnsureRel(ret, rtRetail, rtDrop, "PARENT_SUBSIDIARY", 100, "VinaRetail sở hữu 100% DropshipOps VN");
+
+        // Đồng bộ liên kết nhân sự (AppUser <-> NetworkId + OrgUnitId + Employees roles)
+        var banHang = unitByCode.GetValueOrDefault("BANHANG");
+        var cntt = unitByCode.GetValueOrDefault("CNTT");
+        var qinvoice = unitByCode.GetValueOrDefault("FIN-QINVOICE");
+        var allUsers = await db.Users.ToListAsync(ct);
+        var usersByEmail = allUsers.ToDictionary(u => u.Email.ToLowerInvariant(), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var u in allUsers)
+        {
+            var em = u.Email.ToLowerInvariant();
+            if (em == "dealer@minisso.dev")
+            {
+                u.NetworkId ??= pn.Id;
+                u.OrgUnitId ??= dd.Id;
+                u.EmployeeCode ??= "EMP-DL-001";
+                u.JobTitle ??= "Giám đốc Đại lý Đông Đô";
+            }
+            else if (em == "sales@minisso.dev")
+            {
+                u.NetworkId ??= vc.Id;
+                u.OrgUnitId ??= banHang?.Id;
+                u.EmployeeCode ??= "EMP-VC-102";
+                u.JobTitle ??= "Chuyên viên Kinh doanh";
+            }
+            else if (em == "admin@minisso.dev" || em is "kientlt59@mmail.com" or "kientlt59@gmail.com" or "tltkien1705@gmail.com" or "vun75584@gmail.com")
+            {
+                u.NetworkId ??= vc.Id;
+                u.OrgUnitId ??= root?.Id;
+                u.EmployeeCode ??= em == "admin@minisso.dev" ? "EMP-VC-001" : null;
+                u.JobTitle ??= "Quản trị Hệ thống Tập đoàn";
+            }
+            else if (u.NetworkId == null)
+            {
+                u.NetworkId = vc.Id;
+            }
+        }
+
+        // Seed nhân sự đại diện cho cả 5 Network (email bắt đầu bằng staff.* để không làm lệch danh sách cảnh báo test)
+        var isProd = string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Production", StringComparison.OrdinalIgnoreCase);
+        var defaultStaffPwd = Environment.GetEnvironmentVariable("SEED_STAFF_PASSWORD")
+            ?? (isProd ? Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)) : "Staff@123");
+        var staffHash = PasswordHasher.Hash(defaultStaffPwd);
+
+        var staffSeeds = new (string Email, string FullName, string Roles, string Tenant, OrgNetwork Net, OrgUnit? Unit, string EmpCode, string JobTitle)[]
+        {
+            ("staff.vinacore@vinacore.vn", "Nguyễn Minh Anh", "NetworkAdmin,HR", "VINACORE", vc, root, "EMP-VC-002", "Trưởng ban Nhân sự Tập đoàn"),
+            ("staff.soft@vinacore.vn", "Lê Quang Vinh", "CompanyAdmin,User", "VINACORE", vc, soft, "EMP-VC-003", "Giám đốc Công ty Phần mềm"),
+            ("staff.cntt@vinacore.vn", "Hoàng Quốc Huy", "Manager,User", "VINACORE", vc, cntt, "EMP-VC-004", "Trưởng phòng CNTT"),
+            ("staff.saomai@vinacore.vn", "Võ Thị Mai", "Dealer,CompanyAdmin", "DONGDO", pn, sm, "EMP-DL-002", "Giám đốc Đại lý Sao Mai"),
+            ("staff.namsaigon@vinacore.vn", "Trương Quốc Bảo", "Dealer,Sales", "DONGDO", pn, nsg, "EMP-DL-003", "Quản lý Showroom Nam Sài Gòn"),
+            ("staff.factory@vinacore.vn", "Phạm Văn Hùng", "NetworkAdmin,Manager", "VINACORE", mfg, mfgFactory, "EMP-MFG-001", "Giám đốc Nhà máy VinaFactory"),
+            ("staff.wms@vinacore.vn", "Đỗ Thị Hạnh", "Warehouse,User", "VINACORE", mfg, wmsBn, "EMP-WMS-002", "Trưởng Kho vận Bắc Ninh"),
+            ("staff.retail@vinacore.vn", "Trần Ngọc Linh", "NetworkAdmin,Sales", "DEMO", ret, rtRetail, "EMP-RT-001", "Giám đốc Chuỗi Bán lẻ"),
+            ("staff.dropship@vinacore.vn", "Bùi Gia Khánh", "DropshipManager,Sales", "DEMO", ret, rtDrop, "EMP-RT-002", "Quản lý Vận hành TMĐT"),
+            ("staff.fintax@vinacore.vn", "Ngô Thu Trang", "NetworkAdmin,Accountant", "VINACORE", fin, finPay, "EMP-FIN-001", "Kế toán trưởng Tập đoàn"),
+            ("staff.qinvoice@vinacore.vn", "Phan Thanh Tùng", "Accountant,User", "VINACORE", fin, qinvoice, "EMP-FIN-002", "Chuyên viên HĐĐT & T-VAN")
+        };
+
+        foreach (var s in staffSeeds)
+        {
+            if (usersByEmail.TryGetValue(s.Email, out var existingUser))
+            {
+                existingUser.NetworkId ??= s.Net.Id;
+                existingUser.OrgUnitId ??= s.Unit?.Id;
+                existingUser.EmployeeCode ??= s.EmpCode;
+                existingUser.JobTitle ??= s.JobTitle;
+                continue;
+            }
+            var createdUser = new AppUser
+            {
+                Email = s.Email,
+                FullName = s.FullName,
+                Roles = s.Roles,
+                Tenant = s.Tenant,
+                NetworkId = s.Net.Id,
+                OrgUnitId = s.Unit?.Id,
+                EmployeeCode = s.EmpCode,
+                JobTitle = s.JobTitle,
+                IsActive = true,
+                PasswordHash = staffHash
+            };
+            db.Users.Add(createdUser);
+            usersByEmail[s.Email] = createdUser;
+        }
+
+        await db.SaveChangesAsync(ct);
 
         if (!await db.RoleGrants.AnyAsync(ct))
         {
@@ -717,7 +915,7 @@ public static class Seeder
                 ("menu", "menu.org_chart", "Sơ đồ Tổ chức & Đa Mạng lưới", "Org Chart & Multi-Network"),
                 ("menu", "menu.rbac", "Cấu hình Phân quyền", "RBAC & Permissions"),
                 ("menu", "menu.overview", "Tổng quan", "Overview"),
-                ("menu", "menu.clients", "Mạng lưới & Ứng dụng kết nối", "Tenants & Connected Apps"),
+                ("menu", "menu.clients", "Ứng dụng kết nối & Tenant OIDC", "Connected Apps & OIDC Tenants"),
                 ("menu", "menu.users", "Người dùng & Đồng thuận NĐ 13", "Users & Privacy Consent"),
                 ("menu", "menu.consents", "Nhật ký NĐ 13/2023", "Consent Audit Log"),
                 ("menu", "menu.tier2", "Bước 2 · Đăng nhập & Cổng ứng dụng", "Step 2 · SSO & App Portal"),
@@ -1113,11 +1311,36 @@ public static class Seeder
                 ("topbar", "topbar.pdf_close", "Đóng", "Close")
             };
 
-            // Upsert theo (LangCode, Namespace, Key): chỉ thêm key chưa có
-            var existing = (await db.I18nEntries.AsNoTracking().Select(e => new { e.LangCode, e.Namespace, e.Key }).ToListAsync(ct))
+            // Upsert theo (LangCode, Namespace, Key): thêm key chưa có & đồng bộ label phân tách Mạng lưới vs OIDC Clients nếu đang giữ giá trị cũ mặc định
+            var legacyHealMap = new Dictionary<string, (string OldVal, string NewVal)>(StringComparer.Ordinal)
+            {
+                ["vi|menu|menu.clients"] = ("Mạng lưới & Ứng dụng kết nối", "Ứng dụng kết nối & Tenant OIDC"),
+                ["en|menu|menu.clients"] = ("Tenants & Connected Apps", "Connected Apps & OIDC Tenants"),
+                ["vi|clients|clients.title"] = ("Mạng lưới & Công ty, Ứng dụng kết nối & Phạm vi quyền", "Ứng dụng kết nối OIDC, Phạm vi quyền & Tenant"),
+                ["en|clients|clients.title"] = ("Network & Companies, Connected Applications & Scopes", "Connected OIDC Apps, Scopes & Tenants"),
+                ["vi|clients|clients.subtitle"] = ("Quản lý ứng dụng OAuth, phạm vi quyền và công ty trong mạng lưới", "Quản lý ứng dụng OAuth2/OIDC, phạm vi quyền (Scopes) và danh mục Tenant đăng nhập"),
+                ["en|clients|clients.subtitle"] = ("Manage OAuth applications, scopes, and network companies", "Manage OAuth2/OIDC applications, scopes, and login tenants"),
+                ["vi|clients|clients.tab_tenants"] = ("Công ty trong mạng lưới", "Tenant / Doanh nghiệp OIDC"),
+                ["en|clients|clients.tab_tenants"] = ("Network Companies", "OIDC Tenants"),
+                ["vi|wf|wf.sso-b1-clients.title"] = ("Mạng lưới & Công ty", "Ứng dụng kết nối & Tenant OIDC"),
+                ["en|wf|wf.sso-b1-clients.title"] = ("Networks & Companies", "Connected Apps & Tenants")
+            };
+
+            var existingEntries = await db.I18nEntries.ToListAsync(ct);
+            var existing = existingEntries
                 .Select(e => $"{e.LangCode}|{e.Namespace}|{e.Key}")
                 .ToHashSet(StringComparer.Ordinal);
             var added = 0;
+            foreach (var entry in existingEntries)
+            {
+                var k = $"{entry.LangCode}|{entry.Namespace}|{entry.Key}";
+                if (legacyHealMap.TryGetValue(k, out var pair) && string.Equals(entry.Value, pair.OldVal, StringComparison.Ordinal))
+                {
+                    entry.Value = pair.NewVal;
+                    entry.UpdatedAtUtc = DateTime.UtcNow;
+                    added++;
+                }
+            }
             foreach (var (ns, key, vi, en) in pairs.Concat(SeederI18nCatalog.ExtendedPairs))
             {
                 if (existing.Add($"vi|{ns}|{key}"))

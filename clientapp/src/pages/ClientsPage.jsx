@@ -141,12 +141,12 @@ export default function ClientsPage({ onExport, exporting }) {
   const tabs = [
     { key: 'clients', icon: AppWindow, label: t('clients.tab_clients', 'Ứng dụng kết nối ({n})', { n: total }) },
     { key: 'scopes', icon: ShieldCheck, label: t('clients.tab_scopes', 'Phạm vi quyền & Thông tin chia sẻ') },
-    { key: 'tenants', icon: Building2, label: t('clients.tab_tenants', 'Công ty trong mạng lưới') }
+    { key: 'tenants', icon: Building2, label: t('clients.tab_tenants', 'Tenant / Doanh nghiệp OIDC') }
   ]
   const cta = {
     clients: { label: t('clients.btn_add_client', 'Thêm ứng dụng'), onClick: () => navigate('/clients/new') },
     scopes: { label: t('clients.btn_add_scope', 'Thêm phạm vi quyền'), onClick: () => setShowScopeCreate(true) },
-    tenants: { label: t('clients.btn_add_tenant', 'Thêm công ty'), onClick: () => setShowTenantCreate(true) }
+    tenants: { label: t('clients.btn_add_tenant', 'Thêm Tenant'), onClick: () => setShowTenantCreate(true) }
   }[tab]
   const dblHint = t('clients.dbl_hint', 'Nhấp đúp để xem chi tiết')
   const onOff = (on) => <StatusPill label={on ? t('clients.status_on', 'Bật') : t('clients.status_off', 'Tắt')} tone={on ? 'success' : 'muted'} />
@@ -158,9 +158,9 @@ export default function ClientsPage({ onExport, exporting }) {
           <AppWindow size={22} />
         </div>
         <div style={{ flex: 1 }}>
-          <h1 style={{ margin: 0, fontSize: 22 }}>{t('clients.title', 'Mạng lưới & Công ty, Ứng dụng kết nối & Phạm vi quyền')}</h1>
+          <h1 style={{ margin: 0, fontSize: 22 }}>{t('clients.title', 'Ứng dụng kết nối OIDC, Phạm vi quyền & Tenant')}</h1>
           <div className="muted" style={{ fontSize: 13 }}>
-            {t('clients.subtitle', 'Quản lý ứng dụng OAuth, phạm vi quyền và công ty trong mạng lưới')}
+            {t('clients.subtitle', 'Quản lý ứng dụng OAuth2/OIDC, phạm vi quyền (Scopes) và danh mục Tenant đăng nhập')}
           </div>
         </div>
         <ExportToolbarButtons exporting={exporting} onExport={onExport} />
@@ -327,6 +327,12 @@ export default function ClientsPage({ onExport, exporting }) {
 
       {tab === 'tenants' && (
         <>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', borderRadius: 10, padding: '10px 14px', marginBottom: 12, fontSize: 13 }}>
+            <span>
+              <strong>Lưu ý phân tách:</strong> Danh mục này quản lý mã <strong>Tenant đăng nhập OIDC</strong> (tên miền HRD & role mặc định). Cây pháp nhân, 5 Mạng lưới &amp; phòng ban nội bộ được quản lý tập trung tại{' '}
+              <Link to="/org-chart" style={{ fontWeight: 700, textDecoration: 'underline' }}>Sơ đồ Tổ chức &amp; Đa Mạng lưới</Link>.
+            </span>
+          </div>
           <div style={filterCard}>
             <SearchBox value={tenantQ} placeholder={t('clients.tenant_search_ph', 'Tìm mã công ty, tên doanh nghiệp, MST...')} onChange={(e) => { setTenantQ(e.target.value); setTenantPage(1) }} />
           </div>
@@ -525,7 +531,7 @@ function TenantModal({ tenant, onClose, onSaved, onRefresh }) {
 
   return (
     <Modal
-      title={isEdit ? t('clients.tenant_modal_edit', 'Sửa công ty: {code}', { code: tenant.tenantCode }) : t('clients.tenant_modal_create', 'Thêm công ty vào mạng lưới')}
+      title={isEdit ? t('clients.tenant_modal_edit', 'Sửa Tenant OIDC: {code}', { code: tenant.tenantCode }) : t('clients.tenant_modal_create', 'Thêm Tenant OIDC mới')}
       onClose={onClose}
     >
       {err && <Flash msg={{ ok: false, text: err }} />}

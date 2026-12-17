@@ -100,7 +100,7 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
         { id: 'overview', to: '/', label: t('menu.overview', 'Tổng quan'), end: true },
         { id: 'org-chart', to: '/org-chart', label: t('menu.org_chart', 'Sơ đồ Tổ chức & Đa Mạng lưới') },
         ...(isAdmin ? [{ id: 'rbac', to: '/rbac', label: t('menu.rbac', 'Cấu hình Phân quyền') }] : []),
-        { id: 'clients', to: '/clients', label: t('menu.clients', 'Mạng lưới & Ứng dụng kết nối') },
+        { id: 'clients', to: '/clients', label: t('menu.clients', 'Ứng dụng kết nối & Tenant OIDC') },
         { id: 'users', to: '/users', label: t('menu.users', 'Người dùng & Đồng thuận NĐ 13') },
         { id: 'consents', to: '/consents', label: t('menu.consents', 'Nhật ký NĐ 13/2023') }
       ]
@@ -233,10 +233,10 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       stepNo: 1,
       phase: 'input',
       title: 'Sơ đồ Tổ chức & Đa Mạng lưới',
-      subtitle: 'Dựng cây tổ chức, mạng lưới công ty và phân quyền truy cập',
+      subtitle: 'Dựng cây pháp nhân, đa mạng lưới tổ chức và phân quyền truy cập',
       role: 'Quản trị',
-      count: d.orgUnitsCount ?? d.tenantsCount ?? 0,
-      countLabel: 'đơn vị',
+      count: d.legalOrgsCount || d.orgUnitsCount || d.tenantsCount || 0,
+      countLabel: d.orgNetworksCount ? `tổ chức · ${d.orgNetworksCount} mạng lưới` : 'tổ chức',
       status: 'ok',
       route: '/org-chart'
     },
@@ -244,8 +244,8 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       id: 'sso-b1-clients',
       stepNo: 2,
       phase: 'input',
-      title: 'Mạng lưới & Công ty',
-      subtitle: 'Khai báo công ty, ứng dụng kết nối và phạm vi truy cập',
+      title: 'Ứng dụng kết nối & Tenant OIDC',
+      subtitle: 'Khai báo ứng dụng OAuth/OIDC, phạm vi quyền & Tenant đăng nhập',
       role: 'Quản trị',
       count: d.clients ?? 0,
       countLabel: 'ứng dụng',
