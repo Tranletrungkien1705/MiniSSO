@@ -315,7 +315,12 @@ export default function PortalPage({ authUser = null }) {
                 note: ok2 ? t('portal.note_stable', 'ổn định') : (stillWaking ? t('portal.note_starting_retry', 'Đang khởi động (bấm Kiểm tra lại)') : r2.data?.status)
               }
             }))
-          } catch {}
+          } catch (err) {
+            setStateMap((prev) => ({
+              ...prev,
+              [id]: { status: 'fail', note: err?.message || t('portal.note_retry_fail', 'Không phản hồi') }
+            }))
+          }
         }, 14000)
       }
       return { ok, waking }
@@ -638,7 +643,7 @@ export default function PortalPage({ authUser = null }) {
                                 renderUrl: res.data?.renderUrl || nextUrl.trim()
                               }
                             }))
-                            try { window.sessionStorage.removeItem('vc_rail_db_urls_v1') } catch {}
+                            try { window.sessionStorage.removeItem('vc_rail_db_urls_v1') } catch (err) { console.warn('sessionStorage clear skipped:', err) }
                             showToast(`${t('portal.url_saved', 'Đã lưu URL mới vào DB cho')} ${a.name}.`)
                           } catch (err) {
                             showToast(err.message || t('portal.url_fail', 'Không thể cập nhật URL.'))

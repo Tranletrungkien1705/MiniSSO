@@ -222,7 +222,7 @@ public class IdentitySelfController(AppDbContext db, AuthService auth, AuditServ
         if (user == null) return Unauthorized();
 
         var currentSid = Guid.TryParse(User.FindFirstValue("sid"), out var sid) ? sid : (Guid?)null;
-        var others = await db.UserSessions.Where(s => s.UserId == user.Id && s.IsActive && (!currentSid.HasValue || s.Id != currentSid.Value)).ToListAsync();
+        var others = await db.UserSessions.AsNoTracking().Where(s => s.UserId == user.Id && s.IsActive && (!currentSid.HasValue || s.Id != currentSid.Value)).ToListAsync();
         foreach (var s in others)
         {
             await auth.RevokeSessionAndTokensAsync(s.Id, "UserRevokedOtherDevices");

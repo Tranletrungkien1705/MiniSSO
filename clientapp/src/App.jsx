@@ -149,7 +149,7 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
   }
 
   const doLogout = async () => {
-    try { sessionStorage.removeItem('vc_edge_synced_sid') } catch {}
+    try { sessionStorage.removeItem('vc_edge_synced_sid') } catch (err) { console.warn('sessionStorage clear skipped:', err) }
     const res = await authApi.logout().catch(() => null)
     onLogout()
     if (res?.data?.edgeLogoutUrl) {

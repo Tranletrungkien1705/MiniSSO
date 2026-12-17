@@ -125,7 +125,9 @@ export default function LoginPage({ onLoggedIn, authState }) {
           const rSlug = detectCurrentVinaAppSlug(new URL(redirectUri).hostname)
           if (rSlug && rSlug !== 'minisso') return rSlug
         }
-      } catch {}
+      } catch (err) {
+        console.warn('Ignored malformed candidate URL during prewarm detection:', err)
+      }
     }
     return ''
   }, [returnUrl, searchParams])
@@ -173,7 +175,7 @@ export default function LoginPage({ onLoggedIn, authState }) {
 
     // Establish central Cloudflare Edge SSO cookie immediately so all 39 child apps get 0-click instant login!
     if (resData.edgeTicket && resData.edgeBrokerUrl) {
-      try { sessionStorage.setItem('vc_edge_synced_sid', String(resData.user?.sessionId || '1')) } catch {}
+      try { sessionStorage.setItem('vc_edge_synced_sid', String(resData.user?.sessionId || '1')) } catch (err) { console.warn('sessionStorage set skipped:', err) }
       const fullReturn = `${window.location.origin}${destPath}`
       const establishUrl =
         `${resData.edgeBrokerUrl}/edge/sso/establish` +

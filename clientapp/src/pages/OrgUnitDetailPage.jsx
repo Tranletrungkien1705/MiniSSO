@@ -548,6 +548,7 @@ export default function OrgUnitDetailPage({ authUser }) {
                   <div>
                     <label>Mạng lưới *</label>
                     <select required value={rf.networkId} onChange={(e) => setRf({ ...rf, networkId: e.target.value })}>
+                      <option value="">— Chọn —</option>
                       {nets.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
                     </select>
                   </div>
