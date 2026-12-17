@@ -262,7 +262,11 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       count: d.users ?? 0,
       countLabel: 'tài khoản',
       status: 'ok',
-      route: '/users'
+      route: '/users',
+      passLabel: 'Xác thực 2 lớp',
+      passRoute: '/identity-hub',
+      failLabel: 'Đồng thuận NĐ 13',
+      failRoute: '/consents'
     },
     {
       id: 'sso-b3-mfa',
@@ -274,7 +278,11 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       count: d.mfaUsersCount ?? 0,
       countLabel: 'bật 2 lớp',
       status: 'ok',
-      route: '/identity-hub'
+      route: '/identity-hub',
+      passLabel: 'Mở Cổng 39 App',
+      passRoute: '/portal',
+      failLabel: 'Nhật ký An ninh',
+      failRoute: '/security'
     },
     {
       id: 'sso-b4-portal',
@@ -297,7 +305,11 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       count: alerts > 0 ? alerts : (d.activeSessions ?? 0),
       countLabel: alerts > 0 ? 'cảnh báo' : 'phiên',
       status: alerts > 0 ? 'danger' : 'ok',
-      route: '/security'
+      route: '/security',
+      passLabel: 'Kiểm soát Bản quyền',
+      passRoute: '/licenses',
+      failLabel: 'Phân quyền RBAC',
+      failRoute: '/rbac'
     },
     {
       id: 'sso-b6-licenses',
@@ -310,7 +322,11 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       count: d.activeLicenses ?? 0,
       countLabel: 'bản quyền',
       status: 'ok',
-      route: '/licenses'
+      route: '/licenses',
+      passLabel: 'Giám sát Kết nối',
+      passRoute: '/oidc',
+      failLabel: 'Cấu hình Hệ thống',
+      failRoute: '/system-config'
     },
     {
       id: 'sso-b7-oidc',
@@ -322,7 +338,11 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       count: d.consentsCount ?? 0,
       countLabel: 'đồng thuận',
       status: 'ok',
-      route: '/oidc'
+      route: '/oidc',
+      passLabel: 'Mở Cổng 39 App',
+      passRoute: '/portal',
+      failLabel: 'Kiểm tra An ninh',
+      failRoute: '/security'
     }
   ]
   return raw.map((s) => {
