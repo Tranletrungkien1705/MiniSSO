@@ -83,7 +83,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             query = query.Where(u => u.Tenant == tenant.Trim());
 
         var total = await query.CountAsync();
-        var list = await query.OrderBy(u => u.Email).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var list = await query.AsNoTracking().OrderBy(u => u.Email).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var items = list.Select(u => new
         {
             u.Id,
@@ -360,7 +360,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             query = query.Where(c => !c.IsActive);
 
         var total = await query.CountAsync();
-        var list = await query.OrderBy(c => c.ClientId).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var list = await query.AsNoTracking().OrderBy(c => c.ClientId).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var items = list.Select(c => new
         {
             c.Id,
@@ -590,7 +590,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             query = query.Where(l => !l.IsActive);
 
         var total = await query.CountAsync();
-        var list = await query.OrderByDescending(l => l.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var list = await query.AsNoTracking().OrderByDescending(l => l.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var items = list.Select(l =>
         {
             var expired = l.ExpiresAt.HasValue && l.ExpiresAt.Value <= now;
@@ -647,6 +647,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
                 log.Message,
                 log.CheckedAt
             })
+            .AsNoTracking()
             .ToListAsync();
 
         var lidStr = l.Id.ToString();
@@ -909,7 +910,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         }
 
         var total = await query.CountAsync();
-        var logs = await query.OrderByDescending(log => log.CheckedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var logs = await query.AsNoTracking().OrderByDescending(log => log.CheckedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var items = logs.Select(log => new
         {
             log.Id,
@@ -950,7 +951,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         }
 
         var total = await query.CountAsync();
-        var sessions = await query.OrderByDescending(s => s.LastActivityAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var sessions = await query.AsNoTracking().OrderByDescending(s => s.LastActivityAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var sids = sessions.Select(s => s.Id).ToList();
         var tokenCounts = await db.RefreshTokens.AsNoTracking()
             .Where(t => t.SessionId != null && sids.Contains(t.SessionId.Value) && !t.Revoked && t.ExpiresAt > now)
@@ -1037,7 +1038,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         }
 
         var total = await query.CountAsync();
-        var items = await query.OrderByDescending(a => a.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var items = await query.AsNoTracking().OrderByDescending(a => a.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         return Ok(new { items, total, page, pageSize });
     }
 
@@ -1054,7 +1055,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             query = query.Where(t => t.TenantCode.ToLower().Contains(term) || t.Name.ToLower().Contains(term) || (t.TaxCode != null && t.TaxCode.ToLower().Contains(term)));
         }
         var total = await query.CountAsync();
-        var items = await query.OrderBy(t => t.TenantCode).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var items = await query.AsNoTracking().OrderBy(t => t.TenantCode).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         return Ok(new { items, total, page, pageSize });
     }
 
@@ -1125,7 +1126,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             query = query.Where(s => s.ScopeName.ToLower().Contains(term) || s.DisplayNameVi.ToLower().Contains(term) || s.MappedClaims.ToLower().Contains(term));
         }
         var total = await query.CountAsync();
-        var items = await query.OrderBy(s => s.ScopeName).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var items = await query.AsNoTracking().OrderBy(s => s.ScopeName).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         return Ok(new { items, total, page, pageSize });
     }
 

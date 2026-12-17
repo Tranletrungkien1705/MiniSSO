@@ -75,7 +75,7 @@ public class PlatformConfigController(AppDbContext db, AutoTranslateService auto
         else
             q = q.Where(x => x.Namespace != AutoTranslateService.AutoNamespace);
 
-        var rows = await q.OrderBy(x => x.Namespace).ThenBy(x => x.Key).ToListAsync(ct);
+        var rows = await q.AsNoTracking().OrderBy(x => x.Namespace).ThenBy(x => x.Key).ToListAsync(ct);
         var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in rows) dict[r.Key] = r.Value;
 
@@ -129,7 +129,7 @@ public class PlatformConfigController(AppDbContext db, AutoTranslateService auto
             query = query.Where(x => x.Key.ToLower().Contains(term) || x.Value.ToLower().Contains(term));
         }
 
-        var items = await query.OrderBy(x => x.Namespace).ThenBy(x => x.Key).ThenBy(x => x.LangCode).ToListAsync(ct);
+        var items = await query.AsNoTracking().OrderBy(x => x.Namespace).ThenBy(x => x.Key).ThenBy(x => x.LangCode).ToListAsync(ct);
         return Ok(items);
     }
 

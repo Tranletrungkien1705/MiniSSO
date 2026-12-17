@@ -625,9 +625,10 @@ public sealed partial class AutoTranslateService(
                         }
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
                     // Bỏ qua lỗi từng câu đơn lẻ, giữ nguyên chuỗi gốc
+                    logger.LogDebug("MyMemory single-item translate skipped ({ErrorType})", ex.GetType().Name);
                 }
                 finally
                 {
@@ -718,9 +719,10 @@ public sealed partial class AutoTranslateService(
                     return list;
                 }
             }
-            catch
+            catch (Exception ex)
             {
                 // Thử dấu '[' kế tiếp nếu có dấu '[' nằm trong lời dẫn
+                Console.Error.WriteLine($"[MiniSSO] JSON array slice parse retry ({ex.GetType().Name})");
             }
             searchFrom = start + 1;
         }

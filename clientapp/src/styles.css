@@ -124,8 +124,6 @@ label { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted)
 }
 .auth-brand { font-size: 24px; font-weight: 800; color: #0f172a; margin-bottom: 4px; }
 .auth-brand span { color: var(--brand); }
-.scope-list { background: #f8fafc; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 14px 0; }
-.scope-item { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; padding: 4px 0; }
 .secret-box { background: #0f172a; color: #5eead4; padding: 12px 14px; border-radius: 10px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; word-break: break-all; margin: 10px 0; }
 
 /* NĐ 13/2023 2-Tier Consent Box */
@@ -313,7 +311,6 @@ input:focus, select:focus, textarea:focus { box-shadow: var(--ring); }
 .vc-pop-app-cat { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vc-pop-list { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; }
 .vc-pop-notif { display: block; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
-.vc-pop-notif.unread { background: var(--brand-soft); border-color: #a7f3d0; }
 .vc-pop-notif-title { font-size: 12.5px; font-weight: 700; }
 .vc-pop-notif-desc { font-size: 11.5px; color: #475569; margin-top: 2px; }
 .vc-pop-empty { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 12.5px; padding: 16px; }
@@ -410,24 +407,7 @@ td.num, .vc-cell-num { font-variant-numeric: tabular-nums; text-align: right; }
 
 /* Split-screen auth layout */
 .auth-split { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); background: #fff; }
-.auth-showcase {
-  position: relative; overflow: hidden; color: #ecfdf5; padding: 56px 56px 40px;
-  display: flex; flex-direction: column; justify-content: space-between; gap: 32px;
-  background:
-    radial-gradient(700px 420px at 15% 0%, rgba(52, 211, 153, 0.28), transparent 60%),
-    radial-gradient(600px 400px at 100% 100%, rgba(16, 185, 129, 0.22), transparent 60%),
-    linear-gradient(145deg, #00703c 0%, #004d29 55%, #00331b 100%);
-}
-.auth-showcase::after { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0.35; background-image: linear-gradient(rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.06) 1px, transparent 1px); background-size: 40px 40px; -webkit-mask-image: radial-gradient(circle at 30% 20%, #000, transparent 75%); mask-image: radial-gradient(circle at 30% 20%, #000, transparent 75%); }
 .auth-showcase > * { position: relative; z-index: 1; }
-.auth-showcase h1 { color: #fff; font-size: clamp(26px, 3vw, 38px); line-height: 1.2; letter-spacing: -0.02em; margin: 0 0 12px; }
-.auth-showcase p { color: rgba(236, 253, 245, 0.82); font-size: 15px; line-height: 1.6; margin: 0; max-width: 460px; }
-.auth-showcase-list { list-style: none; margin: 24px 0 0; padding: 0; display: grid; gap: 14px; }
-.auth-showcase-list li { display: flex; gap: 12px; align-items: flex-start; font-size: 14px; color: rgba(236, 253, 245, 0.92); }
-.auth-showcase-list li > svg, .auth-showcase-ico { flex: none; width: 32px; height: 32px; padding: 7px; border-radius: 9px; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.2); color: #fff; }
-.auth-showcase-foot { font-size: 12px; color: rgba(236, 253, 245, 0.65); }
-.auth-panel { display: flex; align-items: center; justify-content: center; padding: 32px 24px; background: var(--canvas); }
-.auth-panel .auth-box { box-shadow: var(--shadow-lg); border: 1px solid #e2e8f0; max-width: 440px; border-radius: 16px; animation: vc-scale-fade 0.3s var(--ease); }
 .auth-page { background: radial-gradient(900px 500px at 50% -10%, rgba(0, 112, 60, 0.22), transparent 60%), #f8fafc; }
 .auth-page .auth-box { box-shadow: var(--shadow-lg); border: 1px solid #e2e8f0; }
 .auth-brand { letter-spacing: -0.02em; }

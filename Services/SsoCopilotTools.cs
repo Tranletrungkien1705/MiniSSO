@@ -413,12 +413,12 @@ public sealed class RevokeUserSessionsDraftTool(IServiceScopeFactory scopeFactor
         Domain.AppUser? targetUser = null;
         if (!string.IsNullOrWhiteSpace(email))
         {
-            targetUser = await db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct);
+            targetUser = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct);
         }
         else if (!string.IsNullOrWhiteSpace(rawQuery))
         {
             var norm = SsoCopilotTextHelper.Normalize(rawQuery);
-            var candidates = await db.Users.ToListAsync(ct);
+            var candidates = await db.Users.AsNoTracking().ToListAsync(ct);
             targetUser = candidates.FirstOrDefault(u =>
                 norm.Contains(u.Email.Split('@')[0].ToLowerInvariant(), StringComparison.Ordinal) ||
                 (!string.IsNullOrWhiteSpace(u.FullName) && norm.Contains(SsoCopilotTextHelper.Normalize(u.FullName), StringComparison.Ordinal)));

@@ -251,7 +251,7 @@ public class IdentitySelfController(AppDbContext db, AuthService auth, AuditServ
         }
 
         var total = await query.CountAsync();
-        var list = await query.OrderByDescending(t => t.CreatedAtUtc).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var list = await query.AsNoTracking().OrderByDescending(t => t.CreatedAtUtc).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var now = DateTime.UtcNow;
 
         var items = list.Select(t => new

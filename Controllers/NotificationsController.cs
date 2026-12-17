@@ -51,7 +51,10 @@ public class NotificationsController(AppDbContext db) : ControllerBase
                         NormalizeUtc(n.CreatedAtUtc)));
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[MiniSSO] SystemNotifications feed skipped ({ex.GetType().Name})");
+            }
 
             var activeLicenseCount = 0;
             if (isAdmin)
@@ -73,6 +76,7 @@ public class NotificationsController(AppDbContext db) : ControllerBase
                             h.Reason,
                             h.ChangedAt
                         })
+                        .AsNoTracking()
                         .ToListAsync(ct);
 
                     foreach (var h in orgChanges)
@@ -105,9 +109,10 @@ public class NotificationsController(AppDbContext db) : ControllerBase
                             NormalizeUtc(h.ChangedAt)));
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
                     // Bỏ qua nguồn lỗi cục bộ để không làm hỏng feed tổng
+                    Console.Error.WriteLine($"[MiniSSO] OrgUnitHistories feed skipped ({ex.GetType().Name})");
                 }
 
                 // 2. Bản quyền SaaS đang hiệu lực / sắp hết hạn (chỉ Admin/SuperAdmin, không lộ LicenseKey)
@@ -126,6 +131,7 @@ public class NotificationsController(AppDbContext db) : ControllerBase
                             l.CreatedAt,
                             l.UpdatedAt
                         })
+                        .AsNoTracking()
                         .ToListAsync(ct);
 
                     activeLicenseCount = licenses.Count(l => l.ExpiresAt == null || l.ExpiresAt > now);
@@ -171,9 +177,10 @@ public class NotificationsController(AppDbContext db) : ControllerBase
                             ts));
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
                     // Bỏ qua nguồn lỗi cục bộ
+                    Console.Error.WriteLine($"[MiniSSO] Licenses feed skipped ({ex.GetType().Name})");
                 }
 
                 // 3. Tóm tắt số lượng cảnh báo bảo mật trong 24h (chỉ Admin/SuperAdmin, không lộ PII/IP)
@@ -202,9 +209,10 @@ public class NotificationsController(AppDbContext db) : ControllerBase
                             latestAlertTime));
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
                     // Bỏ qua nguồn lỗi cục bộ
+                    Console.Error.WriteLine($"[MiniSSO] SecurityAuditLogs feed skipped ({ex.GetType().Name})");
                 }
             }
 
@@ -214,9 +222,10 @@ public class NotificationsController(AppDbContext db) : ControllerBase
             {
                 activeApps = await db.EcosystemApps.AsNoTracking().CountAsync(a => a.IsActive, ct);
             }
-            catch
+            catch (Exception ex)
             {
                 // Bỏ qua nguồn lỗi cục bộ
+                Console.Error.WriteLine($"[MiniSSO] EcosystemApps count skipped ({ex.GetType().Name})");
             }
 
             entries.Add(new FeedEntry(

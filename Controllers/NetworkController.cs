@@ -210,7 +210,7 @@ public class NetworkController(AppDbContext db, ScopeService scope, AuditService
         page = Math.Max(1, page);
         pageSize = pageSize is 15 or 25 or 50 ? pageSize : 15;
         var total = await query.CountAsync();
-        var list = await query.OrderBy(u => u.Email).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var list = await query.AsNoTracking().OrderBy(u => u.Email).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var nets = await db.OrgNetworks.AsNoTracking().ToDictionaryAsync(n => n.Id, n => n.Name);
         var orgs = await db.OrgUnits.AsNoTracking().ToDictionaryAsync(o => o.Id, o => o.Name);
         var items = list.Select(u => new

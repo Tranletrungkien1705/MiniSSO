@@ -69,9 +69,10 @@ public sealed class SsoExportService(AppDbContext db) : ISsoExportService
         {
             GlobalFontSettings.FontResolver = new DejaVuFontResolver();
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex)
         {
             // Font resolver already locked by host/platform.
+            Console.Error.WriteLine($"[MiniSSO] FontResolver already initialized ({ex.GetType().Name})");
         }
     }
 
@@ -558,6 +559,7 @@ public sealed class SsoExportService(AppDbContext db) : ISsoExportService
                 c.RequirePkce,
                 c.IsActive,
                 c.CreatedAt))
+            .AsNoTracking()
             .ToListAsync(ct);
 
         var users = await db.Users.AsNoTracking()
@@ -570,6 +572,7 @@ public sealed class SsoExportService(AppDbContext db) : ISsoExportService
                 u.IsActive,
                 u.LastLoginAt,
                 u.CreatedAt))
+            .AsNoTracking()
             .ToListAsync(ct);
 
         var licenses = await db.Licenses.AsNoTracking()

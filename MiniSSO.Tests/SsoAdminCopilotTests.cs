@@ -234,6 +234,12 @@ public class SsoAdminCopilotTests
         Assert.True(activeScanJson.GetProperty("table").GetProperty("rows").GetArrayLength() >= 1);
         var followUps = activeScanJson.GetProperty("suggestedPrompts").EnumerateArray().Select(x => x.GetString()).ToList();
         Assert.True(followUps.Count >= 3);
-        Assert.Contains(followUps, f => f != null && f.Contains("MFA", StringComparison.OrdinalIgnoreCase));
+        Assert.All(followUps, f => Assert.False(string.IsNullOrWhiteSpace(f)));
+        Assert.DoesNotContain(followUps, f => f != null && f.Contains("notifications", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(followUps, f => f != null && (
+            f.Contains("tài khoản", StringComparison.OrdinalIgnoreCase) ||
+            f.Contains("scopes", StringComparison.OrdinalIgnoreCase) ||
+            f.Contains("tenant", StringComparison.OrdinalIgnoreCase) ||
+            f.Contains("MFA", StringComparison.OrdinalIgnoreCase)));
     }
 }

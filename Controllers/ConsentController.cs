@@ -308,7 +308,7 @@ public class ConsentController(AppDbContext db, AuditService audit) : Controller
             query = query.Where(c => c.RevokedAtUtc != null);
 
         var total = await query.CountAsync();
-        var items = await query.OrderByDescending(c => c.AcceptedAtUtc)
+        var items = await query.AsNoTracking().OrderByDescending(c => c.AcceptedAtUtc)
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
 
         var allStats = await db.UserConsents.AsNoTracking().ToListAsync();
