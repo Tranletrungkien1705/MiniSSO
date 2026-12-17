@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "cd clientapp && npm install --legacy-peer-deps && npm run build",
+  "buildCommand": "cd serverless && npm install --no-audit --no-fund && cd ../clientapp && npm install --legacy-peer-deps && npm run build && node ../serverless/build-api.mjs",
   "outputDirectory": "wwwroot",
   "headers": [
     {
@@ -14,6 +14,82 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/.well-known/openid-configuration",
+      "destination": "/api/sso-hot?route=discovery"
+    },
+    {
+      "source": "/.well-known/jwks.json",
+      "destination": "/api/sso-hot?route=jwks"
+    },
+    {
+      "source": "/oauth/token",
+      "destination": "/api/sso-hot?route=oauth-token"
+    },
+    {
+      "source": "/sso-signin",
+      "destination": "/api/sso-hot?route=sso-signin"
+    },
+    {
+      "source": "/sso-handoff",
+      "destination": "/api/sso-hot?route=sso-handoff"
+    },
+    {
+      "source": "/api/auth/login",
+      "destination": "/api/sso-hot?route=auth-login"
+    },
+    {
+      "source": "/api/auth/mfa-verify",
+      "destination": "/api/sso-hot?route=auth-mfa"
+    },
+    {
+      "source": "/api/auth/me",
+      "destination": "/api/sso-hot?route=auth-me"
+    },
+    {
+      "source": "/api/auth/logout",
+      "destination": "/api/sso-hot?route=auth-logout"
+    },
+    {
+      "source": "/api/auth/handoff/mint",
+      "destination": "/api/sso-hot?route=handoff-mint"
+    },
+    {
+      "source": "/api/auth/handoff/exchange",
+      "destination": "/api/sso-hot?route=handoff-exchange"
+    },
+    {
+      "source": "/api/auth/handoff/revoke",
+      "destination": "/api/sso-hot?route=handoff-revoke"
+    },
+    {
+      "source": "/api/auth/handoff/edge-sync",
+      "destination": "/api/sso-hot?route=handoff-edge-sync"
+    },
+    {
+      "source": "/api/auth/handoff/session-status",
+      "destination": "/api/sso-hot?route=session-status"
+    },
+    {
+      "source": "/api/auth/session-status",
+      "destination": "/api/sso-hot?route=session-status"
+    },
+    {
+      "source": "/api/v1/portal/apps",
+      "destination": "/api/sso-hot?route=portal-apps"
+    },
+    {
+      "source": "/api/v1/notifications/feed",
+      "destination": "/api/sso-hot?route=notifications-feed"
+    },
+    {
+      "source": "/api/v1/health",
+      "destination": "/api/sso-hot?route=health"
+    },
+    {
+      "source": "/healthz",
+      "destination": "/api/sso-hot?route=health"
+    },
     {
       "source": "/api/auth/:path*",
       "destination": "https://minisso-pw2f.onrender.com/api/auth/:path*?vcOrigin=https%3A%2F%2Fvinacore-minisso.vercel.app"
@@ -55,7 +131,7 @@
       "destination": "https://minisso-pw2f.onrender.com/hubs/:path*"
     },
     {
-      "source": "/((?!assets/|favicon\\.ico|robots\\.txt|manifest\\.webmanifest).*)",
+      "source": "/((?!assets/|api/|favicon\\.ico|robots\\.txt|manifest\\.webmanifest).*)",
       "destination": "/index.html"
     }
   ]

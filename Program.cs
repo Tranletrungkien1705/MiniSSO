@@ -68,9 +68,11 @@ builder.Services.AddAuthentication(options =>
     options.ForwardDefaultSelector = ctx =>
     {
         var authHeader = ctx.Request.Headers.Authorization.ToString();
-        return authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-            ? JwtBearerDefaults.AuthenticationScheme
-            : CookieAuthenticationDefaults.AuthenticationScheme;
+        if (authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            return JwtBearerDefaults.AuthenticationScheme;
+        if (ctx.Request.Cookies.ContainsKey("vc_sso_session"))
+            return JwtBearerDefaults.AuthenticationScheme;
+        return CookieAuthenticationDefaults.AuthenticationScheme;
     };
 })
 .AddCookie(o =>
@@ -405,14 +407,25 @@ internal sealed class ConfigureJwtBearerOptions(SigningKeyStore keyStore) : ICon
         {
             OnMessageReceived = async ctx =>
             {
+                if (string.IsNullOrEmpty(ctx.Token) &&
+                    ctx.Request.Cookies.TryGetValue("vc_sso_session", out var ssoCookieTok) &&
+                    !string.IsNullOrWhiteSpace(ssoCookieTok))
+                {
+                    ctx.Token = ssoCookieTok.Trim();
+                }
                 var db = ctx.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
                 await keyStore.EnsureLoadedAsync(db);
             },
             OnTokenValidated = async ctx =>
             {
                 var expectedIssuer = $"{ctx.HttpContext.Request.Scheme}://{ctx.HttpContext.Request.Host}";
+                var resolvedPublic = VinaCore.Core.Auth.VinaSsoAuthEndpoints.ResolvePublicOrigin(ctx.HttpContext);
                 var iss = ctx.Principal?.FindFirst("iss")?.Value;
-                if (!string.Equals(iss, expectedIssuer, StringComparison.OrdinalIgnoreCase))
+                var issuerOk = string.Equals(iss, expectedIssuer, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(iss, resolvedPublic, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(iss, "https://minisso-pw2f.onrender.com", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(iss, "https://vinacore-minisso.vercel.app", StringComparison.OrdinalIgnoreCase);
+                if (!issuerOk)
                 {
                     ctx.Fail("invalid_issuer");
                     return;

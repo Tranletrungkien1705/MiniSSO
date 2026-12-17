@@ -726,5 +726,12 @@ public class SecurityAndOidcIntegrationTests
         ctx4.Request.Host = new Microsoft.AspNetCore.Http.HostString("minicskh-2afa.onrender.com");
         ctx4.Request.Headers.Origin = "https://vinacore-minicskh.vercel.app";
         Assert.Equal("https://vinacore-minicskh.vercel.app", VinaCore.Core.Auth.VinaSsoAuthEndpoints.ResolvePublicOrigin(ctx4));
+
+        // 4. Hot Auth authority routing prefers Vercel Functions with Render fallback when using canonical Render authority
+        var hotList = VinaCore.Core.Auth.VinaSsoAuthEndpoints.ResolveHotAuthAuthorities("https://minisso-pw2f.onrender.com");
+        Assert.Equal(2, hotList.Count);
+        Assert.Equal("https://vinacore-minisso.vercel.app", hotList[0]);
+        Assert.Equal("https://minisso-pw2f.onrender.com", hotList[1]);
+        Assert.Single(VinaCore.Core.Auth.VinaSsoAuthEndpoints.ResolveHotAuthAuthorities("http://127.0.0.1:5000"));
     }
 }

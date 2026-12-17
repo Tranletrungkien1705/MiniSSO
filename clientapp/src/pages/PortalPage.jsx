@@ -11,6 +11,7 @@ import {
   resolveSmartAppUrl,
   resolveSmartRenderFallbackUrl,
   probeAndCacheVercelFirst,
+  lazyPrewarmRenderApp,
   markAppEdgeTarget
 } from '../vinacore-ui'
 
@@ -543,13 +544,20 @@ export default function PortalPage({ authUser = null }) {
                   }))
                 }).catch(() => {})
               }
+              let cardPrewarmTimer = null
               return (
                 <article
                   key={a.id}
                   className={`vp-card ${a.slug === 'dropshipopsvn' ? 'highlight' : ''}`}
                   data-app={a.slug}
                   data-edge-target={activeTarget}
-                  onMouseEnter={handleCardProbe}
+                  onMouseEnter={() => {
+                    handleCardProbe()
+                    cardPrewarmTimer = window.setTimeout(() => lazyPrewarmRenderApp({ ...a, renderUrl }), 250)
+                  }}
+                  onMouseLeave={() => {
+                    if (cardPrewarmTimer) window.clearTimeout(cardPrewarmTimer)
+                  }}
                 >
                   <div className="vp-card-top">
                     <div className="vp-card-head">

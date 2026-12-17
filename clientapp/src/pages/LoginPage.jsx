@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, Eye, EyeOff, KeyRound, Loader2, Lock, LogIn, Mail, ShieldCheck, Fingerprint, Scale, X } from 'lucide-react'
 import { authApi } from '../api'
 import { Flash } from '../components/Ui'
-import { VinaLanguageSwitcher, useVinaI18n } from '../vinacore-ui/index.js'
+import { VinaLanguageSwitcher, useVinaI18n, detectCurrentVinaAppSlug, lazyPrewarmRenderApp } from '../vinacore-ui/index.js'
 
 const SAVED_EMAIL_KEY = 'minisso_remember_email'
 
@@ -102,6 +102,35 @@ export default function LoginPage({ onLoggedIn, authState }) {
   const [mfaCode, setMfaCode] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+
+  const targetPrewarmSlug = React.useMemo(() => {
+    const appParam = searchParams.get('app') || ''
+    if (appParam) return appParam
+    const candidates = [returnUrl, typeof document !== 'undefined' ? document.referrer : '']
+    for (const c of candidates) {
+      if (!c) continue
+      try {
+        const u = new URL(c, window.location.origin)
+        const slug = detectCurrentVinaAppSlug(u.hostname)
+        if (slug && slug !== 'minisso') return slug
+        const redirectUri = u.searchParams?.get('redirect_uri') || ''
+        if (redirectUri) {
+          const rSlug = detectCurrentVinaAppSlug(new URL(redirectUri).hostname)
+          if (rSlug && rSlug !== 'minisso') return rSlug
+        }
+      } catch {}
+    }
+    return ''
+  }, [returnUrl, searchParams])
+
+  const triggerTargetPrewarm = () => {
+    if (targetPrewarmSlug) lazyPrewarmRenderApp(targetPrewarmSlug)
+  }
+
+  // Auto-prewarm ONLY the single destination Render app while user logs in on Vercel (never mass-waking other apps)
+  useEffect(() => {
+    if (targetPrewarmSlug) lazyPrewarmRenderApp(targetPrewarmSlug)
+  }, [targetPrewarmSlug])
 
   useEffect(() => {
     document.title = `${t('auth.login.docTitle', 'Đăng nhập')} — MiniSSO`
@@ -208,7 +237,7 @@ export default function LoginPage({ onLoggedIn, authState }) {
             {err && <Flash msg={{ ok: false, text: err }} />}
 
             {!mfaStep ? (
-              <form onSubmit={submit}>
+              <form onSubmit={submit} onFocus={triggerTargetPrewarm}>
                 <div className="as-field">
                   <label htmlFor="login-email">{t('auth.email', 'Email')}</label>
                   <div className="as-inp">

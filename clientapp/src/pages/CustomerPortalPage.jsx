@@ -9,7 +9,8 @@ import {
   VinaLanguageSwitcher,
   useVinaI18n,
   resolveSmartAppUrl,
-  probeAndCacheVercelFirst
+  probeAndCacheVercelFirst,
+  lazyPrewarmRenderApp
 } from '../vinacore-ui'
 
 const DEFAULT_RENDER_URLS = {
@@ -185,6 +186,7 @@ export default function CustomerPortalPage({ authUser = null }) {
   const probeCustomerSlug = (slug) => {
     if (!slug || probedSlugsRef.current.has(slug)) return
     probedSlugsRef.current.add(slug)
+    lazyPrewarmRenderApp({ slug, renderUrl: DEFAULT_RENDER_URLS[slug] })
     probeAndCacheVercelFirst({ slug, renderUrl: DEFAULT_RENDER_URLS[slug] })
       .then((probe) => {
         if (probe?.url) {
