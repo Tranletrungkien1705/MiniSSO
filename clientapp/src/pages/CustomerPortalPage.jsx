@@ -5,9 +5,14 @@ import {
   Search, FileSpreadsheet, FileText, LifeBuoy, Video, Award, Layers, LogIn, Sparkles, BadgeCheck, HelpCircle
 } from 'lucide-react'
 import { api, downloadExportFile } from '../api'
-import { VinaLanguageSwitcher, useVinaI18n } from '../vinacore-ui'
+import {
+  VinaLanguageSwitcher,
+  useVinaI18n,
+  resolveSmartAppUrl,
+  probeAndCacheVercelFirst
+} from '../vinacore-ui'
 
-const DEFAULT_URLS = {
+const DEFAULT_RENDER_URLS = {
   ministamp: 'https://ministamp-adcz.onrender.com',
   minitrace: 'https://minitrace-pfb4.onrender.com',
   minitvan: 'https://minitvan-tk.onrender.com',
@@ -18,6 +23,13 @@ const DEFAULT_URLS = {
   minicskh: 'https://minicskh-2afa.onrender.com',
   macroflowatlas: 'https://macroflowatlas.onrender.com'
 }
+
+const DEFAULT_URLS = Object.fromEntries(
+  Object.entries(DEFAULT_RENDER_URLS).map(([slug, renderUrl]) => [
+    slug,
+    resolveSmartAppUrl(slug, renderUrl)
+  ])
+)
 
 const IC = { size: 20, strokeWidth: 1.85, 'aria-hidden': true }
 const IC_SM = { size: 16, strokeWidth: 1.85, 'aria-hidden': true }
@@ -159,7 +171,7 @@ export default function CustomerPortalPage({ authUser = null }) {
       .then((r) => {
         const map = {}
         ;(r.data || []).forEach((a) => {
-          map[a.slug] = String(a.url || '').trim().replace(/\/+$/, '')
+          map[a.slug] = resolveSmartAppUrl(a, a.renderUrl || a.url)
         })
         setDbUrls(map)
       })
@@ -168,6 +180,19 @@ export default function CustomerPortalPage({ authUser = null }) {
       if (toastRef.current) clearTimeout(toastRef.current)
     }
   }, [])
+
+  const probedSlugsRef = useRef(new Set())
+  const probeCustomerSlug = (slug) => {
+    if (!slug || probedSlugsRef.current.has(slug)) return
+    probedSlugsRef.current.add(slug)
+    probeAndCacheVercelFirst({ slug, renderUrl: DEFAULT_RENDER_URLS[slug] })
+      .then((probe) => {
+        if (probe?.url) {
+          setDbUrls((prev) => ({ ...prev, [slug]: probe.url }))
+        }
+      })
+      .catch(() => {})
+  }
 
   const urls = useMemo(() => ({ ...DEFAULT_URLS, ...dbUrls }), [dbUrls])
 
@@ -302,7 +327,7 @@ export default function CustomerPortalPage({ authUser = null }) {
         <h2 className="cp-section-title">{t('cust.services_title', 'Dịch vụ trực tuyến')}</h2>
         <p className="cp-section-sub">{t('cust.services_sub', 'Chọn dịch vụ bạn cần — mọi tra cứu mở trong tab mới, an toàn và nhanh chóng.')}</p>
         <section className="cp-grid">
-          <article className="cp-card">
+          <article className="cp-card" onMouseEnter={() => probeCustomerSlug('ministamp')}>
             <div className="cp-card-top">
               <div className="cp-icon-box"><QrCode {...IC} /></div>
               <div>
@@ -320,7 +345,7 @@ export default function CustomerPortalPage({ authUser = null }) {
             </div>
           </article>
 
-          <article className="cp-card">
+          <article className="cp-card" onMouseEnter={() => probeCustomerSlug('minitrace')}>
             <div className="cp-card-top">
               <div className="cp-icon-box"><ScanBarcode {...IC} /></div>
               <div>
@@ -338,7 +363,7 @@ export default function CustomerPortalPage({ authUser = null }) {
             </div>
           </article>
 
-          <article className="cp-card">
+          <article className="cp-card" onMouseEnter={() => { probeCustomerSlug('minitvan'); probeCustomerSlug('qinvoicelite') }}>
             <div className="cp-card-top">
               <div className="cp-icon-box"><ReceiptText {...IC} /></div>
               <div>
@@ -357,7 +382,7 @@ export default function CustomerPortalPage({ authUser = null }) {
             </div>
           </article>
 
-          <article className="cp-card">
+          <article className="cp-card" onMouseEnter={() => probeCustomerSlug('minicontract')}>
             <div className="cp-card-top">
               <div className="cp-icon-box"><FileSignature {...IC} /></div>
               <div>
@@ -371,7 +396,7 @@ export default function CustomerPortalPage({ authUser = null }) {
             </div>
           </article>
 
-          <article className="cp-card">
+          <article className="cp-card" onMouseEnter={() => { probeCustomerSlug('minimobile'); probeCustomerSlug('miniloyalty') }}>
             <div className="cp-card-top">
               <div className="cp-icon-box"><CarFront {...IC} /></div>
               <div>
@@ -386,7 +411,7 @@ export default function CustomerPortalPage({ authUser = null }) {
             </div>
           </article>
 
-          <article className="cp-card">
+          <article className="cp-card" onMouseEnter={() => probeCustomerSlug('minicskh')}>
             <div className="cp-card-top">
               <div className="cp-icon-box"><Headset {...IC} /></div>
               <div>
@@ -405,7 +430,7 @@ export default function CustomerPortalPage({ authUser = null }) {
             </div>
           </article>
 
-          <article className="cp-card">
+          <article className="cp-card" onMouseEnter={() => probeCustomerSlug('macroflowatlas')}>
             <div className="cp-card-top">
               <div className="cp-icon-box"><TrendingUp {...IC} /></div>
               <div>

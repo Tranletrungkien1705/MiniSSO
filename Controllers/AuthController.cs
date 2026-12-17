@@ -245,10 +245,8 @@ public class AuthController(
         }
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         var edgeBrokerUrl = ResolveEdgeBrokerUrl();
-        var scheme = string.Equals(Request.Headers["X-Forwarded-Proto"].FirstOrDefault(), "https", StringComparison.OrdinalIgnoreCase)
-            ? "https"
-            : Request.Scheme;
-        var loginReturn = $"{scheme}://{Request.Host}/login?checked=1";
+        var publicOrigin = VinaCore.Core.Auth.VinaSsoAuthEndpoints.ResolvePublicOrigin(HttpContext);
+        var loginReturn = $"{publicOrigin}/login?checked=1";
         var edgeLogoutUrl = !string.IsNullOrWhiteSpace(edgeBrokerUrl)
             ? $"{edgeBrokerUrl}/edge/sso/logout?returnTo={Uri.EscapeDataString(loginReturn)}"
             : null;
@@ -582,10 +580,7 @@ public class AuthController(
             return Ok(new { ok = true, edgeBrokerUrl = "", establishUrl = (string?)null });
 
         var ticket = MintCachedHandoffTicket(user.Id, sessionId, edgeBrokerUrl);
-        var scheme = string.Equals(Request.Headers["X-Forwarded-Proto"].FirstOrDefault(), "https", StringComparison.OrdinalIgnoreCase)
-            ? "https"
-            : Request.Scheme;
-        var selfOrigin = $"{scheme}://{Request.Host}";
+        var selfOrigin = VinaCore.Core.Auth.VinaSsoAuthEndpoints.ResolvePublicOrigin(HttpContext, req?.PublicOrigin);
         var safeReturn = $"{selfOrigin}/portal";
         if (!string.IsNullOrWhiteSpace(req?.ReturnTo))
         {
@@ -633,8 +628,10 @@ public class AuthController(
         var scheme = string.Equals(Request.Headers["X-Forwarded-Proto"].FirstOrDefault(), "https", StringComparison.OrdinalIgnoreCase)
             ? "https"
             : Request.Scheme;
-        var selfOrigin = $"{scheme}://{Request.Host}".TrimEnd('/');
-        if (!string.Equals(entry.TargetOrigin, selfOrigin, StringComparison.OrdinalIgnoreCase))
+        var rawHostOrigin = $"{scheme}://{Request.Host}".TrimEnd('/');
+        var selfOrigin = VinaCore.Core.Auth.VinaSsoAuthEndpoints.ResolvePublicOrigin(HttpContext);
+        if (!string.Equals(entry.TargetOrigin, selfOrigin, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(entry.TargetOrigin, rawHostOrigin, StringComparison.OrdinalIgnoreCase))
             return Redirect(fallback);
 
         var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == entry.UserId && u.IsActive);
@@ -1023,6 +1020,7 @@ public class RegisterReq
 public class EdgeSyncReq
 {
     public string? ReturnTo { get; set; }
+    public string? PublicOrigin { get; set; }
 }
 
 public class HandoffMintReq

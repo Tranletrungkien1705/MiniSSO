@@ -79,7 +79,14 @@ public class SecurityAndOidcIntegrationTests
         Assert.Equal(HttpStatusCode.OK, portal.StatusCode);
         var portalBody = await portal.Content.ReadAsStringAsync();
         Assert.Contains("DropshipOpsVN (Public)", portalBody);
+        Assert.Contains("https://vinacore-dropshipopsvn.vercel.app", portalBody);
         Assert.Contains("https://dropshipopsvn.onrender.com", portalBody);
+        var portalApps = JsonSerializer.Deserialize<JsonElement>(portalBody);
+        var dropship = portalApps.EnumerateArray().First(x => x.GetProperty("slug").GetString() == "dropshipopsvn");
+        Assert.Equal("https://vinacore-dropshipopsvn.vercel.app", dropship.GetProperty("url").GetString());
+        Assert.Equal("https://vinacore-dropshipopsvn.vercel.app", dropship.GetProperty("vercelUrl").GetString());
+        Assert.Equal("https://dropshipopsvn.onrender.com", dropship.GetProperty("renderUrl").GetString());
+        Assert.Equal("vercel", dropship.GetProperty("preferredHost").GetString());
         Assert.DoesNotContain("Admin@123", portalBody);
         Assert.DoesNotContain("Sales@123", portalBody);
         Assert.DoesNotContain("Dealer@123", portalBody);
@@ -688,5 +695,36 @@ public class SecurityAndOidcIntegrationTests
             if (prev.HasValue) Assert.True(prev.Value >= ts, "Feed items must be ordered newest first");
             prev = ts;
         }
+    }
+
+    [Fact]
+    public void ResolvePublicOrigin_Prioritizes_Trusted_Vercel_Origin_And_Rejects_Spoofed()
+    {
+        // 1. Proxied Vercel -> Render request carrying ?vcOrigin= for same app stays on Vercel
+        var ctx1 = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        ctx1.Request.Scheme = "https";
+        ctx1.Request.Host = new Microsoft.AspNetCore.Http.HostString("minicskh-2afa.onrender.com");
+        ctx1.Request.QueryString = new Microsoft.AspNetCore.Http.QueryString("?vcOrigin=https%3A%2F%2Fvinacore-minicskh.vercel.app");
+        Assert.Equal("https://vinacore-minicskh.vercel.app", VinaCore.Core.Auth.VinaSsoAuthEndpoints.ResolvePublicOrigin(ctx1));
+
+        // 2. Spoofed external or cross-app origin is rejected and falls back to Render host
+        var ctx2 = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        ctx2.Request.Scheme = "https";
+        ctx2.Request.Host = new Microsoft.AspNetCore.Http.HostString("minicskh-2afa.onrender.com");
+        ctx2.Request.QueryString = new Microsoft.AspNetCore.Http.QueryString("?vcOrigin=https%3A%2F%2Fevil.com");
+        Assert.Equal("https://minicskh-2afa.onrender.com", VinaCore.Core.Auth.VinaSsoAuthEndpoints.ResolvePublicOrigin(ctx2));
+
+        var ctx3 = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        ctx3.Request.Scheme = "https";
+        ctx3.Request.Host = new Microsoft.AspNetCore.Http.HostString("minicskh-2afa.onrender.com");
+        ctx3.Request.Headers.Origin = "https://vinacore-minidms.vercel.app";
+        Assert.Equal("https://minicskh-2afa.onrender.com", VinaCore.Core.Auth.VinaSsoAuthEndpoints.ResolvePublicOrigin(ctx3));
+
+        // 3. Same-origin POST from Vercel Origin header preserves Vercel
+        var ctx4 = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        ctx4.Request.Scheme = "https";
+        ctx4.Request.Host = new Microsoft.AspNetCore.Http.HostString("minicskh-2afa.onrender.com");
+        ctx4.Request.Headers.Origin = "https://vinacore-minicskh.vercel.app";
+        Assert.Equal("https://vinacore-minicskh.vercel.app", VinaCore.Core.Auth.VinaSsoAuthEndpoints.ResolvePublicOrigin(ctx4));
     }
 }

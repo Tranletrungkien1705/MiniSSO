@@ -1214,20 +1214,34 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
 
         var apps = await query.OrderBy(a => a.SortOrder).ThenBy(a => a.Name).ToListAsync();
         var currentOrigin = $"{Request.Scheme}://{Request.Host}";
-        return Ok(apps.Select(a => new
+        var isLocalHost = string.Equals(Request.Host.Host, "localhost", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Request.Host.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase);
+        return Ok(apps.Select(a =>
         {
-            a.Id,
-            a.Slug,
-            a.Name,
-            a.Cat,
-            a.CatLabel,
-            url = a.Slug == "minisso" ? currentOrigin : a.Url,
-            a.HealthPath,
-            a.Description,
-            a.PortalScope,
-            a.LastHealthStatus,
-            a.LastLatencyMs,
-            a.LastCheckedAt
+            var vercelUrl = BuildVercelUrl(a.Slug, a.Url);
+            var renderUrl = a.Url;
+            var useRenderFallback = string.Equals(a.LastHealthStatus, "FallbackRender", StringComparison.OrdinalIgnoreCase);
+            var primaryUrl = a.Slug == "minisso" && isLocalHost
+                ? currentOrigin
+                : (useRenderFallback ? renderUrl : vercelUrl);
+            return new
+            {
+                a.Id,
+                a.Slug,
+                a.Name,
+                a.Cat,
+                a.CatLabel,
+                url = primaryUrl,
+                vercelUrl,
+                renderUrl,
+                preferredHost = useRenderFallback ? "render" : "vercel",
+                a.HealthPath,
+                a.Description,
+                a.PortalScope,
+                a.LastHealthStatus,
+                a.LastLatencyMs,
+                a.LastCheckedAt
+            };
         }));
     }
 
@@ -1259,6 +1273,18 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         return Ok(new { app.Id, app.Slug, app.Name, url = app.Url, app.HealthPath, app.Description });
     }
 
+    private static string BuildVercelUrl(string? slug, string fallbackUrl)
+    {
+        var raw = (slug ?? string.Empty).Trim().ToLowerInvariant();
+        var sb = new System.Text.StringBuilder(raw.Length);
+        foreach (var ch in raw)
+        {
+            if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) sb.Append(ch);
+        }
+        var clean = sb.ToString();
+        return clean.Length > 0 ? $"https://vinacore-{clean}.vercel.app" : fallbackUrl;
+    }
+
     [HttpPost("portal/apps/{id:guid}/ping")]
     [AllowAnonymous]
     public async Task<IActionResult> PingPortalApp(Guid id, CancellationToken ct)
@@ -1266,6 +1292,8 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         var app = await db.EcosystemApps.FirstOrDefaultAsync(a => a.Id == id && a.IsActive, ct);
         if (app == null) return NotFound(new { error = "Không tìm thấy ứng dụng." });
 
+        var vercelUrl = BuildVercelUrl(app.Slug, app.Url);
+        var renderUrl = app.Url.TrimEnd('/');
         var isPendingDeploy = false;
         if (app.LastCheckedAt.HasValue
             && (DateTime.UtcNow - app.LastCheckedAt.Value) < TimeSpan.FromSeconds(30)
@@ -1273,12 +1301,19 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         {
             var cachedStatus = app.LastHealthStatus!;
             var cachedNorm = cachedStatus.Trim().ToLowerInvariant();
-            var cachedOk = cachedNorm is "healthy" or "ok" or "ổn định";
+            var cachedFallback = cachedNorm.Contains("fallbackrender") || cachedNorm.Contains("dự phòng render");
+            var cachedOk = cachedNorm.Contains("healthy") || cachedNorm is "ok" or "ổn định" || cachedFallback;
             var cachedPending = isPendingDeploy || cachedStatus == "Chờ deploy Render";
             var cachedSleeping = !cachedOk && !cachedPending && (cachedStatus.Contains("Đang", StringComparison.OrdinalIgnoreCase) || cachedStatus.Contains("ngủ", StringComparison.OrdinalIgnoreCase));
+            var activeTarget = cachedFallback ? "render" : "vercel";
             return Ok(new
             {
                 ok = cachedOk,
+                activeTarget,
+                activeUrl = activeTarget == "render" ? renderUrl : vercelUrl,
+                vercelUrl,
+                renderUrl,
+                fallbackUsed = cachedFallback,
                 status = cachedStatus,
                 statusCode = cachedOk ? 200 : 0,
                 ms = app.LastLatencyMs ?? 0,
@@ -1312,23 +1347,62 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
                 codeSelf = okSelf ? 200 : 503;
             }
             var realMs = (int)sw.ElapsedMilliseconds;
-            app.LastHealthStatus = okSelf ? "Healthy" : $"HTTP {codeSelf}";
+            app.LastHealthStatus = okSelf ? "Healthy (Vercel Edge)" : $"HTTP {codeSelf}";
             app.LastLatencyMs = realMs;
             app.LastCheckedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
-            return Ok(new { ok = okSelf, status = app.LastHealthStatus, statusCode = codeSelf, ms = realMs, pendingDeploy = false, sleeping = false });
+            return Ok(new
+            {
+                ok = okSelf,
+                activeTarget = "vercel",
+                activeUrl = vercelUrl,
+                vercelUrl,
+                renderUrl,
+                fallbackUsed = false,
+                status = app.LastHealthStatus,
+                statusCode = codeSelf,
+                ms = realMs,
+                pendingDeploy = false,
+                sleeping = false
+            });
         }
 
-        var targetBase = app.Url.TrimEnd('/');
         var healthPath = string.IsNullOrWhiteSpace(app.HealthPath) ? "/healthz" : app.HealthPath;
-        var targetUrl = $"{targetBase}{healthPath}";
+        var targetUrl = $"{renderUrl}{healthPath}";
         var edgeProbeUrl = Environment.GetEnvironmentVariable("EDGE_PORTAL_PING_URL") ?? string.Empty;
 
+        // 1. Prioritize probing Vercel Edge frontend (< 3.5s); fallback cleanly to Render if unreachable/failing
+        var vercelOk = false;
+        var vercelCode = 0;
+        var vercelMs = 0;
+        var vSw = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var vClient = httpFactory.CreateClient("PortalHealth");
+            using var vCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            vCts.CancelAfter(TimeSpan.FromMilliseconds(3500));
+            using var vResp = await vClient.GetAsync($"{vercelUrl}/", vCts.Token);
+            vSw.Stop();
+            vercelMs = (int)vSw.ElapsedMilliseconds;
+            vercelCode = (int)vResp.StatusCode;
+            vercelOk = vercelCode is >= 200 and < 400;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            vSw.Stop();
+            vercelMs = (int)vSw.ElapsedMilliseconds;
+            vercelOk = false;
+        }
+
         var started = System.Diagnostics.Stopwatch.StartNew();
+        var renderOk = false;
+        var renderSleeping = false;
+        var renderCode = 0;
+        var renderMs = 0;
+        string? via = null;
         try
         {
             var client = httpFactory.CreateClient("PortalHealth");
-            // Prefer Cloudflare Edge probe to avoid Render-to-Render egress HTTP 429 on sleeping containers
             if (targetUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
                 && targetUrl.Contains(".onrender.com", StringComparison.OrdinalIgnoreCase)
                 && !string.IsNullOrWhiteSpace(edgeProbeUrl))
@@ -1346,43 +1420,84 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
                     var json = await edgeResp.Content.ReadAsStringAsync(ct);
                     using var doc = System.Text.Json.JsonDocument.Parse(json);
                     var root = doc.RootElement;
-                    var ok = root.TryGetProperty("ok", out var okEl) && okEl.GetBoolean();
-                    var sleeping = root.TryGetProperty("sleeping", out var slEl) && slEl.GetBoolean();
-                    var waking = root.TryGetProperty("waking", out var wkEl) && wkEl.GetBoolean();
-                    var statusCode = root.TryGetProperty("statusCode", out var scEl) ? scEl.GetInt32() : 0;
-                    var ms = root.TryGetProperty("ms", out var msEl) ? msEl.GetInt32() : (int)started.ElapsedMilliseconds;
-                    var via = root.TryGetProperty("via", out var viaEl) ? viaEl.GetString() : "cloudflare-edge";
-                    var statusText = root.TryGetProperty("status", out var stEl) && !string.IsNullOrWhiteSpace(stEl.GetString())
-                        ? stEl.GetString()!
-                        : (ok ? "Healthy" : (sleeping || waking ? "Đang đánh thức qua Cloudflare..." : $"HTTP {statusCode}"));
-                    app.LastHealthStatus = statusText;
-                    app.LastLatencyMs = ms;
-                    app.LastCheckedAt = DateTime.UtcNow;
-                    await db.SaveChangesAsync(ct);
-                    return Ok(new { ok, status = statusText, statusCode, ms, pendingDeploy = false, sleeping, waking = waking || sleeping, via });
+                    renderOk = root.TryGetProperty("ok", out var okEl) && okEl.GetBoolean();
+                    renderSleeping = (root.TryGetProperty("sleeping", out var slEl) && slEl.GetBoolean())
+                        || (root.TryGetProperty("waking", out var wkEl) && wkEl.GetBoolean());
+                    renderCode = root.TryGetProperty("statusCode", out var scEl) ? scEl.GetInt32() : 0;
+                    renderMs = root.TryGetProperty("ms", out var msEl) ? msEl.GetInt32() : (int)started.ElapsedMilliseconds;
+                    via = root.TryGetProperty("via", out var viaEl) ? viaEl.GetString() : "cloudflare-edge";
                 }
             }
 
-            using var resp = await client.GetAsync(targetUrl, ct);
-            started.Stop();
-            var code = (int)resp.StatusCode;
-            var okDirect = code is >= 200 and < 400;
-            var sleepDirect = code is 429 or 502 or 503 or 504;
-            app.LastHealthStatus = okDirect ? "Healthy" : (sleepDirect ? "Đang ngủ (Render Free)" : $"HTTP {code}");
-            app.LastLatencyMs = (int)started.ElapsedMilliseconds;
-            app.LastCheckedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync(ct);
-            return Ok(new { ok = okDirect, status = app.LastHealthStatus, statusCode = code, ms = app.LastLatencyMs, pendingDeploy = false, sleeping = sleepDirect });
+            if (!renderOk && !renderSleeping && renderCode == 0)
+            {
+                using var resp = await client.GetAsync(targetUrl, ct);
+                started.Stop();
+                renderMs = (int)started.ElapsedMilliseconds;
+                renderCode = (int)resp.StatusCode;
+                renderOk = renderCode is >= 200 and < 400;
+                renderSleeping = renderCode is 429 or 502 or 503 or 504;
+            }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             started.Stop();
-            app.LastHealthStatus = "Đang ngủ (Render Free)";
-            app.LastLatencyMs = (int)started.ElapsedMilliseconds;
+            renderMs = (int)started.ElapsedMilliseconds;
+            renderSleeping = true;
+            via = ex.GetType().Name;
+        }
+
+        if (vercelOk)
+        {
+            app.LastHealthStatus = renderOk ? "Healthy (Vercel Edge)" : "Healthy (Vercel Edge · Render Waking)";
+            app.LastLatencyMs = vercelMs;
             app.LastCheckedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
-            return Ok(new { ok = false, status = app.LastHealthStatus, note = ex.GetType().Name, ms = app.LastLatencyMs, pendingDeploy = false, sleeping = true });
+            return Ok(new
+            {
+                ok = true,
+                activeTarget = "vercel",
+                activeUrl = vercelUrl,
+                vercelUrl,
+                renderUrl,
+                vercelOk = true,
+                renderOk,
+                fallbackUsed = false,
+                status = app.LastHealthStatus,
+                statusCode = vercelCode,
+                ms = vercelMs,
+                renderMs,
+                pendingDeploy = false,
+                sleeping = false,
+                waking = !renderOk && renderSleeping,
+                via
+            });
         }
+
+        // Vercel unreachable/error -> fail over to Render
+        var fallbackStatus = renderOk ? "FallbackRender" : (renderSleeping ? "Đang ngủ (Render Free)" : $"HTTP {renderCode}");
+        app.LastHealthStatus = fallbackStatus;
+        app.LastLatencyMs = renderMs;
+        app.LastCheckedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return Ok(new
+        {
+            ok = renderOk,
+            activeTarget = "render",
+            activeUrl = renderUrl,
+            vercelUrl,
+            renderUrl,
+            vercelOk = false,
+            renderOk,
+            fallbackUsed = true,
+            status = renderOk ? "Dự phòng Render (Vercel lỗi)" : fallbackStatus,
+            statusCode = renderCode,
+            ms = renderMs,
+            pendingDeploy = false,
+            sleeping = !renderOk && renderSleeping,
+            waking = !renderOk && renderSleeping,
+            via
+        });
     }
 
     private bool IsCurrentUser(AppUser u)

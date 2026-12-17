@@ -43,6 +43,15 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
             if (Uri.TryCreate(u, UriKind.Absolute, out var parsed) && !string.IsNullOrWhiteSpace(parsed.Host))
                 hosts.Add(parsed.Host);
         }
+        var slugs = await db.EcosystemApps.AsNoTracking()
+            .Where(a => a.IsActive && !string.IsNullOrEmpty(a.Slug))
+            .Select(a => a.Slug)
+            .ToListAsync();
+        foreach (var slug in slugs)
+        {
+            var clean = System.Text.RegularExpressions.Regex.Replace(slug.ToLowerInvariant(), @"[^a-z0-9-]", "");
+            if (clean.Length > 0) hosts.Add($"vinacore-{clean}.vercel.app");
+        }
         var extra = Environment.GetEnvironmentVariable("SSO_ALLOWED_REDIRECT_HOSTS") ?? "";
         foreach (var h in extra.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             hosts.Add(h);

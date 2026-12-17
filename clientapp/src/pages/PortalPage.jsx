@@ -5,7 +5,14 @@ import {
   Network, Handshake, Activity, ShieldCheck, FileSpreadsheet, FileText, LogIn, ArrowUpRight, RefreshCw, Pencil, Search, Layers,
   LayoutGrid, ShoppingCart, Car, Warehouse, ReceiptText, HeartHandshake, ServerCog, Globe2, Boxes
 } from 'lucide-react'
-import { VinaWorkflowMap, useVinaI18n } from '../vinacore-ui'
+import {
+  VinaWorkflowMap,
+  useVinaI18n,
+  resolveSmartAppUrl,
+  resolveSmartRenderFallbackUrl,
+  probeAndCacheVercelFirst,
+  markAppEdgeTarget
+} from '../vinacore-ui'
 
 const IC = { size: 19, strokeWidth: 1.85, 'aria-hidden': true }
 const IC_SM = { size: 16, strokeWidth: 1.85, 'aria-hidden': true }
@@ -170,6 +177,8 @@ export default function PortalPage({ authUser = null }) {
   const [activeCat, setActiveCat] = useState('all')
   const [query, setQuery] = useState('')
   const [stateMap, setStateMap] = useState({})
+  const [edgeMap, setEdgeMap] = useState({})
+  const probedIdsRef = useRef(new Set())
   const [ssoState, setSsoState] = useState({ key: 'idle', detail: '' })
   const ssoView = {
     idle: { text: t('portal.sso_idle', 'Chưa kiểm tra'), color: '#64748b', sub: t('portal.sso_idle_sub', 'Chữ ký số & kết nối an toàn') },
@@ -195,7 +204,17 @@ export default function PortalPage({ authUser = null }) {
         const list = r.data || []
         setApps(list)
         const initial = {}
+        const initialEdge = {}
         list.forEach((a) => {
+          const primaryUrl = resolveSmartAppUrl(a, a.renderUrl || a.url)
+          const fallbackUrl = resolveSmartRenderFallbackUrl(a, a.renderUrl || a.url)
+          const target = String(a.preferredHost || '').toLowerCase() === 'render' ? 'render' : 'vercel'
+          initialEdge[a.id] = {
+            target,
+            url: target === 'render' && fallbackUrl ? fallbackUrl : primaryUrl,
+            vercelUrl: a.vercelUrl || primaryUrl,
+            renderUrl: a.renderUrl || fallbackUrl
+          }
           if (a.lastHealthStatus) {
             const norm = String(a.lastHealthStatus).trim().toLowerCase()
             const isHealthy = norm === 'healthy' || norm === 'ok' || norm === 'ổn định'
@@ -203,10 +222,12 @@ export default function PortalPage({ authUser = null }) {
             initial[a.id] = {
               status: isHealthy ? 'ready' : (isPending ? 'pending' : 'fail'),
               ms: a.lastLatencyMs,
-              note: isPending ? t('portal.st_pending', 'Chờ deploy Render') : a.lastHealthStatus
+              note: isPending ? t('portal.st_pending', 'Chờ deploy Render') : a.lastHealthStatus,
+              activeTarget: target
             }
           }
         })
+        setEdgeMap(initialEdge)
         setStateMap(initial)
       })
       .catch((e) => showToast(e.message || t('portal.load_fail', 'Không thể tải danh sách ứng dụng.')))
@@ -249,12 +270,32 @@ export default function PortalPage({ authUser = null }) {
       const ok = Boolean(r.data?.ok)
       const pending = r.data?.pendingDeploy || r.data?.status === 'Chờ deploy Render'
       const waking = !ok && !pending && (r.data?.waking || r.data?.sleeping || String(r.data?.status || '').includes('Đang'))
+      const appItem = apps.find((x) => x.id === id)
+      const activeTarget = String(r.data?.activeTarget || (r.data?.fallbackUsed ? 'render' : 'vercel')).toLowerCase() === 'render' ? 'render' : 'vercel'
+      const activeUrl = String(r.data?.activeUrl || (activeTarget === 'render'
+        ? resolveSmartRenderFallbackUrl(appItem, appItem?.renderUrl || appItem?.url)
+        : resolveSmartAppUrl(appItem, appItem?.renderUrl || appItem?.url))).trim()
+      if (appItem?.slug && activeUrl) {
+        markAppEdgeTarget(appItem.slug, activeTarget, activeUrl)
+      }
+      setEdgeMap((prev) => ({
+        ...prev,
+        [id]: {
+          ...(prev[id] || {}),
+          target: activeTarget,
+          url: activeUrl || prev[id]?.url,
+          vercelUrl: r.data?.vercelUrl || prev[id]?.vercelUrl,
+          renderUrl: r.data?.renderUrl || prev[id]?.renderUrl
+        }
+      }))
       setStateMap((prev) => ({
         ...prev,
         [id]: {
           status: ok ? 'ready' : (waking ? 'waking' : (pending ? 'pending' : 'fail')),
           ms: r.data?.ms,
-          note: r.data?.status
+          note: r.data?.status,
+          activeTarget,
+          fallbackUsed: Boolean(r.data?.fallbackUsed)
         }
       }))
       if (waking && allowAutoRecheck) {
@@ -411,7 +452,7 @@ export default function PortalPage({ authUser = null }) {
         </section>
 
         <div className="vp-tip">
-          <strong>{t('portal.tip_title', 'Hướng dẫn vận hành:')}</strong> {t('portal.tip_body', 'Cổng DropshipOpsVN (Public) (https://dropshipopsvn.onrender.com) mở một chiều cho nghiệp vụ Dropshipping TQ → VN và không trỏ ngược về Portal nội bộ. Thông tin đăng nhập nhạy cảm đã được gỡ bỏ khỏi giao diện công khai để đảm bảo an toàn hệ thống.')}
+          <strong>{t('portal.tip_title', 'Hướng dẫn vận hành:')}</strong> {t('portal.tip_body', 'Mọi ứng dụng ưu tiên chạy qua Vercel Edge (ví dụ https://vinacore-dropshipopsvn.vercel.app) và tự động dự phòng sang Render khi Edge gián đoạn. Thông tin đăng nhập nhạy cảm đã được gỡ bỏ khỏi giao diện công khai để đảm bảo an toàn hệ thống.')}
         </div>
 
         <VinaWorkflowMap
@@ -478,11 +519,37 @@ export default function PortalPage({ authUser = null }) {
           ) : (
             filteredApps.map((a) => {
               const st = stateMap[a.id] || { status: 'idle' }
+              const edge = edgeMap[a.id] || {}
+              const vercelUrl = edge.vercelUrl || resolveSmartAppUrl(a, a.renderUrl || a.url)
+              const renderUrl = edge.renderUrl || resolveSmartRenderFallbackUrl(a, a.renderUrl || a.url)
+              const activeTarget = edge.target || (String(a.preferredHost || '').toLowerCase() === 'render' ? 'render' : 'vercel')
+              const activeUrl = edge.url || (activeTarget === 'render' && renderUrl ? renderUrl : vercelUrl)
+              const validActiveUrl = /^https?:\/\//i.test(String(activeUrl || '').trim()) ? activeUrl.trim() : undefined
+              const validRenderUrl = /^https?:\/\//i.test(String(renderUrl || '').trim()) ? renderUrl.trim() : undefined
+              const handleCardProbe = () => {
+                if (!a.slug || probedIdsRef.current.has(a.id)) return
+                probedIdsRef.current.add(a.id)
+                probeAndCacheVercelFirst({ ...a, vercelUrl, renderUrl }).then((probe) => {
+                  if (!probe?.url) return
+                  setEdgeMap((prev) => ({
+                    ...prev,
+                    [a.id]: {
+                      ...(prev[a.id] || {}),
+                      target: probe.target,
+                      url: probe.url,
+                      vercelUrl,
+                      renderUrl
+                    }
+                  }))
+                }).catch(() => {})
+              }
               return (
                 <article
                   key={a.id}
                   className={`vp-card ${a.slug === 'dropshipopsvn' ? 'highlight' : ''}`}
                   data-app={a.slug}
+                  data-edge-target={activeTarget}
+                  onMouseEnter={handleCardProbe}
                 >
                   <div className="vp-card-top">
                     <div className="vp-card-head">
@@ -511,7 +578,28 @@ export default function PortalPage({ authUser = null }) {
                   </div>
 
                   <div className="vp-desc">{t('portal.app.' + a.slug + '.desc', a.description)}</div>
-                  <div className="vp-url-line" title={a.url}>{a.url}</div>
+                  <div className="vp-url-line" title={activeUrl} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ overflowWrap: 'anywhere' }}>{activeUrl}</span>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        padding: '1px 7px',
+                        borderRadius: 999,
+                        whiteSpace: 'nowrap',
+                        background: activeTarget === 'vercel' ? '#ecfdf5' : '#fffbeb',
+                        color: activeTarget === 'vercel' ? '#047857' : '#b45309',
+                        border: activeTarget === 'vercel' ? '1px solid #a7f3d0' : '1px solid #fde68a'
+                      }}
+                    >
+                      {activeTarget === 'vercel' ? 'Vercel Edge' : 'Dự phòng Render'}
+                    </span>
+                  </div>
+                  {validRenderUrl && validRenderUrl !== validActiveUrl && (
+                    <div style={{ fontSize: 11, color: '#64748b', marginTop: 2, overflowWrap: 'anywhere' }}>
+                      Dự phòng: <a href={validRenderUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#475569', textDecoration: 'underline' }}>{validRenderUrl}</a>
+                    </div>
+                  )}
                   <div className="vp-card-actions">
                     <button type="button" className="vp-btn sm" onClick={() => wakeApp(a.id)}><RefreshCw {...IC_SM} />{t('portal.check', 'Kiểm tra')}</button>
                     {authUser?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin') && (
@@ -519,11 +607,21 @@ export default function PortalPage({ authUser = null }) {
                         type="button"
                         className="vp-btn sm"
                         onClick={async () => {
-                          const nextUrl = window.prompt(`${t('portal.prompt_url', 'Cập nhật URL mới trong DB cho')} ${a.name}:`, a.url)
-                          if (!nextUrl || nextUrl.trim() === a.url) return
+                          const baseEditableUrl = renderUrl || a.url
+                          const nextUrl = window.prompt(`${t('portal.prompt_url', 'Cập nhật URL gốc / dự phòng Render trong DB cho')} ${a.name}:`, baseEditableUrl)
+                          if (!nextUrl || nextUrl.trim() === baseEditableUrl) return
                           try {
                             const res = await api.updatePortalApp(a.id, { url: nextUrl.trim() })
-                            setApps((prev) => prev.map((x) => (x.id === a.id ? { ...x, url: res.data.url } : x)))
+                            setApps((prev) => prev.map((x) => (x.id === a.id ? { ...x, ...res.data } : x)))
+                            setEdgeMap((prev) => ({
+                              ...prev,
+                              [a.id]: {
+                                target: 'vercel',
+                                url: res.data?.vercelUrl || resolveSmartAppUrl(a, res.data?.url || nextUrl.trim()),
+                                vercelUrl: res.data?.vercelUrl || prev[a.id]?.vercelUrl,
+                                renderUrl: res.data?.renderUrl || nextUrl.trim()
+                              }
+                            }))
                             try { window.sessionStorage.removeItem('vc_rail_db_urls_v1') } catch {}
                             showToast(`${t('portal.url_saved', 'Đã lưu URL mới vào DB cho')} ${a.name}.`)
                           } catch (err) {
@@ -534,7 +632,7 @@ export default function PortalPage({ authUser = null }) {
                         <Pencil {...IC_SM} />{t('portal.edit_url', 'Sửa URL')}
                       </button>
                     )}
-                    <a className="vp-btn primary sm open" href={/^https:\/\//i.test(String(a.url || '').trim()) ? a.url.trim() : undefined} aria-disabled={!/^https:\/\//i.test(String(a.url || '').trim())} target="_blank" rel="noopener noreferrer">
+                    <a className="vp-btn primary sm open" href={validActiveUrl} aria-disabled={!validActiveUrl} target="_blank" rel="noopener noreferrer">
                       {t('portal.open_app', 'Mở ứng dụng')}<ArrowUpRight {...IC_SM} />
                     </a>
                   </div>
