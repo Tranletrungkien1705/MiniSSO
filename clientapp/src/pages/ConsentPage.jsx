@@ -57,6 +57,10 @@ export default function ConsentPage() {
   }, [t])
 
   useEffect(() => {
+    if (!clientId) {
+      navigate('/portal', { replace: true })
+      return
+    }
     authApi.consentInfo({ client_id: clientId, redirect_uri: redirectUri, scope })
       .then((r) => setInfo(r.data))
       .catch((ex) => {
