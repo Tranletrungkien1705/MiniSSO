@@ -79,6 +79,12 @@ export default function ClientDetailPage({ mode = 'detail' }) {
   }, [id, isCreate])
 
   useEffect(() => {
+    if (location.state?.newSecret) {
+      setRotatedSecret(location.state.newSecret)
+    }
+  }, [location.state?.newSecret])
+
+  useEffect(() => {
     if (isCreate) {
       document.title = 'MiniSSO — Đăng ký ứng dụng OIDC mới'
       setLoading(false)
@@ -106,9 +112,11 @@ export default function ClientDetailPage({ mode = 'detail' }) {
       const payload = { ...f, accessTokenTtlMinutes: Number(f.accessTokenTtlMinutes) || 15 }
       if (isCreate) {
         const res = await api.createClient(payload)
+        const newSecret = payload.secret ? { clientId: payload.clientId.trim(), secret: payload.secret } : null
+        if (newSecret) setRotatedSecret(newSecret)
         navigate(`/clients/${res.data.id}`, {
           replace: true,
-          state: payload.secret ? { newSecret: { clientId: payload.clientId.trim(), secret: payload.secret } } : undefined
+          state: newSecret ? { newSecret } : undefined
         })
       } else {
         await api.updateClient(id, payload)

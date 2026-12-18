@@ -62,6 +62,12 @@ export default function LicenseDetailPage({ mode = 'detail' }) {
   }, [id, isCreate])
 
   useEffect(() => {
+    if (location.state?.issuedKey) {
+      setIssuedKey(location.state.issuedKey)
+    }
+  }, [location.state?.issuedKey])
+
+  useEffect(() => {
     if (isCreate) {
       document.title = 'MiniSSO — Cấp bản quyền sử dụng mới'
       setLoading(false)
@@ -92,6 +98,7 @@ export default function LicenseDetailPage({ mode = 'detail' }) {
       }
       if (isCreate) {
         const res = await api.issueLicense(payload)
+        if (res.data?.licenseKey) setIssuedKey(res.data.licenseKey)
         navigate(`/licenses/${res.data.id}`, { replace: true, state: { issuedKey: res.data.licenseKey } })
       } else {
         await api.updateLicense(id, payload)

@@ -619,11 +619,11 @@ function AppInner() {
           <Route path="org-chart" element={<OrgChartFlexPage authUser={authState.user} />} />
           <Route path="org-chart/units/:id" element={<OrgUnitDetailPage authUser={authState.user} />} />
           <Route path="clients" element={<ClientsPage onExport={(t) => triggerExport(t, 'clients', 'minisso-oidc-clients')} exporting={exporting} />} />
-          <Route path="clients/new" element={<ClientDetailPage mode="create" />} />
-          <Route path="clients/:id" element={<ClientDetailPage />} />
+          <Route path="clients/new" element={<ClientDetailPage key="client-create" mode="create" />} />
+          <Route path="clients/:id" element={<ClientDetailPage key="client-detail" />} />
           <Route path="licenses" element={<LicensesPage onExport={(t) => triggerExport(t, 'licenses', 'minisso-ban-quyen-saas')} exporting={exporting} />} />
-          <Route path="licenses/new" element={<LicenseDetailPage mode="create" />} />
-          <Route path="licenses/:id" element={<LicenseDetailPage />} />
+          <Route path="licenses/new" element={<LicenseDetailPage key="license-create" mode="create" />} />
+          <Route path="licenses/:id" element={<LicenseDetailPage key="license-detail" />} />
           <Route path="security" element={<SecurityPage onExport={(t) => triggerExport(t, 'security', 'minisso-nhat-ky-an-ninh')} exporting={exporting} />} />
           <Route path="consents" element={<AdminConsentsPage onExport={(t) => triggerExport(t, 'consents', 'minisso-dong-thuan-nd13')} exporting={exporting} />} />
           <Route path="oidc" element={<OidcPage />} />

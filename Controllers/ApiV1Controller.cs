@@ -839,12 +839,14 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             alertFlag = "AppNotAllowed";
         }
         else if (!string.IsNullOrWhiteSpace(license.AllowedHosts) &&
-                 !string.IsNullOrWhiteSpace(host) &&
-                 !license.AllowedHosts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                     .Contains(host, StringComparer.OrdinalIgnoreCase))
+                 (string.IsNullOrWhiteSpace(host) ||
+                  !license.AllowedHosts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                      .Contains(host, StringComparer.OrdinalIgnoreCase)))
         {
             isValid = false;
-            resultMessage = $"Host '{host}' không nằm trong danh sách được cấp phép.";
+            resultMessage = string.IsNullOrWhiteSpace(host)
+                ? "Thiếu instanceHost cho license có giới hạn AllowedHosts."
+                : $"Host '{host}' không nằm trong danh sách được cấp phép.";
             alertFlag = "ShadowHost";
         }
         else if (request.ReportedSeats.HasValue && request.ReportedSeats.Value > license.MaxSeats)

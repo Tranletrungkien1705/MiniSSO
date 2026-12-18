@@ -25,9 +25,11 @@ public class NetworkController(AppDbContext db, ScopeService scope, AuditService
     public async Task<IActionResult> Networks()
     {
         var level = await scope.LevelAsync(User, "networks.view");
+        if (level == "NONE") return Ok(Array.Empty<object>());
         var me = await scope.MeAsync(User);
+        if (level != "ALL" && me?.NetworkId == null) return Ok(Array.Empty<object>());
         var q = db.OrgNetworks.AsNoTracking().AsQueryable();
-        if (level != "ALL") { var nid = me?.NetworkId; q = q.Where(n => n.Id == nid); }
+        if (level != "ALL") { var nid = me!.NetworkId; q = q.Where(n => n.Id == nid); }
         var list = await q.OrderBy(n => n.Code).ToListAsync();
         var orgStats = await db.OrgUnits.AsNoTracking()
             .Where(o => o.NetworkId != null)
@@ -87,9 +89,11 @@ public class NetworkController(AppDbContext db, ScopeService scope, AuditService
     public async Task<IActionResult> Relationships([FromQuery] Guid? networkId)
     {
         var level = await scope.LevelAsync(User, "networks.view");
+        if (level == "NONE") return Ok(Array.Empty<object>());
         var me = await scope.MeAsync(User);
+        if (level != "ALL" && me?.NetworkId == null) return Ok(Array.Empty<object>());
         var q = db.OrgRelationships.AsNoTracking().AsQueryable();
-        if (level != "ALL") { var nid = me?.NetworkId; q = q.Where(r => r.NetworkId == nid); }
+        if (level != "ALL") { var nid = me!.NetworkId; q = q.Where(r => r.NetworkId == nid); }
         if (networkId != null) q = q.Where(r => r.NetworkId == networkId);
         var rows = await q.OrderBy(r => r.EffectiveDate).ToListAsync();
         var names = await db.OrgUnits.AsNoTracking().ToDictionaryAsync(o => o.Id, o => o.Name);
