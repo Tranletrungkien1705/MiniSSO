@@ -331,7 +331,7 @@ public class OrgChartController(AppDbContext db, ScopeService scope, AuditServic
 
     private async Task UpdateSubtreeLevelsAsync(Guid rootId, int rootLevel)
     {
-        var all = await db.OrgUnits.ToListAsync();
+        var all = await db.OrgUnits.AsTracking().ToListAsync(); // vinacore:tracked-write
         var byParent = all.Where(o => o.ParentId != null).ToLookup(o => o.ParentId!.Value);
         var queue = new Queue<(Guid Id, int Level)>();
         queue.Enqueue((rootId, rootLevel));
@@ -355,6 +355,7 @@ public class OrgChartController(AppDbContext db, ScopeService scope, AuditServic
         {
             var ids = updatedLevels.Keys.ToList();
             var activeHistories = await db.OrgUnitHistories
+                .AsTracking() // vinacore:tracked-write
                 .Where(h => ids.Contains(h.OrgUnitId) && h.ExpireDate == null)
                 .ToListAsync();
             foreach (var h in activeHistories)

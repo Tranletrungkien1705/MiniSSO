@@ -340,6 +340,7 @@ public sealed class AuthService(AppDbContext db, TokenService tokens, SigningKey
             session.RevokedReason = reason;
         }
         var tokensToRevoke = await db.RefreshTokens
+            .AsTracking() // vinacore:tracked-write
             .Where(t => t.SessionId == sessionId && !t.Revoked)
             .ToListAsync();
         foreach (var t in tokensToRevoke)
@@ -354,6 +355,7 @@ public sealed class AuthService(AppDbContext db, TokenService tokens, SigningKey
     {
         var now = DateTime.UtcNow;
         var sessions = await db.UserSessions
+            .AsTracking() // vinacore:tracked-write
             .Where(s => s.UserId == userId && s.IsActive)
             .ToListAsync();
         foreach (var s in sessions)
@@ -363,6 +365,7 @@ public sealed class AuthService(AppDbContext db, TokenService tokens, SigningKey
             s.RevokedReason = reason;
         }
         var tokensToRevoke = await db.RefreshTokens
+            .AsTracking() // vinacore:tracked-write
             .Where(t => t.UserId == userId && !t.Revoked)
             .ToListAsync();
         foreach (var t in tokensToRevoke)
