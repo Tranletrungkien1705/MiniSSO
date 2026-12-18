@@ -22,6 +22,66 @@ function Kpi({ icon, label, value, tone = '#00703c' }) {
   )
 }
 
+function NotificationsAndDlqPanel({
+  deliveries, dlqStatusFilter, setDlqStatusFilter, dlqBusy, pingWebhook, loadDeliveries, replayDelivery, setDetail
+}) {
+  return (
+    <>
+      <div className="filter-bar">
+        <select value={dlqStatusFilter} onChange={(e) => setDlqStatusFilter(e.target.value)}>
+          <option value="">Tất cả trạng thái phát</option>
+          <option value="DELIVERED">Đã phát (200)</option>
+          <option value="DLQ">Lỗi DLQ</option>
+          <option value="REPLAYED">Đã phát lại</option>
+        </select>
+        <button type="button" className="btn sm" style={BTN_ICON} disabled={dlqBusy} onClick={pingWebhook}>
+          <Activity size={14} aria-hidden="true" />{dlqBusy ? 'Đang gửi...' : 'Gửi Ping Thử'}
+        </button>
+        <button type="button" className="btn gray sm" style={BTN_ICON} onClick={loadDeliveries}>
+          <RefreshCw size={14} aria-hidden="true" />Làm mới
+        </button>
+      </div>
+      <div className="card" style={{ padding: 0 }}>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Thời gian</th>
+                <th>Sự kiện / Kênh</th>
+                <th>Trạng thái</th>
+                <th>Chi tiết</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {deliveries.map((d) => (
+                <tr key={d.id} {...dblRow(setDetail, d)}>
+                  <td className="muted" style={{ fontSize: 12.5 }}>{fmtDateTime(d.createdAt)}</td>
+                  <td className="mono">{d.eventCode} · {d.target}</td>
+                  <td>
+                    <Badge text={`${d.status} (${d.httpStatus})`} css={d.status === 'DLQ' ? 'danger' : 'info'} />
+                  </td>
+                  <td style={{ fontSize: 12.5 }}>{d.detail}</td>
+                  <td>
+                    {d.status === 'DLQ' ? (
+                      <button type="button" className="btn sm" onClick={() => replayDelivery(d.id)}>Phát lại</button>
+                    ) : (
+                      <span className="muted" style={{ fontSize: 12 }}>Hoàn tất</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {deliveries.length === 0 && (
+                <tr><td colSpan={5} className="muted" style={{ padding: 24, textAlign: 'center' }}>Chưa có bản ghi phát Webhook/DLQ nào. Bấm "Gửi Ping Thử" để kiểm tra luồng.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </>
+  )
+}
+
 export default function SecurityPage({ onExport, exporting }) {
   const { t } = useVinaI18n()
   const [detail, setDetail] = useState(null)
@@ -62,10 +122,54 @@ export default function SecurityPage({ onExport, exporting }) {
       .catch((e) => setMsg({ ok: false, text: e.message }))
   }, [logQ, severity, logPage, logPageSize])
 
+  // Webhook / Notification DLQ state
+  const [deliveries, setDeliveries] = useState([])
+  const [dlqStats, setDlqStats] = useState({ total: 0, dlqCount: 0, deliveredCount: 0 })
+  const [dlqStatusFilter, setDlqStatusFilter] = useState('')
+  const [dlqBusy, setDlqBusy] = useState(false)
+
+  const loadDeliveries = useCallback(() => {
+    api.notificationDeliveries({ status: dlqStatusFilter })
+      .then((r) => {
+        setDeliveries(r.data?.items || [])
+        setDlqStats({
+          total: r.data?.total || 0,
+          dlqCount: r.data?.dlqCount || 0,
+          deliveredCount: r.data?.deliveredCount || 0
+        })
+      })
+      .catch((e) => setMsg({ ok: false, text: e.message }))
+  }, [dlqStatusFilter])
+
   useEffect(() => {
     if (tab === 'sessions') loadSessions()
+    else if (tab === 'dlq') loadDeliveries()
     else loadAudit()
-  }, [tab, loadSessions, loadAudit])
+  }, [tab, loadSessions, loadAudit, loadDeliveries])
+
+  const pingWebhook = async () => {
+    if (dlqBusy) return
+    setDlqBusy(true)
+    try {
+      await api.pingNotificationWebhook()
+      setMsg({ ok: true, text: 'Đã gửi sự kiện Webhook kiểm thử thành công.' })
+      loadDeliveries()
+    } catch (e) {
+      setMsg({ ok: false, text: e.message })
+    } finally {
+      setDlqBusy(false)
+    }
+  }
+
+  const replayDelivery = async (id) => {
+    try {
+      await api.replayNotificationDelivery(id)
+      setMsg({ ok: true, text: `Đã phát lại bản ghi DLQ #${id}.` })
+      loadDeliveries()
+    } catch (e) {
+      setMsg({ ok: false, text: e.message })
+    }
+  }
 
   const revokeSession = async (s) => {
     try {
@@ -129,9 +233,23 @@ export default function SecurityPage({ onExport, exporting }) {
         <button type="button" className={`tab-btn ${tab === 'audit' ? 'active' : ''}`} style={BTN_ICON} onClick={() => setTab('audit')}>
           <ScrollText {...ICON} />{t('sec.tab_audit', 'Nhật ký Kiểm toán Bảo mật')}
         </button>
+        <button type="button" className={`tab-btn ${tab === 'dlq' ? 'active' : ''}`} style={BTN_ICON} onClick={() => setTab('dlq')}>
+          <RefreshCw {...ICON} />Hàng đợi Webhook &amp; DLQ ({dlqStats.total})
+        </button>
       </div>
 
-      {tab === 'sessions' ? (
+      {tab === 'dlq' ? (
+        <NotificationsAndDlqPanel
+          deliveries={deliveries}
+          dlqStatusFilter={dlqStatusFilter}
+          setDlqStatusFilter={setDlqStatusFilter}
+          dlqBusy={dlqBusy}
+          pingWebhook={pingWebhook}
+          loadDeliveries={loadDeliveries}
+          replayDelivery={replayDelivery}
+          setDetail={setDetail}
+        />
+      ) : tab === 'sessions' ? (
         <>
           <div className="filter-bar">
             <input

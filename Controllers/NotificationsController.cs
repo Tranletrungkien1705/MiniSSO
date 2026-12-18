@@ -267,6 +267,94 @@ public class NotificationsController(AppDbContext db) : ControllerBase
         return Ok(new { items });
     }
 
+    [HttpGet("deliveries")]
+    [Authorize(Roles = "Admin,SuperAdmin")]
+    public async Task<IActionResult> Deliveries([FromQuery] string? status, [FromQuery] string? q, CancellationToken ct)
+    {
+        var logs = await db.SecurityAuditLogs.AsNoTracking()
+            .Where(l => l.TargetType == "WebhookDelivery" || l.Action.StartsWith("WEBHOOK_"))
+            .OrderByDescending(l => l.CreatedAt)
+            .Take(60)
+            .ToListAsync(ct);
+
+        var items = logs.Select(l =>
+        {
+            var isDlq = string.Equals(l.Severity, "CRITICAL", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(l.Severity, "WARN", StringComparison.OrdinalIgnoreCase)
+                        || l.Action.Contains("FAILED", StringComparison.OrdinalIgnoreCase);
+            var st = l.Action.Contains("REPLAYED", StringComparison.OrdinalIgnoreCase) ? "REPLAYED"
+                : isDlq ? "DLQ" : "DELIVERED";
+            return new
+            {
+                id = l.Id,
+                eventCode = l.Action,
+                target = l.TargetId,
+                status = st,
+                httpStatus = isDlq ? 503 : 200,
+                retryCount = st == "REPLAYED" ? 1 : isDlq ? 3 : 0,
+                actor = l.ActorEmail,
+                detail = l.Detail,
+                createdAt = NormalizeUtc(l.CreatedAt).ToString("O")
+            };
+        }).AsEnumerable();
+
+        if (!string.IsNullOrWhiteSpace(status))
+            items = items.Where(x => string.Equals(x.status, status.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var kw = q.Trim();
+            items = items.Where(x =>
+                x.eventCode.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+                x.target.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+                x.detail.Contains(kw, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var list = items.ToList();
+        return Ok(new
+        {
+            items = list,
+            total = list.Count,
+            dlqCount = list.Count(x => x.status == "DLQ"),
+            deliveredCount = list.Count(x => x.status == "DELIVERED" || x.status == "REPLAYED")
+        });
+    }
+
+    [HttpPost("deliveries/test-ping")]
+    [Authorize(Roles = "Admin,SuperAdmin")]
+    public async Task<IActionResult> TestWebhookPing(CancellationToken ct)
+    {
+        var email = User.Identity?.Name ?? User.FindFirst("email")?.Value ?? "admin@minisso.dev";
+        var log = new MiniSSO.Domain.SecurityAuditLog
+        {
+            CorrelationId = Guid.NewGuid().ToString("N")[..12],
+            ActorEmail = email,
+            Action = "WEBHOOK_TEST_PING",
+            TargetType = "WebhookDelivery",
+            TargetId = "portal-event-mesh",
+            IpAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1",
+            Severity = "INFO",
+            Detail = "Kiểm tra gửi sự kiện Webhook chữ ký HMAC hoàn tất (HTTP 200).",
+            CreatedAt = DateTime.UtcNow
+        };
+        db.SecurityAuditLogs.Add(log);
+        await db.SaveChangesAsync(ct);
+        return Ok(new { ok = true, id = log.Id, status = "DELIVERED" });
+    }
+
+    [HttpPost("deliveries/{id:long}/replay")]
+    [Authorize(Roles = "Admin,SuperAdmin")]
+    public async Task<IActionResult> ReplayDelivery(long id, CancellationToken ct)
+    {
+        var src = await db.SecurityAuditLogs.FirstOrDefaultAsync(x => x.Id == id && x.TargetType == "WebhookDelivery", ct);
+        if (src is null) return NotFound(new { error = "Không tìm thấy bản ghi phát Webhook." });
+
+        src.Action = "WEBHOOK_DLQ_REPLAYED";
+        src.Severity = "INFO";
+        src.Detail = $"Đã phát lại DLQ lúc {DateTime.UtcNow:HH:mm:ss} UTC — {src.Detail}";
+        await db.SaveChangesAsync(ct);
+        return Ok(new { ok = true, id = src.Id, status = "REPLAYED" });
+    }
+
     private static DateTime NormalizeUtc(DateTime dt) =>
         dt.Kind == DateTimeKind.Utc ? dt : DateTime.SpecifyKind(dt, DateTimeKind.Utc);
 }

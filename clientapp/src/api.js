@@ -149,6 +149,9 @@ export const api = {
   upsertSystemSetting: (b) => req(`${base}/system/settings`, { method: 'PUT', body: b }),
 
   systemNotifications: (all = true) => req(`${base}/system/notifications${qs({ all })}`),
+  notificationDeliveries: (params) => req(`${base}/notifications/deliveries${qs(params)}`),
+  pingNotificationWebhook: () => req(`${base}/notifications/deliveries/test-ping`, { method: 'POST' }),
+  replayNotificationDelivery: (id) => req(`${base}/notifications/deliveries/${id}/replay`, { method: 'POST' }),
   createSystemNotification: (b) => req(`${base}/system/notifications`, { method: 'POST', body: b }),
   updateSystemNotification: (id, b) => req(`${base}/system/notifications/${id}`, { method: 'PUT', body: b }),
   deleteSystemNotification: (id) => req(`${base}/system/notifications/${id}`, { method: 'DELETE' })
