@@ -151,6 +151,13 @@ export default function LoginPage({ onLoggedIn, authState }) {
     if (returnUrl.startsWith('/oauth/')) return
     const broker = authState.edgeBrokerUrl
     if (!broker) return
+    try {
+      const lastCheck = Number(sessionStorage.getItem('vc_sso_check_ts') || '0')
+      if (Date.now() - lastCheck < 20000) return
+      sessionStorage.setItem('vc_sso_check_ts', String(Date.now()))
+    } catch (err) {
+      console.warn('sessionStorage check guard skipped:', err)
+    }
     const dest = returnUrl.startsWith('/') && !returnUrl.startsWith('//') ? returnUrl : '/'
     const checkUrl =
       `${broker}/edge/sso/check` +
@@ -163,6 +170,32 @@ export default function LoginPage({ onLoggedIn, authState }) {
     if (rememberMe && email) localStorage.setItem(SAVED_EMAIL_KEY, email.trim())
     else localStorage.removeItem(SAVED_EMAIL_KEY)
 
+    // Pre-mark edge sync and navigate immediately when edgeTicket is issued to avoid duplicate /edge/sso/establish calls
+    if (resData.edgeTicket && resData.edgeBrokerUrl) {
+      try {
+        sessionStorage.removeItem('vc_sso_check_ts')
+        sessionStorage.setItem('vc_edge_synced_sid', String(resData.user?.sessionId || '1'))
+      } catch (err) {
+        console.warn('sessionStorage update skipped:', err)
+      }
+      if (onLoggedIn) onLoggedIn(resData.user)
+      if (returnUrl.startsWith('/oauth/')) {
+        window.location.assign(returnUrl)
+        return
+      }
+      const isAdmin = resData.user?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
+      const destPath = isAdmin
+        ? (returnUrl.startsWith('/') ? returnUrl : '/')
+        : (returnUrl.startsWith('/privacy-consent') || returnUrl.startsWith('/identity-hub') || returnUrl.startsWith('/portal') ? returnUrl : '/privacy-consent')
+      const fullReturn = `${window.location.origin}${destPath}`
+      const establishUrl =
+        `${resData.edgeBrokerUrl}/edge/sso/establish` +
+        `?ticket=${encodeURIComponent(resData.edgeTicket)}` +
+        `&returnTo=${encodeURIComponent(fullReturn)}`
+      window.location.assign(establishUrl)
+      return
+    }
+
     if (onLoggedIn) onLoggedIn(resData.user)
     if (returnUrl.startsWith('/oauth/')) {
       window.location.assign(returnUrl)
@@ -172,18 +205,6 @@ export default function LoginPage({ onLoggedIn, authState }) {
     const destPath = isAdmin
       ? (returnUrl.startsWith('/') ? returnUrl : '/')
       : (returnUrl.startsWith('/privacy-consent') || returnUrl.startsWith('/identity-hub') || returnUrl.startsWith('/portal') ? returnUrl : '/privacy-consent')
-
-    // Establish central Cloudflare Edge SSO cookie immediately so all 39 child apps get 0-click instant login!
-    if (resData.edgeTicket && resData.edgeBrokerUrl) {
-      try { sessionStorage.setItem('vc_edge_synced_sid', String(resData.user?.sessionId || '1')) } catch (err) { console.warn('sessionStorage set skipped:', err) }
-      const fullReturn = `${window.location.origin}${destPath}`
-      const establishUrl =
-        `${resData.edgeBrokerUrl}/edge/sso/establish` +
-        `?ticket=${encodeURIComponent(resData.edgeTicket)}` +
-        `&returnTo=${encodeURIComponent(fullReturn)}`
-      window.location.assign(establishUrl)
-      return
-    }
     navigate(destPath, { replace: true })
   }
 

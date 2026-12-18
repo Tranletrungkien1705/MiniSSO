@@ -299,3 +299,53 @@ test('Upstash Redis L1 accelerates JWKS, Portal Apps, and single-use GETDEL hand
   assert.ok(jwkSqlCalls <= 1);
   assert.ok(redisGets >= 2);
 });
+
+test('Expired UserSession breaks handoff-mint and sso-handoff loops cleanly', async () => {
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pk8 = privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+  const userId = '11111111-1111-1111-1111-111111111111';
+  const deadSid = '99999999-9999-9999-9999-999999999999';
+  const rawRt = 'dead-session-refresh-token';
+  const rtHash = sha256HexLower(rawRt);
+  const state = {
+    signingKeys: [{ Id: 1, Kid: 'kloop', PrivateKeyPkcs8: pk8, IsActive: true }],
+    users: [{ Id: userId, Email: 'admin@minisso.dev', FullName: 'Admin', Roles: 'Admin', Tenant: null, IsActive: true }],
+    sessions: [{ Id: deadSid, UserId: userId, IsActive: true, RevokedAt: null, ExpiresAt: new Date(Date.now() - 3600_000) }],
+    refreshTokens: [{ Id: 'rt-dead-1', Token: rtHash, UserId: userId, SessionId: deadSid, Revoked: false, ExpiresAt: new Date(Date.now() + 86400_000) }],
+    tickets: [{ ticket_id: 'vcht_stale_ticket', ticket_kind: 'handoff', user_id: userId, session_id: deadSid, target_origin: 'https://vinacore-minisso.vercel.app', expires_at_utc: new Date(Date.now() + 60_000) }],
+  };
+  const mockPool = {
+    async query(sql, params = []) {
+      const s = sql.replace(/\s+/g, ' ').trim();
+      if (s.includes('FROM minisso."SigningKeys"')) return { rows: state.signingKeys };
+      if (s.includes('FROM minisso."RefreshTokens" WHERE "Token"')) return { rows: state.refreshTokens.filter((r) => r.Token === params[0] && !r.Revoked) };
+      if (s.includes('FROM minisso."UserSessions" WHERE "Id"')) return { rows: state.sessions.filter((x) => x.Id === params[0]) };
+      if (s.includes('UPDATE minisso."RefreshTokens" SET "Revoked" = true') && s.includes('WHERE "Token"')) {
+        for (const r of state.refreshTokens) if (r.Token === params[0]) r.Revoked = true;
+        return { rows: [] };
+      }
+      if (s.includes('DELETE FROM minisso."EdgeHandoffTickets" WHERE ticket_id')) {
+        const idx = state.tickets.findIndex((t) => t.ticket_id === params[0]);
+        if (idx < 0) return { rows: [] };
+        return { rows: [state.tickets.splice(idx, 1)[0]] };
+      }
+      if (s.includes('FROM minisso."Users" WHERE "Id"')) return { rows: state.users.filter((u) => u.Id === params[0]) };
+      return { rows: [] };
+    },
+  };
+  const h = createHandler({ pool: mockPool, env: { VERCEL_ENV: 'production' } });
+
+  // 1. handoff-mint rejects expired session with 401 and revokes stale refreshToken
+  const mintRes = createMockRes();
+  await h(makeMockReq('POST', '/api/auth/handoff/mint', { refreshToken: rawRt, targetOrigin: 'https://vinacore-minisso.vercel.app' }), mintRes);
+  assert.equal(mintRes.statusCode, 401);
+  assert.equal(mintRes.json().errorCode, 'SESSION_EXPIRED');
+  assert.equal(state.refreshTokens[0].Revoked, true);
+
+  // 2. sso-handoff rejects expired session ticket by redirecting straight to /login?checked=1
+  const hoRes = createMockRes();
+  await h(makeMockReq('GET', '/sso-handoff?ticket=vcht_stale_ticket&returnTo=%2Fportal'), hoRes);
+  assert.equal(hoRes.statusCode, 302);
+  assert.equal(hoRes.getHeader('location'), '/login?checked=1&returnUrl=%2Fportal');
+  assert.equal(hoRes.getHeader('set-cookie'), undefined);
+});

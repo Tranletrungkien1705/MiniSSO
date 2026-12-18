@@ -254,6 +254,7 @@ public class AuthController(
     }
 
     [HttpGet("me")]
+    [HttpGet("session")]
     [AllowAnonymous]
     public async Task<IActionResult> Me()
     {
@@ -333,7 +334,7 @@ public class AuthController(
 
         var rawUa = Request.Headers.UserAgent.ToString() ?? "";
         var ua = TruncateUa(rawUa);
-        var ttlHours = rememberMe ? 24 * 7 : 12;
+        var ttlHours = rememberMe ? 24 * TokenService.RefreshDays : 12;
         var session = new UserSession
         {
             UserId = user.Id,
@@ -386,7 +387,7 @@ public class AuthController(
             FamilyId = Guid.NewGuid(),
             SessionId = session.Id,
             CreatedAt = DateTime.UtcNow,
-            ExpiresAt = DateTime.UtcNow.AddDays(TokenService.RefreshDays)
+            ExpiresAt = session.ExpiresAt
         });
         await db.SaveChangesAsync();
 
@@ -634,6 +635,13 @@ public class AuthController(
             !string.Equals(entry.TargetOrigin, rawHostOrigin, StringComparison.OrdinalIgnoreCase))
             return Redirect(fallback);
 
+        if (entry.SessionId.HasValue)
+        {
+            var handoffSess = await db.UserSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == entry.SessionId.Value);
+            if (handoffSess != null && (!handoffSess.IsActive || handoffSess.RevokedAt != null || handoffSess.ExpiresAt <= DateTime.UtcNow))
+                return Redirect(fallback);
+        }
+
         var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == entry.UserId && u.IsActive);
         if (user == null)
             return Redirect(fallback);
@@ -736,6 +744,27 @@ public class AuthController(
         if (userId == Guid.Empty)
             return Unauthorized(new { error = "Phiên đăng nhập không hợp lệ hoặc đã hết hạn." });
 
+        if (sessionId.HasValue)
+        {
+            var mintSess = await db.UserSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId.Value);
+            if (mintSess != null && (!mintSess.IsActive || mintSess.RevokedAt != null || mintSess.ExpiresAt <= DateTime.UtcNow))
+            {
+                if (!string.IsNullOrWhiteSpace(req.RefreshToken))
+                {
+                    var rtHash = TokenService.Sha256Hex(req.RefreshToken.Trim());
+                    var staleRt = await db.RefreshTokens.FirstOrDefaultAsync(x => x.Token == rtHash && !x.Revoked);
+                    if (staleRt != null)
+                    {
+                        staleRt.Revoked = true;
+                        staleRt.RevokedAt = DateTime.UtcNow;
+                        staleRt.RevokedReason = "SessionExpiredOrRevoked";
+                        await db.SaveChangesAsync();
+                    }
+                }
+                return Unauthorized(new { error = "Phiên SSO đã hết hạn hoặc bị thu hồi.", errorCode = "SESSION_EXPIRED" });
+            }
+        }
+
         var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId && u.IsActive);
         if (user == null)
             return Unauthorized(new { error = "Tài khoản không còn hoạt động." });
@@ -782,6 +811,15 @@ public class AuthController(
         if (!string.Equals(entry.TargetOrigin, normalizedOrigin, StringComparison.OrdinalIgnoreCase))
             return Unauthorized(new { error = "TargetOrigin không khớp với ticket đã cấp." });
 
+        DateTime? exchangeExpires = null;
+        if (entry.SessionId.HasValue)
+        {
+            var handoffSess = await db.UserSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == entry.SessionId.Value);
+            if (handoffSess != null && (!handoffSess.IsActive || handoffSess.RevokedAt != null || handoffSess.ExpiresAt <= DateTime.UtcNow))
+                return Unauthorized(new { error = "Phiên SSO đã hết hạn hoặc bị thu hồi.", errorCode = "SESSION_EXPIRED" });
+            if (handoffSess != null) exchangeExpires = handoffSess.ExpiresAt;
+        }
+
         var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == entry.UserId && u.IsActive);
         if (user == null)
             return Unauthorized(new { error = "Tài khoản không khả dụng." });
@@ -799,7 +837,7 @@ public class AuthController(
             FamilyId = Guid.NewGuid(),
             SessionId = entry.SessionId,
             CreatedAt = DateTime.UtcNow,
-            ExpiresAt = DateTime.UtcNow.AddDays(TokenService.RefreshDays)
+            ExpiresAt = exchangeExpires ?? DateTime.UtcNow.AddDays(TokenService.RefreshDays)
         });
         await db.SaveChangesAsync();
 

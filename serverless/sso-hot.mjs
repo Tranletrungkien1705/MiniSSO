@@ -675,7 +675,7 @@ export function createHandler(deps = {}) {
     }
 
     const ua = String(req.headers['user-agent'] || '').slice(0, 240);
-    const ttlHours = rememberMe ? 24 * 7 : 12;
+    const ttlHours = rememberMe ? 24 * REFRESH_DAYS : 12;
     const sessionId = crypto.randomUUID();
     const expiresAt = new Date(Date.now() + ttlHours * 3600_000);
     const roles = splitRoles(user.Roles);
@@ -722,7 +722,7 @@ export function createHandler(deps = {}) {
     );
 
     const rawRt = newOpaque();
-    const rtExpires = new Date(Date.now() + REFRESH_DAYS * 86400_000);
+    const rtExpires = expiresAt;
     await pool.query(
       `INSERT INTO ${SCHEMA}."RefreshTokens"
        ("Id", "Token", "TokenPrefix", "UserId", "ClientId", "Scope", "FamilyId", "SessionId", "CreatedAt", "ExpiresAt", "Revoked")
@@ -955,8 +955,8 @@ export function createHandler(deps = {}) {
         return issueSessionAndResponse(req, res, pool, user, extractClientIp(req), Boolean(payload.rm), true, query);
       }
 
-      // 3. /api/auth/me & /api/auth/logout
-      if (route === 'auth-me' || pathname === '/api/auth/me') {
+      // 3. /api/auth/me, /api/auth/session & /api/auth/logout
+      if (route === 'auth-me' || pathname === '/api/auth/me' || pathname === '/api/auth/session') {
         const edgeBrokerUrl = resolveEdgeBrokerUrl(env);
         const cookies = parseCookies(req.headers.cookie);
         const authHdr = String(req.headers.authorization || '');
@@ -982,12 +982,14 @@ export function createHandler(deps = {}) {
         }
         const { latest, currentPolicyVersion, needsConsent } = await resolveConsentState(pool, user);
         const { rows: mRows } = await pool.query(`SELECT 1 FROM ${SCHEMA}."UserMfaSettings" WHERE "UserId" = $1 AND "IsEnabled" = true LIMIT 1`, [user.Id]);
+        const appAccess = Array.isArray(claims.app_access) ? claims.app_access : (claims.app_access ? [claims.app_access] : []);
         const publicOrigin = resolveRequestOrigin(req, query);
         const picture = resolvePictureUrl(user.AvatarUrl, publicOrigin);
         return sendJson(res, 200, {
           authenticated: true,
           edgeBrokerUrl,
           hotAuthMode: 'vercel-neon',
+          appAccess,
           user: {
             id: user.Id,
             email: user.Email,
@@ -1115,6 +1117,22 @@ export function createHandler(deps = {}) {
           }
         }
         if (!userId) return sendJson(res, 401, { error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' });
+        if (sessionId) {
+          const { rows: sRows } = await pool.query(
+            `SELECT "IsActive", "RevokedAt", "ExpiresAt" FROM ${SCHEMA}."UserSessions" WHERE "Id" = $1 LIMIT 1`,
+            [sessionId]
+          );
+          const s = sRows[0];
+          if (s && (!s.IsActive || s.RevokedAt != null || new Date(s.ExpiresAt).getTime() <= Date.now())) {
+            if (body.refreshToken && String(body.refreshToken).trim()) {
+              await pool.query(
+                `UPDATE ${SCHEMA}."RefreshTokens" SET "Revoked" = true, "RevokedAt" = now(), "RevokedReason" = 'SessionExpiredOrRevoked' WHERE "Token" = $1 AND "Revoked" = false`,
+                [sha256HexLower(String(body.refreshToken).trim())]
+              );
+            }
+            return sendJson(res, 401, { error: 'Phiên SSO đã hết hạn hoặc bị thu hồi.', errorCode: 'SESSION_EXPIRED' });
+          }
+        }
         const { rows: uRows } = await pool.query(`SELECT "Id" FROM ${SCHEMA}."Users" WHERE "Id" = $1 AND "IsActive" = true LIMIT 1`, [userId]);
         if (!uRows[0]) return sendJson(res, 401, { error: 'Tài khoản không còn hoạt động.' });
         const { ticket, normalizedOrigin } = await mintTicket(pool, 'handoff', userId, sessionId, body.targetOrigin, 60);
@@ -1134,6 +1152,16 @@ export function createHandler(deps = {}) {
         if (!entry) return sendJson(res, 401, { error: 'Handoff ticket không tồn tại, đã dùng hoặc đã hết hạn.' });
         if (entry.target_origin.toLowerCase() !== reqOrigin.toLowerCase()) {
           return sendJson(res, 401, { error: 'TargetOrigin không khớp với ticket đã cấp.' });
+        }
+        if (entry.session_id) {
+          const { rows: sRows } = await pool.query(
+            `SELECT "IsActive", "RevokedAt", "ExpiresAt" FROM ${SCHEMA}."UserSessions" WHERE "Id" = $1 LIMIT 1`,
+            [entry.session_id]
+          );
+          const s = sRows[0];
+          if (s && (!s.IsActive || s.RevokedAt != null || new Date(s.ExpiresAt).getTime() <= Date.now())) {
+            return sendRedirect(res, fallback);
+          }
         }
         const { rows: uRows } = await pool.query(`SELECT * FROM ${SCHEMA}."Users" WHERE "Id" = $1 AND "IsActive" = true LIMIT 1`, [entry.user_id]);
         const user = uRows[0];
@@ -1253,6 +1281,16 @@ export function createHandler(deps = {}) {
         if (entry.target_origin.toLowerCase() !== publicOrigin.toLowerCase() &&
             entry.target_origin.toLowerCase() !== resolveRenderOrigin(env).toLowerCase()) {
           return sendRedirect(res, fallback);
+        }
+        if (entry.session_id) {
+          const { rows: sRows } = await pool.query(
+            `SELECT "IsActive", "RevokedAt", "ExpiresAt" FROM ${SCHEMA}."UserSessions" WHERE "Id" = $1 LIMIT 1`,
+            [entry.session_id]
+          );
+          const s = sRows[0];
+          if (s && (!s.IsActive || s.RevokedAt != null || new Date(s.ExpiresAt).getTime() <= Date.now())) {
+            return sendRedirect(res, fallback);
+          }
         }
         const { rows: uRows } = await pool.query(`SELECT * FROM ${SCHEMA}."Users" WHERE "Id" = $1 AND "IsActive" = true LIMIT 1`, [entry.user_id]);
         const user = uRows[0];
