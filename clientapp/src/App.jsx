@@ -35,6 +35,18 @@ function FirstLoginConsentBanner({ user, onConfirmed }) {
   const [tier2, setTier2] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [activeVersion, setActiveVersion] = useState(user?.consentVersion || '2026.1')
+
+  useEffect(() => {
+    let alive = true
+    consentApi.policy()
+      .then((res) => {
+        const ver = res?.data?.policyVersion
+        if (alive && ver) setActiveVersion(ver)
+      })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
 
   const confirmNow = async () => {
     if (!tier1 || busy) return
@@ -43,8 +55,7 @@ function FirstLoginConsentBanner({ user, onConfirmed }) {
     try {
       await consentApi.accept({
         consentProfileAndLogin: tier1,
-        consentPreferencesAndAiHistory: tier2,
-        policyVersion: '2026.1'
+        consentPreferencesAndAiHistory: tier2
       })
       onConfirmed?.()
     } catch (e) {
@@ -58,12 +69,12 @@ function FirstLoginConsentBanner({ user, onConfirmed }) {
     <div className="card" style={{ borderColor: '#f59e0b', background: '#fffbeb', marginBottom: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
         <strong style={{ color: '#92400e', fontSize: 14.5 }}>
-          <ShieldAlert {...IC} style={{ verticalAlign: '-4px', marginRight: 6 }} />{t('consent.banner.title', 'Xác nhận Chính sách Bảo vệ Dữ liệu Cá nhân v2026.1 (NĐ 13/2023/NĐ-CP)')}
+          <ShieldAlert {...IC} style={{ verticalAlign: '-4px', marginRight: 6 }} />{t('consent.banner.title', `Xác nhận Chính sách Bảo vệ Dữ liệu Cá nhân v${activeVersion} (NĐ 13/2023/NĐ-CP)`)}
         </strong>
         <span className="pill">{t('consent.banner.account', 'Tài khoản')}: {user.email}</span>
       </div>
       <p style={{ margin: '0 0 10px', fontSize: 13, color: '#78350f' }}>
-        {t('consent.banner.desc_a', 'Tài khoản của bạn chưa ghi nhận xác nhận đồng thuận phiên bản')} <strong>2026.1</strong>. {t('consent.banner.desc_b', 'Vui lòng xem xét và xác nhận bên dưới hoặc quản lý chi tiết tại')} <Link to="/privacy-consent">{t('consent.banner.privacy_center', 'Trung tâm Quyền riêng tư')}</Link>.
+        {t('consent.banner.desc_a', 'Tài khoản của bạn chưa ghi nhận xác nhận đồng thuận phiên bản')} <strong>{activeVersion}</strong>. {t('consent.banner.desc_b', 'Vui lòng xem xét và xác nhận bên dưới hoặc quản lý chi tiết tại')} <Link to="/privacy-consent">{t('consent.banner.privacy_center', 'Trung tâm Quyền riêng tư')}</Link>.
       </p>
       {err && <Flash msg={{ ok: false, text: err }} />}
       <TwoTierConsentBox
@@ -75,7 +86,7 @@ function FirstLoginConsentBanner({ user, onConfirmed }) {
       />
       <div style={{ marginTop: 12, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
         <button type="button" className="btn" disabled={!tier1 || busy} onClick={confirmNow}>
-          {busy ? t('consent.banner.saving', 'Đang ghi nhận...') : t('consent.banner.confirm', 'Xác nhận Đồng thuận v2026.1')}
+          {busy ? t('consent.banner.saving', 'Đang ghi nhận...') : t('consent.banner.confirm', `Xác nhận Đồng thuận v${activeVersion}`)}
         </button>
       </div>
     </div>

@@ -1,4 +1,7 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -6,6 +9,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.IdentityModel.Tokens;
 using MiniSSO.Data;
 using MiniSSO.Domain;
 using MiniSSO.Services;
@@ -862,9 +866,15 @@ public class AuthController(
     [AllowAnonymous]
     public async Task<IActionResult> RevokeHandoffRefresh([FromBody] HandoffRevokeReq? req)
     {
-        Guid? sessionId = req?.SessionId;
-        Guid? userId = req?.UserId;
+        await keys.EnsureLoadedAsync(db);
         var reason = string.IsNullOrWhiteSpace(req?.Reason) ? "GlobalSsoLogout" : req!.Reason!.Trim();
+
+        var isAdmin = User.Identity?.IsAuthenticated == true &&
+            (User.IsInRole("Admin") || User.IsInRole("SuperAdmin"));
+        var isInternalBroker = IsValidInternalBrokerRequest();
+
+        Guid? verifiedUserId = null;
+        Guid? verifiedSessionId = null;
 
         if (!string.IsNullOrWhiteSpace(req?.RefreshToken))
         {
@@ -872,8 +882,8 @@ public class AuthController(
             var rtRow = await db.RefreshTokens.FirstOrDefaultAsync(t => t.Token == rtHash);
             if (rtRow != null)
             {
-                sessionId ??= rtRow.SessionId;
-                userId ??= rtRow.UserId;
+                verifiedSessionId ??= rtRow.SessionId;
+                verifiedUserId ??= rtRow.UserId;
                 if (!rtRow.Revoked)
                 {
                     rtRow.Revoked = true;
@@ -883,11 +893,42 @@ public class AuthController(
             }
         }
 
-        if ((sessionId == null || userId == null) && !string.IsNullOrWhiteSpace(req?.AccessToken))
+        if ((verifiedSessionId == null || verifiedUserId == null) && !string.IsNullOrWhiteSpace(req?.AccessToken))
         {
-            var (jwtUid, jwtSid) = TryExtractUidSidFromJwt(req.AccessToken.Trim());
-            sessionId ??= jwtSid;
-            userId ??= jwtUid;
+            var (jwtUid, jwtSid) = TryValidateAndExtractUidSidFromJwt(req.AccessToken.Trim());
+            verifiedSessionId ??= jwtSid;
+            verifiedUserId ??= jwtUid;
+        }
+
+        if ((verifiedSessionId == null || verifiedUserId == null) && User.Identity?.IsAuthenticated == true)
+        {
+            var sub = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+            if (Guid.TryParse(sub, out var principalUid))
+                verifiedUserId ??= principalUid;
+            if (Guid.TryParse(User.FindFirstValue("sid"), out var principalSid))
+                verifiedSessionId ??= principalSid;
+        }
+
+        Guid? sessionId;
+        Guid? userId;
+        if (isAdmin || isInternalBroker)
+        {
+            sessionId = req?.SessionId ?? verifiedSessionId;
+            userId = req?.UserId ?? verifiedUserId;
+        }
+        else
+        {
+            if (!verifiedUserId.HasValue && !verifiedSessionId.HasValue)
+                return Unauthorized(new { error = "Yêu cầu refresh token, access token hợp lệ hoặc phiên đăng nhập để thu hồi phiên." });
+
+            if (req?.UserId.HasValue == true && verifiedUserId.HasValue && req.UserId.Value != verifiedUserId.Value)
+                return Unauthorized(new { error = "Không có quyền thu hồi phiên của tài khoản khác." });
+
+            if (req?.SessionId.HasValue == true && verifiedSessionId.HasValue && req.SessionId.Value != verifiedSessionId.Value)
+                return Unauthorized(new { error = "Không có quyền thu hồi phiên khác." });
+
+            sessionId = verifiedSessionId;
+            userId = verifiedUserId;
         }
 
         if (req?.RevokeAllUserSessions == true && userId.HasValue)
@@ -989,22 +1030,37 @@ public class AuthController(
         return Ok(new { active = true });
     }
 
-    private static (Guid? Uid, Guid? Sid) TryExtractUidSidFromJwt(string jwt)
+    private bool IsValidInternalBrokerRequest()
+    {
+        var configured = Environment.GetEnvironmentVariable("SSO_INTERNAL_BROKER_SECRET");
+        if (string.IsNullOrWhiteSpace(configured)) return false;
+        var provided = Request.Headers["X-Internal-Broker-Secret"].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(provided)) return false;
+        var expectedBytes = Encoding.UTF8.GetBytes(configured.Trim());
+        var providedBytes = Encoding.UTF8.GetBytes(provided.Trim());
+        return expectedBytes.Length == providedBytes.Length &&
+               CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes);
+    }
+
+    private (Guid? Uid, Guid? Sid) TryValidateAndExtractUidSidFromJwt(string jwt)
     {
         try
         {
-            var parts = jwt.Split('.');
-            if (parts.Length < 2) return (null, null);
-            var padded = parts[1].Replace('-', '+').Replace('_', '/');
-            switch (padded.Length % 4)
+            var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
+            var principal = handler.ValidateToken(jwt, new TokenValidationParameters
             {
-                case 2: padded += "=="; break;
-                case 3: padded += "="; break;
-            }
-            var json = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(padded));
-            using var doc = System.Text.Json.JsonDocument.Parse(json);
-            Guid? uid = doc.RootElement.TryGetProperty("sub", out var uEl) && Guid.TryParse(uEl.GetString(), out var g1) ? g1 : null;
-            Guid? sid = doc.RootElement.TryGetProperty("sid", out var sEl) && Guid.TryParse(sEl.GetString(), out var g2) ? g2 : null;
+                ValidateIssuer = false,
+                ValidateAudience = false,
+                ValidateLifetime = false,
+                ValidateIssuerSigningKey = true,
+                ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
+                IssuerSigningKey = keys.GetSecurityKey()
+            }, out _);
+
+            var subVal = principal.FindFirst("sub")?.Value;
+            var sidVal = principal.FindFirst("sid")?.Value;
+            Guid? uid = Guid.TryParse(subVal, out var g1) ? g1 : null;
+            Guid? sid = Guid.TryParse(sidVal, out var g2) ? g2 : null;
             return (uid, sid);
         }
         catch { return (null, null); }

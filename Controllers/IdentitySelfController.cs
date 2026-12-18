@@ -44,8 +44,17 @@ public class IdentitySelfController(AppDbContext db, AuthService auth, AuditServ
         var user = await ResolveUserAsync();
         if (user == null) return Unauthorized();
 
-        var secret = TotpHelper.GenerateBase32Secret();
         var mfa = await db.UserMfaSettings.FirstOrDefaultAsync(m => m.UserId == user.Id);
+        if (mfa != null && mfa.IsEnabled)
+        {
+            return Conflict(new
+            {
+                error = "MFA đang được bật trên tài khoản. Vui lòng tắt MFA hiện tại trước khi thiết lập lại.",
+                errorCode = "MFA_ALREADY_ENABLED"
+            });
+        }
+
+        var secret = TotpHelper.GenerateBase32Secret();
         if (mfa == null)
         {
             mfa = new UserMfaSetting
