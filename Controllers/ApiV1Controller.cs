@@ -488,6 +488,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             AllowedGrants = string.IsNullOrWhiteSpace(r.Grants) ? "authorization_code,refresh_token" : r.Grants!,
             AllowedScopes = string.IsNullOrWhiteSpace(r.Scopes) ? "openid,profile,email" : r.Scopes!,
             RequirePkce = r.RequirePkce,
+            IsActive = r.IsActive ?? true,
             ClientSecretHash = string.IsNullOrWhiteSpace(r.Secret) ? null : PasswordHasher.Hash(r.Secret!)
         };
         db.Clients.Add(c);
@@ -1611,6 +1612,7 @@ public class ClientReq
     public string? Scopes { get; set; }
     public string? Secret { get; set; }
     public bool RequirePkce { get; set; } = true;
+    public bool? IsActive { get; set; }
 }
 
 public class ClientUpdateReq

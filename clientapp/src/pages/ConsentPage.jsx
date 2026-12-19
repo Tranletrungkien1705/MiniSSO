@@ -65,14 +65,14 @@ export default function ConsentPage() {
       .then((r) => setInfo(r.data))
       .catch((ex) => {
         if (ex.status === 401) {
-          const returnUrl = `/oauth/authorize?response_type=code&client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${encodeURIComponent(scope)}&state=${encodeURIComponent(state)}&code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=${encodeURIComponent(codeChallengeMethod)}`
+          const returnUrl = `/oauth/authorize?response_type=code&client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${encodeURIComponent(scope)}&state=${encodeURIComponent(state)}&code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=${encodeURIComponent(codeChallengeMethod)}${nonce ? `&nonce=${encodeURIComponent(nonce)}` : ''}`
           navigate(`/login?returnUrl=${encodeURIComponent(returnUrl)}`, { replace: true })
           return
         }
         setErr(ex.message || t('auth.consent.invalid', 'Yêu cầu cấp quyền không hợp lệ.'))
       })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clientId, redirectUri, scope, state, codeChallenge, codeChallengeMethod, navigate])
+  }, [clientId, redirectUri, scope, state, codeChallenge, codeChallengeMethod, nonce, navigate])
 
   const decide = async (decision) => {
     if (busy) return

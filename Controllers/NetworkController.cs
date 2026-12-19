@@ -170,6 +170,7 @@ public class NetworkController(AppDbContext db, ScopeService scope, AuditService
         var o = await db.OrgUnits.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
         if (o == null) return NotFound(new { error = "Không tìm thấy tổ chức." });
         var me = await scope.MeAsync(User);
+        if (me == null) return Unauthorized();
         if (!await scope.CanSeeOrgAsync(await scope.LevelAsync(User, "orgs.view"), me, o)) return Forbid();
 
         var net = o.NetworkId == null ? null : await db.OrgNetworks.AsNoTracking().FirstOrDefaultAsync(n => n.Id == o.NetworkId);
@@ -179,7 +180,7 @@ public class NetworkController(AppDbContext db, ScopeService scope, AuditService
         var rels = await db.OrgRelationships.AsNoTracking().Where(r => r.SourceOrgId == id || r.TargetOrgId == id).ToListAsync();
         var names = await db.OrgUnits.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name);
         var netNames = await db.OrgNetworks.AsNoTracking().ToDictionaryAsync(n => n.Id, n => n.Name);
-        var usersQ = await scope.UsersInScopeAsync(db.Users.AsNoTracking().Where(u => u.OrgUnitId == id), await scope.LevelAsync(User, "users.view"), me!);
+        var usersQ = await scope.UsersInScopeAsync(db.Users.AsNoTracking().Where(u => u.OrgUnitId == id), await scope.LevelAsync(User, "users.view"), me);
         var users = await usersQ.OrderBy(u => u.FullName).Select(u => new { u.Id, u.FullName, u.Email, u.JobTitle, u.EmployeeCode, u.AvatarUrl, u.IsActive, u.Roles }).ToListAsync();
         var history = await db.OrgUnitHistories.AsNoTracking().Where(h => h.OrgUnitId == id).OrderByDescending(h => h.VersionNo).ToListAsync();
         return Ok(new
