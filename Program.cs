@@ -16,6 +16,8 @@ using VinaCore.Core.Copilot;
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 FleetObs.ConfigureLogger("minisso");
 var builder = WebApplication.CreateBuilder(args);
+// Thiếu biến này thì ASP.NET chạy Production, nhưng Seeder lại tưởng là dev và dùng mật khẩu mẫu: ghi lại giá trị thật.
+Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", builder.Environment.EnvironmentName);
 builder.Host.UseSerilog();
 builder.WebHost.UseUrls($"http://0.0.0.0:{Environment.GetEnvironmentVariable("PORT") ?? "8080"}");
 

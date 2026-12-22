@@ -397,14 +397,15 @@ public class SecurityAndOidcIntegrationTests
         var failLogin = await client.PostAsJsonAsync("/api/auth/login", new { email = "noconsent@minisso.dev", password = "Password@123" });
         Assert.Equal(HttpStatusCode.Unauthorized, failLogin.StatusCode);
 
-        // 3. Checked Tier-1 (even if caller attempts Role = "Admin") succeeds, forces safe role "User", persists Tier1 & Tier2
+        // 3. Checked Tier-1 (even if caller declares a role/tenant) succeeds, forces role "User" and default tenant, persists Tier1 & Tier2
         var okResp = await client.PostAsJsonAsync("/api/auth/register", new
         {
             email = "newmember@minisso.dev",
             password = "Password@123",
             fullName = "Nguyễn Thanh Minh",
             phone = "0988776655",
-            role = "Admin",
+            role = "Dealer",
+            tenant = "Other Company",
             consentProfileAndLogin = true,
             consentPreferencesAndAiHistory = true
         });
@@ -412,8 +413,8 @@ public class SecurityAndOidcIntegrationTests
         var okJson = await okResp.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(okJson.GetProperty("ok").GetBoolean());
         var regRoles = okJson.GetProperty("user").GetProperty("roles").EnumerateArray().Select(e => e.GetString()).ToList();
-        Assert.DoesNotContain("Admin", regRoles);
-        Assert.Contains("User", regRoles);
+        Assert.Equal(["User"], regRoles);
+        Assert.Equal("VinaCore", okJson.GetProperty("user").GetProperty("tenant").GetString());
         Assert.True(okJson.GetProperty("consent").GetProperty("consentProfileAndLogin").GetBoolean());
         Assert.True(okJson.GetProperty("consent").GetProperty("consentPreferencesAndAiHistory").GetBoolean());
         Assert.Equal("2026.1", okJson.GetProperty("consent").GetProperty("policyVersion").GetString());

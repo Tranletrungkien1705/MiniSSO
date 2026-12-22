@@ -55,7 +55,6 @@ public class AuthController(
         var fullName = (req.FullName ?? "").Trim();
         var password = req.Password ?? "";
         var phone = string.IsNullOrWhiteSpace(req.Phone) ? null : req.Phone.Trim();
-        var tenant = string.IsNullOrWhiteSpace(req.Tenant) ? "VinaCore" : req.Tenant.Trim();
 
         if (string.IsNullOrWhiteSpace(email) || !email.Contains('@'))
             return BadRequest(new { error = "Email không hợp lệ.", errorCode = "INVALID_EMAIL" });
@@ -67,14 +66,6 @@ public class AuthController(
         if (await db.Users.AnyAsync(u => u.Email.ToLower() == email))
             return Conflict(new { error = "Email này đã được đăng ký trên hệ thống.", errorCode = "EMAIL_EXISTS" });
 
-        // Never permit self-assigning Admin via public registration
-        var safeRole = req.Role?.Trim() switch
-        {
-            "Sales" => "Sales",
-            "Dealer" => "Dealer",
-            _ => "User"
-        };
-
         var ip = ExtractClientIp();
         var ua = TruncateUa(Request.Headers.UserAgent.ToString());
         var now = DateTime.UtcNow;
@@ -84,8 +75,9 @@ public class AuthController(
             Email = email,
             FullName = fullName,
             Phone = phone,
-            Roles = safeRole,
-            Tenant = tenant,
+            // Role/tenant are granted by an Admin, never self-declared at public registration.
+            Roles = "User",
+            Tenant = "VinaCore",
             PasswordHash = PasswordHasher.Hash(password),
             IsActive = true,
             CreatedAt = now
@@ -1104,8 +1096,6 @@ public class RegisterReq
     public string Password { get; set; } = "";
     public string FullName { get; set; } = "";
     public string? Phone { get; set; }
-    public string? Tenant { get; set; }
-    public string? Role { get; set; }
     public bool ConsentProfileAndLogin { get; set; }
     public bool ConsentPreferencesAndAiHistory { get; set; }
     public string? PolicyVersion { get; set; }

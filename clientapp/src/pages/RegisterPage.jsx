@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Building2, Eye, EyeOff, Loader2, Lock, Mail, Phone, User, UserPlus } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Eye, EyeOff, Loader2, Lock, Mail, Phone, User, UserPlus } from 'lucide-react'
 import { authApi } from '../api'
 import { TwoTierConsentBox } from '../components/ConsentBox'
 import { Flash } from '../components/Ui'
@@ -14,7 +14,6 @@ export default function RegisterPage() {
     fullName: '',
     email: '',
     phone: '',
-    tenant: 'VinaCore',
     password: '',
     confirmPassword: ''
   })
@@ -55,7 +54,6 @@ export default function RegisterPage() {
         fullName: form.fullName,
         email: form.email,
         phone: form.phone,
-        tenant: form.tenant,
         password: form.password,
         consentProfileAndLogin: consentTier1,
         consentPreferencesAndAiHistory: consentTier2,
@@ -108,13 +106,6 @@ export default function RegisterPage() {
                   <div className="as-inp">
                     <Mail size={17} className="lead" />
                     <input id="reg-email" type="email" required autoComplete="email" value={form.email} onChange={(e) => up('email', e.target.value)} placeholder={t('auth.register.email.ph', 'an.nguyen@company.vn')} />
-                  </div>
-                </div>
-                <div className="as-field">
-                  <label htmlFor="reg-tenant">{t('auth.register.tenant', 'Tổ chức / Đại lý')}</label>
-                  <div className="as-inp">
-                    <Building2 size={17} className="lead" />
-                    <input id="reg-tenant" value={form.tenant} onChange={(e) => up('tenant', e.target.value)} placeholder={t('auth.register.tenant.ph', 'VinaCore')} />
                   </div>
                 </div>
                 <div className="as-field">
