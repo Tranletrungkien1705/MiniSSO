@@ -76,6 +76,8 @@ function syncDomAttributes(state) {
   if (!root) return;
   const activePreset = (state.reducedMotion && !state.userOverride) ? 'clean' : state.preset;
   root.setAttribute('data-vc-effect', activePreset);
+  // VinaMotion level. soft = the OS asks for less motion (Remote Desktop always does): pointer effects and slow drift stay, 3D tilt and scroll motion go.
+  root.setAttribute('data-vm', !state.microEnabled ? 'off' : state.reducedMotion && !state.userOverride ? 'soft' : 'on');
   root.setAttribute('data-vc-micro', state.microEnabled && (!state.reducedMotion || state.userOverride) ? 'on' : 'off');
 }
 

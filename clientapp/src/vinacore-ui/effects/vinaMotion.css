@@ -1,0 +1,94 @@
+/* VinaMotion: transform/opacity only, so it stays on the compositor. Levels: see VinaMotion.jsx. Loops are !important because older sheets cut every animation when the OS asks for less motion. */
+.vm-cursor { position: fixed; top: -17px; left: -17px; z-index: 3000; width: 34px; height: 34px; border: 1.5px solid rgba(0, 128, 74, 0.55); border-radius: 50%; background: rgba(0, 128, 74, 0.07); opacity: 0; pointer-events: none; will-change: transform; transition: opacity 0.25s; }
+html[data-vm="off"] .vm-cursor, html[data-vm="off"] .vm-flow canvas { display: none; }
+
+.vm-flow { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.vm-flow canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.vm-flow i { position: absolute; width: 46vw; height: 46vw; border-radius: 50%; will-change: transform; }
+.vm-flow i:nth-child(1) { top: -22vw; left: -8vw; background: radial-gradient(closest-side, rgba(120, 214, 178, 0.5), transparent); }
+.vm-flow i:nth-child(2) { top: -10vw; right: -6vw; background: radial-gradient(closest-side, rgba(128, 206, 226, 0.45), transparent); }
+.vm-flow i:nth-child(3) { bottom: -30vw; left: 30vw; background: radial-gradient(closest-side, rgba(255, 205, 160, 0.38), transparent); }
+html[data-vm]:not([data-vm="off"]) .vm-flow i { animation: vm-drift 19s ease-in-out infinite alternate !important; }
+html[data-vm]:not([data-vm="off"]) .vm-flow i:nth-child(2) { animation-duration: 23s !important; animation-direction: alternate-reverse !important; }
+html[data-vm]:not([data-vm="off"]) .vm-flow i:nth-child(3) { animation-duration: 27s !important; }
+@keyframes vm-drift { to { transform: translate3d(9vw, 5vw, 0) scale(1.16); } }
+
+.vm-compass { position: relative; width: min(100%, 500px); aspect-ratio: 1; margin: 0 auto; perspective: 1100px; }
+.vm-plate { position: absolute; inset: 0; transform-style: preserve-3d; will-change: transform; }
+.vm-dial, .vm-needle { position: absolute; inset: 0; width: 100%; height: 100%; }
+.vm-face { fill: rgba(255, 255, 255, 0.5); stroke: rgba(0, 112, 60, 0.16); }
+.vm-spin { stroke: rgba(11, 59, 37, 0.28); stroke-width: 1.5; will-change: transform; }
+.vm-spin .vm-long { stroke: #00804a; stroke-width: 2.5; }
+.vm-road { fill: none; stroke: rgba(0, 112, 60, 0.22); stroke-width: 2; stroke-dasharray: 3 9; stroke-linecap: round; }
+.vm-run { will-change: transform; }
+.vm-run circle { fill: none; stroke: #e8833a; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 7 93; }
+.vm-needle { transform: translateZ(34px); will-change: transform; pointer-events: none; }
+.vm-needle path { fill: #e8833a; }
+.vm-needle .vm-tail { fill: rgba(11, 59, 37, 0.35); }
+.vm-stop { position: absolute; display: grid; place-items: center; width: 60px; height: 60px; margin: -30px 0 0 -30px; padding: 0; border: 0; border-radius: 50%; background: #fff; color: #00703c; box-shadow: 0 8px 22px -8px rgba(11, 59, 37, 0.35); cursor: pointer; transform: translateZ(46px); transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.3, 1), background-color 0.25s, color 0.25s; }
+.vm-stop.is-on { background: #00703c; color: #fff; transform: translateZ(70px) scale(1.14); }
+.vm-stop:focus-visible { outline: 3px solid #e8833a; outline-offset: 3px; }
+.vm-sea, .vm-ship { will-change: transform; }
+.vm-hub { position: absolute; inset: 27%; overflow: hidden; border-radius: 50%; background: linear-gradient(#fff, #eaf7f1); box-shadow: 0 18px 44px -18px rgba(11, 59, 37, 0.4); transform: translateZ(20px); text-align: center; }
+.vm-hub-text { position: absolute; inset: 17% 9% auto; display: grid; gap: 4px; }
+.vm-hub-text small { font-size: 14px; color: #5b6a64; }
+.vm-hub-text strong { font-size: 21px; font-weight: 600; line-height: 1.25; color: #0b3b25; }
+.vm-hub-text span { font-size: 14px; line-height: 1.4; color: #45564f; }
+.vm-sea { position: absolute; left: 0; bottom: 0; width: 200%; max-width: none; height: 30%; }
+.vm-sea path { fill: rgba(64, 176, 160, 0.4); }
+.vm-sea path + path { fill: rgba(0, 128, 74, 0.35); }
+.vm-ship { position: absolute; left: calc(50% - 26px); bottom: 17%; width: 52px; }
+html[data-vm]:not([data-vm="off"]) .vm-spin { animation: vm-turn 140s linear infinite !important; }
+html[data-vm]:not([data-vm="off"]) .vm-run { animation: vm-turn 7s linear infinite !important; }
+html[data-vm]:not([data-vm="off"]) .vm-hub-text { animation: vm-rise 0.35s cubic-bezier(0.2, 0.8, 0.3, 1) !important; }
+html[data-vm]:not([data-vm="off"]) .vm-sea { animation: vm-slide 7s linear infinite !important; }
+html[data-vm]:not([data-vm="off"]) .vm-ship { animation: vm-bob 3.4s ease-in-out infinite alternate !important; }
+@keyframes vm-turn { to { transform: rotate(360deg); } }
+@keyframes vm-slide { to { transform: translateX(-50%); } }
+@keyframes vm-bob { from { transform: translateY(2px) rotate(-3deg); } to { transform: translateY(-3px) rotate(3deg); } }
+@keyframes vm-rise { from { opacity: 0; transform: translateY(8px); } }
+@media (max-width: 480px) {
+  .vm-stop { width: 48px; height: 48px; margin: -24px 0 0 -24px; }
+  .vm-hub-text { inset: 14% 6% auto; gap: 1px; }
+  .vm-hub-text strong { font-size: 17px; }
+  .vm-hub-text span { font-size: 12.5px; }
+  .vm-ship { width: 40px; left: calc(50% - 20px); bottom: 14%; }
+}
+
+.vm-tilt { position: relative; perspective: 1100px; }
+
+.vm-marquee { overflow: hidden; -webkit-mask: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); mask: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
+.vm-marquee > div { display: flex; width: max-content; }
+.vm-marquee ul { display: flex; margin: 0; padding: 0; list-style: none; }
+.vm-marquee li { display: flex; align-items: center; padding: 0 28px 0 0; font-size: 14.5px; line-height: 1.6; color: #45564f; white-space: nowrap; }
+.vm-marquee li::before { content: ''; width: 6px; height: 6px; margin-right: 12px; border-radius: 50%; background: #2fae7a; }
+html[data-vm]:not([data-vm="off"]) .vm-marquee > div { animation: vm-slide var(--vm-lap, 40s) linear infinite !important; }
+html[data-vm]:not([data-vm="off"]) .vm-marquee:is(:hover, :focus-visible) > div { animation-play-state: paused !important; }
+html[data-vm="off"] .vm-marquee { overflow-x: auto; }
+html[data-vm="off"] .vm-marquee ul + ul { display: none; }
+
+/* LED: a light that runs along a line (.vm-led) or across a button (.vm-shine) */
+.vm-led { position: relative; height: 2px; overflow: hidden; background: rgba(0, 128, 74, 0.12); }
+.vm-led::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 34%; background: linear-gradient(90deg, transparent, #2fae7a, #7be0c0, transparent); transform: translateX(-100%); }
+html[data-vm]:not([data-vm="off"]) .vm-led::after { animation: vm-led 5.5s ease-in-out infinite !important; }
+@keyframes vm-led { to { transform: translateX(300%); } }
+.vm-shine { position: relative; overflow: hidden; transition: translate 0.35s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.vm-shine::after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, 0.45) 50%, transparent 60%); transform: translateX(-100%); }
+html[data-vm]:not([data-vm="off"]) .vm-shine::after { animation: vm-shine 5s ease-in-out infinite !important; }
+@keyframes vm-shine { 55%, 100% { transform: translateX(100%); } }
+
+/* weak machine: see frame() in VinaMotion.jsx */
+html[data-vm-lite] .vm-flow canvas { display: none; }
+html[data-vm][data-vm-lite] .vm-flow i:nth-child(n), html[data-vm][data-vm-lite] :is(.vm-flow i, .vm-spin, .vm-sea, .vm-ship) { animation: none !important; }
+html[data-vm][data-vm-lite] .vm-shine::after { animation: none !important; }
+
+/* Scroll reveal runs in the browser compositor; older browsers just show the content. */
+@supports (animation-timeline: view()) {
+  html[data-vm="on"] .vm-reveal { animation: vm-reveal linear both !important; animation-timeline: view() !important; animation-range: entry 0% entry 55% !important; }
+  @keyframes vm-reveal { from { opacity: 0.2; transform: translateY(34px); } }
+}
+
+.vm-ask { position: fixed; left: 20px; bottom: 20px; z-index: 2900; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; max-width: calc(100vw - 40px); box-sizing: border-box; padding: 10px 12px 10px 18px; border-radius: 16px; background: #fff; box-shadow: 0 16px 40px -14px rgba(11, 59, 37, 0.45); font-size: 14.5px; color: #24443a; }
+.vm-ask button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: transparent; color: #24443a; font: inherit; font-weight: 500; cursor: pointer; }
+.vm-ask .vm-ask-yes { background: #00703c; color: #fff; }
+.vm-ask button:focus-visible { outline: 3px solid #e8833a; outline-offset: 2px; }

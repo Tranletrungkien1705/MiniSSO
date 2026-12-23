@@ -1,96 +1,135 @@
 import React, { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Eye, EyeOff, KeyRound, Loader2, Lock, LogIn, Mail, ShieldCheck, Fingerprint, Scale, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Eye, EyeOff, KeyRound, Loader2, Lock, LogIn, Mail, ShieldCheck, Fingerprint, X, Car, FileSignature, Headphones, Receipt, ShoppingBag, Warehouse } from 'lucide-react'
 import { authApi } from '../api'
 import { Flash } from '../components/Ui'
-import { VinaLanguageSwitcher, VinaEffectsBackdrop, VinaLedMatrixTicker, useVinaI18n, detectCurrentVinaAppSlug, lazyPrewarmRenderApp } from '../vinacore-ui/index.js'
+import { VinaLanguageSwitcher, VinaCursor, VinaFlowBackground, VinaTilt, useVinaI18n, detectCurrentVinaAppSlug, lazyPrewarmRenderApp } from '../vinacore-ui/index.js'
 
 const SAVED_EMAIL_KEY = 'minisso_remember_email'
 
 export const AUTH_SPLIT_CSS = `
-.auth-split{min-height:100vh;display:grid;grid-template-columns:minmax(360px,5fr) 7fr;background:#f8fafc;font-family:inherit}
-.auth-split .as-brand{background:linear-gradient(155deg,#00703c 0%,#064e3b 100%);color:#fff;padding:48px 44px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
-.auth-split .as-brand::after{content:'';position:absolute;right:-120px;bottom:-120px;width:380px;height:380px;border-radius:50%;background:rgba(255,255,255,.06)}
-.auth-split .as-logo{display:flex;align-items:center;gap:12px;font-size:24px;font-weight:800;letter-spacing:-.3px}
-.auth-split .as-logo-ic{width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.15);display:grid;place-items:center}
-.auth-split .as-tag{font-size:28px;line-height:1.25;font-weight:800;margin:0 0 10px}
-.auth-split .as-sub{opacity:.85;font-size:14.5px;margin:0 0 28px;max-width:380px}
-.auth-split .as-feat{display:flex;gap:14px;margin-bottom:18px;align-items:flex-start;position:relative;z-index:1}
-.auth-split .as-feat-ic{flex:none;width:38px;height:38px;border-radius:10px;background:rgba(255,255,255,.14);display:grid;place-items:center}
-.auth-split .as-feat b{display:block;font-size:14.5px}
-.auth-split .as-feat span{font-size:13px;opacity:.8}
-.auth-split .as-foot{font-size:12px;opacity:.65;position:relative;z-index:1}
-.auth-split .as-main{display:flex;flex-direction:column;padding:20px 28px}
+.auth-split{position:relative;isolation:isolate;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(420px,1fr);background:#f1f9f5;color:#0b3b25;overflow:hidden}
+.auth-split .vm-flow{z-index:-1}
+.auth-split .as-brand{display:flex;flex-direction:column;padding:32px clamp(28px,5vw,80px)}
+.auth-split .as-logo{display:flex;align-items:center;gap:12px;font-size:22px;font-weight:700}
+.auth-split .as-logo-ic{width:42px;height:42px;border-radius:12px;background:#00703c;color:#fff;display:grid;place-items:center}
+.auth-split .as-hero{flex:1;display:flex;flex-direction:column;justify-content:center;gap:clamp(20px,4vh,44px);padding:24px 0}
+.auth-split .as-tag{margin:0;font-size:clamp(28px,2.55vw,46px);line-height:1.25;font-weight:700;white-space:pre-line}
+.auth-split .as-feats{display:flex;flex-wrap:wrap;gap:10px 28px;margin:0;padding:0;list-style:none;font-size:15px;color:#38554a}
+.auth-split .as-feats li{display:flex;align-items:center;gap:9px}
+.auth-split .as-feats li::before{content:'';width:7px;height:7px;border-radius:50%;background:#2fae7a}
+.auth-split .as-scene{width:min(100%,540px);height:clamp(250px,42vh,350px)}
+.auth-split .as-pass{position:absolute;left:50%;top:50%;width:330px;height:206px;margin:-103px 0 0 -165px;padding:22px 24px;box-sizing:border-box;border-radius:20px;overflow:hidden;color:#fff;background:linear-gradient(130deg,#00804a,#0b5a45 55%,#0a4a52);box-shadow:0 34px 60px -26px rgba(11,59,37,.65);transform:translateZ(30px)}
+.auth-split .as-pass>*{position:relative}
+.auth-split .as-glare{position:absolute!important;inset:-60%;background:linear-gradient(115deg,transparent 42%,rgba(255,255,255,.22) 50%,transparent 58%);will-change:transform}
+.auth-split .as-pass-top{display:flex;justify-content:space-between;align-items:center;font-size:15px;font-weight:600}
+.auth-split .as-pass-id{margin-top:44px;font-size:18px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.auth-split .as-pass-state{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:14px;color:#d5efe3}
+.auth-split .as-pass-state::before{content:'';width:9px;height:9px;border-radius:50%;background:#9fc7b6;transition:background-color .25s}
+.auth-split [data-state=ready] .as-pass-state::before{background:#7bf0b4}
+.auth-split [data-state=busy] .as-pass-state::before{background:#ffd08a}
+.auth-split [data-state=error] .as-pass-state::before{background:#ff9d8a}
+.auth-split .as-finger{position:relative;width:44px;height:44px;display:grid;place-items:center;overflow:hidden}
+.auth-split .as-finger::after{content:'';position:absolute;left:0;right:0;top:0;height:2px;border-radius:2px;background:#9ff5cd;opacity:0}
+html[data-vm]:not([data-vm="off"]) .auth-split .as-finger::after{opacity:1;animation:vm-scan 2.8s ease-in-out infinite alternate!important}
+html[data-vm]:not([data-vm="off"]) .auth-split [data-state=busy] .as-finger::after{animation-duration:.5s!important}
+@keyframes vm-scan{to{transform:translateY(42px)}}
+.auth-split .as-app{position:absolute;display:flex;align-items:center;gap:9px;padding:9px 16px 9px 10px;border-radius:999px;background:rgba(255,255,255,.92);color:#0b3b25;font-size:14.5px;font-weight:500;white-space:nowrap;box-shadow:0 14px 28px -16px rgba(11,59,37,.5)}
+.auth-split .as-app svg{color:#00804a}
+.auth-split .as-main{display:flex;flex-direction:column;padding:24px clamp(20px,4vw,64px);background:rgba(255,255,255,.78)}
 .auth-split .as-top{display:flex;justify-content:flex-end}
 .auth-split .as-center{flex:1;display:flex;align-items:center;justify-content:center;padding:16px 0}
-.auth-split .as-card{width:100%;max-width:440px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:32px;box-shadow:0 10px 30px rgba(15,23,42,.06)}
+.auth-split .as-card{width:100%;max-width:420px}
 .auth-split .as-card.wide{max-width:600px}
-.auth-split .as-title{margin:0 0 4px;font-size:22px;font-weight:800;color:#0f172a}
-.auth-split .as-desc{margin:0 0 18px;font-size:13.5px;color:#64748b}
-.auth-split .as-field{margin-bottom:14px}
-.auth-split .as-field label{display:block;font-size:13px;font-weight:600;color:#334155;margin-bottom:6px}
+.auth-split .as-title{margin:0 0 6px;font-size:28px;line-height:1.3;font-weight:700;color:#0b3b25}
+.auth-split .as-desc{margin:0 0 26px;font-size:15px;line-height:1.55;color:#45564f}
+.auth-split .as-field{margin-bottom:18px}
+.auth-split .as-field label{display:block;font-size:14.5px;font-weight:500;color:#24443a;margin-bottom:7px}
 .auth-split .as-inp{position:relative}
-.auth-split .as-inp>svg.lead{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#94a3b8;pointer-events:none}
-.auth-split .as-inp input{width:100%;box-sizing:border-box;padding:10px 40px 10px 38px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px;background:#fff;margin:0}
-.auth-split .as-inp input:focus{outline:none;border-color:#00703c;box-shadow:0 0 0 3px rgba(0,112,60,.15)}
+.auth-split .as-inp>svg.lead{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:#5b7a6e;pointer-events:none}
+.auth-split .as-inp input{width:100%;box-sizing:border-box;height:48px;padding:0 46px 0 42px;border:1px solid #8fada1;border-radius:12px;font-size:16px;background:#fff;color:#0b3b25;margin:0;transition:border-color .2s,box-shadow .2s}
+.auth-split .as-inp input::placeholder{color:#64786f}
+.auth-split .as-inp input:focus{outline:none;border-color:#00703c;box-shadow:0 0 0 3px rgba(0,112,60,.22)}
 .auth-split .as-inp input.invalid{border-color:#dc2626}
-.auth-split .as-icbtn{position:absolute;right:8px;top:50%;transform:translateY(-50%);border:none;background:transparent;color:#64748b;cursor:pointer;padding:4px;display:grid;place-items:center;border-radius:6px}
-.auth-split .as-icbtn:hover{color:#00703c;background:#f1f5f9}
-.auth-split .as-err{display:flex;gap:6px;align-items:center;font-size:12.5px;color:#dc2626;margin-top:5px}
-.auth-split .as-warn{display:flex;gap:6px;align-items:center;font-size:12.5px;color:#b45309;margin-top:5px}
-.auth-split .as-submit{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;padding:11px 16px;border:none;border-radius:10px;background:#00703c;color:#fff;font-weight:700;font-size:14.5px;cursor:pointer;transition:background .15s}
+.auth-split .as-icbtn{position:absolute;right:4px;top:4px;width:40px;height:40px;border:none;background:transparent;color:#4b675c;cursor:pointer;padding:0;display:grid;place-items:center;border-radius:9px}
+.auth-split .as-icbtn:hover{color:#00703c;background:#eaf5ef}
+.auth-split .as-err{display:flex;gap:6px;align-items:center;font-size:14px;color:#b91c1c;margin-top:6px}
+.auth-split .as-warn{display:flex;gap:6px;align-items:center;font-size:14px;color:#92400e;margin-top:6px}
+.auth-split .as-check{display:flex;gap:10px;align-items:center;margin:2px 0 22px;font-size:14.5px;font-weight:400;color:#24443a;cursor:pointer}
+.auth-split .as-submit{width:100%;min-height:50px;display:flex;align-items:center;justify-content:center;gap:9px;padding:0 18px;border:none;border-radius:12px;background:#00703c;color:#fff;font-weight:600;font-size:16px;cursor:pointer;transition:background-color .2s,translate .35s cubic-bezier(.2,.8,.3,1)}
 .auth-split .as-submit:hover:not(:disabled){background:#005c32}
 .auth-split .as-submit:disabled{opacity:.6;cursor:not-allowed}
-.auth-split .as-ghost{display:flex;align-items:center;justify-content:center;gap:6px;padding:11px 16px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#334155;font-weight:600;cursor:pointer}
+.auth-split .as-ghost{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 18px;border:1px solid #8fada1;border-radius:12px;background:#fff;color:#24443a;font-weight:500;font-size:15px;white-space:nowrap;cursor:pointer}
+.auth-split :is(a,button):focus-visible{outline:3px solid #e8833a;outline-offset:3px}
 .auth-split .as-spin{animation:as-spin 1s linear infinite}
 @keyframes as-spin{to{transform:rotate(360deg)}}
-.auth-split .as-tabs{display:flex;gap:6px;background:#f1f5f9;padding:4px;border-radius:10px;margin-bottom:20px}
-.auth-split .as-tabs a,.auth-split .as-tabs span{flex:1;text-align:center;padding:8px 10px;border-radius:8px;font-size:13px;font-weight:600;color:#475569;text-decoration:none}
-.auth-split .as-tabs .on{background:#fff;color:#0f172a;font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-.auth-split .as-links{margin-top:20px;padding-top:14px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:13px}
-.auth-split .as-links a{color:#00703c;font-weight:600;text-decoration:none}
-.auth-split .as-grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.auth-split .as-new{margin:22px 0 0;font-size:15px;color:#45564f}
+.auth-split .as-new a,.auth-split .as-links a{color:#00703c;font-weight:600;text-decoration:none}
+.auth-split .as-new a:hover,.auth-split .as-links a:hover{text-decoration:underline}
+.auth-split .as-links{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px 28px;font-size:15px}
+.auth-split .as-links a{padding:6px 0}
+.auth-split .as-grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+@media(max-height:700px) and (min-width:901px){.auth-split .as-feats{display:none}.auth-split .as-tag{font-size:30px}}
 @media(max-width:900px){
- .auth-split{grid-template-columns:1fr}
- .auth-split .as-brand{padding:20px 22px;gap:0}
- .auth-split .as-brand .as-hero,.auth-split .as-foot{display:none}
- .auth-split .as-main{padding:12px 16px}
- .auth-split .as-card{padding:22px 18px}
- .auth-split .as-grid2{grid-template-columns:1fr}
+ .auth-split{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+ .auth-split .as-brand{padding:20px 20px 18px}
+ .auth-split .as-hero{padding:16px 0 0}
+ .auth-split .as-tag{font-size:23px}
+ .auth-split .as-scene,.auth-split .as-feats{display:none}
+ .auth-split .as-main{padding:16px 20px 28px}
+ .auth-split .as-top{position:absolute;top:24px;right:20px}
+ .auth-split .as-center{align-items:flex-start}
+ .auth-split .as-grid2{grid-template-columns:minmax(0,1fr)}
 }`
 
-export function AuthBrandPanel() {
+// spots around the pass: left %, top %, depth in px
+const AROUND = [
+  ['invoice', 'Hóa đơn', Receipt, 0, 14, 90],
+  ['warehouse', 'Kho hàng', Warehouse, 2, 74, 60],
+  ['auto', 'Ô tô', Car, 40, 0, 40],
+  ['care', 'Chăm sóc khách', Headphones, 36, 87, 110],
+  ['contract', 'Hợp đồng', FileSignature, 74, 9, 70],
+  ['shop', 'Bán hàng', ShoppingBag, 76, 72, 100]
+]
+
+/** Left half of the sign-in screens. The pass shows what the visitor types; it never sees the password. */
+export function AuthBrandPanel({ name = '', state = 'waiting' }) {
   const { t } = useVinaI18n()
-  const feats = [
-    { Icon: ShieldCheck, k: 'sso', title: t('auth.feat.sso.title', 'SSO Tập trung'), desc: t('auth.feat.sso.desc', 'Một tài khoản duy nhất cho toàn hệ sinh thái VinaCore.') },
-    { Icon: Fingerprint, k: 'mfa', title: t('auth.feat.mfa.title', 'Bảo mật 2 lớp'), desc: t('auth.feat.mfa.desc', 'Xác thực đa yếu tố (MFA) bảo vệ mọi phiên đăng nhập.') },
-    { Icon: Scale, k: 'law', title: t('auth.feat.law.title', 'Tuân thủ NĐ 13/2023'), desc: t('auth.feat.law.desc', 'Đồng thuận rõ ràng, bảo vệ dữ liệu cá nhân theo quy định.') }
-  ]
+  const says = {
+    waiting: t('auth.pass.waiting', 'Chờ xác minh'),
+    ready: t('auth.pass.ready', 'Sẵn sàng đăng nhập'),
+    busy: t('auth.login.busy', 'Đang xác thực...'),
+    error: t('auth.pass.error', 'Chưa xác minh được')
+  }
   return (
-    <aside className="as-brand">
-      <VinaEffectsBackdrop preset="vanta-net" mode="contained" />
-      <div className="as-logo" style={{ position: 'relative', zIndex: 1 }}>
-        <span className="as-logo-ic"><ShieldCheck size={26} /></span>
-        <span>Mini<span style={{ opacity: .8 }}>SSO</span></span>
-      </div>
-      <div className="as-hero" style={{ position: 'relative', zIndex: 1 }}>
-        <h2 className="as-tag">{t('auth.brand.tagline', 'Đăng nhập một lần, truy cập mọi ứng dụng VinaCore')}</h2>
-        <p className="as-sub">{t('auth.brand.sub', 'Nền tảng định danh tập trung cho 39 ứng dụng trong hệ sinh thái.')}</p>
-        {feats.map(({ Icon, k, title, desc }) => (
-          <div className="as-feat" key={k}>
-            <span className="as-feat-ic"><Icon size={20} /></span>
-            <div><b>{title}</b><span>{desc}</span></div>
+    <>
+      <VinaFlowBackground />
+      <VinaCursor />
+      <aside className="as-brand">
+        <div className="as-logo"><span className="as-logo-ic"><ShieldCheck size={24} /></span>MiniSSO</div>
+        <div className="as-hero">
+          <h2 className="as-tag">{t('auth.brand.tagline', 'Đăng nhập một lần, truy cập mọi ứng dụng VinaCore').replace(', ', ',\n')}</h2>
+          <div aria-hidden="true">
+            <VinaTilt className="as-scene">
+              {AROUND.map(([k, label, Icon, left, top, z]) => (
+                <span key={k} className="as-app" style={{ left: `${left}%`, top: `${top}%`, transform: `translateZ(${z}px)` }}><Icon size={18} />{t(`auth.around.${k}`, label)}</span>
+              ))}
+              <div className="as-pass" data-state={state}>
+                <i className="as-glare" data-glare />
+                <div className="as-pass-top"><span>VinaCore ID</span><span className="as-finger"><Fingerprint size={38} strokeWidth={1.4} /></span></div>
+                <div className="as-pass-id">{name || t('auth.pass.yours', 'Thẻ định danh của bạn')}</div>
+                <div className="as-pass-state">{says[state]}</div>
+              </div>
+            </VinaTilt>
           </div>
-        ))}
-        <div style={{ marginTop: 14 }}>
-          <VinaLedMatrixTicker
-            badge="SSO"
-            text="MINISSO RS256 OIDC  |  HANDOFF 60S  |  DONG BO 40 APPS  |  TUAN THU ND 13/2023"
-          />
+          <ul className="as-feats">
+            <li>{t('auth.feat.sso.title', 'SSO Tập trung')}</li>
+            <li>{t('auth.feat.mfa.title', 'Bảo mật 2 lớp')}</li>
+            <li>{t('auth.feat.law.title', 'Tuân thủ NĐ 13/2023')}</li>
+          </ul>
         </div>
-      </div>
-      <div className="as-foot">© VinaCore · {t('auth.brand.footer', 'Bảo mật cấp doanh nghiệp')}</div>
-    </aside>
+      </aside>
+    </>
   )
 }
 
@@ -249,20 +288,13 @@ export default function LoginPage({ onLoggedIn, authState }) {
   return (
     <div className="auth-split">
       <style>{AUTH_SPLIT_CSS}</style>
-      <AuthBrandPanel />
+      <AuthBrandPanel name={email.trim()} state={busy ? 'busy' : err ? 'error' : email && (mfaStep ? mfaCode : password) ? 'ready' : 'waiting'} />
       <main className="as-main">
         <div className="as-top"><VinaLanguageSwitcher /></div>
         <div className="as-center">
           <div className="as-card">
             <h1 className="as-title">{mfaStep ? t('auth.mfa.title', 'Xác minh bảo mật 2 lớp') : t('auth.login.title', 'Chào mừng trở lại')}</h1>
-            <p className="as-desc">{mfaStep ? t('auth.mfa.desc', 'Hoàn tất bước cuối để đăng nhập an toàn.') : t('auth.login.desc', 'Đăng nhập một lần cho toàn hệ sinh thái VinaCore (39 ứng dụng)')}</p>
-
-            {!mfaStep && (
-              <div className="as-tabs">
-                <span className="on">{t('auth.tab.login', 'Đăng nhập')}</span>
-                <Link to={registerTo}>{t('auth.tab.register', 'Đăng ký mới')}</Link>
-              </div>
-            )}
+            <p className="as-desc">{mfaStep ? t('auth.mfa.desc', 'Hoàn tất bước cuối để đăng nhập an toàn.') : t('auth.login.hint', 'Nhập email và mật khẩu để tiếp tục.')}</p>
 
             {err && <Flash msg={{ ok: false, text: err }} />}
 
@@ -314,12 +346,12 @@ export default function LoginPage({ onLoggedIn, authState }) {
                   )}
                 </div>
 
-                <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, color: '#334155', fontWeight: 500, margin: '4px 0 18px', cursor: 'pointer' }}>
-                  <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} style={{ accentColor: '#00703c' }} />
+                <label className="as-check">
+                  <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />
                   <span>{t('auth.remember', 'Ghi nhớ phiên (30 ngày, không mất khi khởi động lại)')}</span>
                 </label>
 
-                <button type="submit" className="as-submit" disabled={busy}>
+                <button type="submit" className="as-submit vm-shine" data-magnet disabled={busy}>
                   {busy ? <Loader2 size={18} className="as-spin" /> : <LogIn size={18} />}
                   {busy ? t('auth.login.busy', 'Đang xác thực...') : t('auth.login.submit', 'Đăng nhập')}
                 </button>
@@ -349,10 +381,10 @@ export default function LoginPage({ onLoggedIn, authState }) {
             )}
 
             {!mfaStep && (
-              <div style={{ marginTop: 18, textAlign: 'center', fontSize: 13.5, color: '#475569' }}>
+              <p className="as-new">
                 {t('auth.noAccount', 'Chưa có tài khoản?')}{' '}
-                <Link to="/register" style={{ fontWeight: 700, color: '#00703c' }}>{t('auth.registerLink', 'Đăng ký tài khoản mới (NĐ 13/2023)')}</Link>
-              </div>
+                <Link to={registerTo}>{t('auth.registerLink', 'Đăng ký tài khoản mới (NĐ 13/2023)')}</Link>
+              </p>
             )}
 
             <div className="as-links">

@@ -75,7 +75,7 @@ export default function RegisterPage() {
   return (
     <div className="auth-split">
       <style>{AUTH_SPLIT_CSS}</style>
-      <AuthBrandPanel />
+      <AuthBrandPanel name={form.fullName.trim()} state={busy ? 'busy' : 'waiting'} />
       <main className="as-main">
         <div className="as-top"><VinaLanguageSwitcher /></div>
         <div className="as-center">

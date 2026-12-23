@@ -507,18 +507,22 @@ svg.vc-chart {
   z-index: 45;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 12px 18px;
-  min-height: 46px;
+  padding: var(--vc-fab-padding, 12px 18px);
+  min-width: 48px;
+  min-height: 48px;
   border-radius: 999px;
   border: none;
-  background: linear-gradient(135deg, #0f172a, #2563eb);
+  background: #00703c;
   color: #ffffff;
-  font-weight: 700;
-  font-size: 14px;
-  box-shadow: 0 12px 28px rgba(37, 99, 235, 0.35);
+  font-weight: 600;
+  font-size: 13.5px;
+  box-shadow: 0 6px 18px -4px rgba(0, 112, 60, 0.4);
   cursor: pointer;
 }
+
+.vc-copilot-fab span + span { display: var(--vc-fab-label, inline); }
 
 .vc-copilot-backdrop {
   position: fixed;
@@ -930,7 +934,7 @@ svg.vc-chart {
   .vc-copilot-fab {
     right: 12px;
     bottom: 12px;
-    padding: 10px 14px;
+    padding: var(--vc-fab-padding, 10px 14px);
   }
 }
 

@@ -8,7 +8,6 @@ import {
 import {
   VinaWorkflowMap,
   VinaCountUp,
-  VinaLedMatrixTicker,
   useVinaI18n,
   resolveSmartAppUrl,
   resolveSmartRenderFallbackUrl,
@@ -436,12 +435,6 @@ export default function PortalPage({ authUser = null }) {
       </header>
 
       <div className="vp-body">
-        <div style={{ marginBottom: 12 }}>
-          <VinaLedMatrixTicker
-            badge="PORTAL"
-            text={`VINACORE CLOUD  |  ${apps.length} APPS CONNECTED  |  SAN SANG: ${readyCount}  |  VERCEL EDGE + RENDER FALLBACK`}
-          />
-        </div>
         <section className="vp-summary">
           <div className="vp-kpi">
             <div className="label">{t('portal.kpi_total', 'Tổng số dịch vụ')}</div>
@@ -485,7 +478,7 @@ export default function PortalPage({ authUser = null }) {
             { id: 'sso-b7-oidc', stepNo: 8, phase: 'done', title: 'Báo cáo & Giám sát kết nối', subtitle: 'Kiểm tra kết nối ứng dụng & xuất báo cáo kiểm toán', role: 'Quản lý', count: readyCount, countLabel: 'ổn định', status: 'ok', route: '/oidc', passLabel: 'Mở Cổng 39 App', passRoute: '/portal', failLabel: 'Kiểm tra An ninh', failRoute: '/security' }
           ].map((s) => ({
             ...s,
-            title: t(`wf.${s.id}.title`, s.title),
+            title: t(`wf.${s.id}.title`, s.title, { n: apps.length }),
             subtitle: t(`wf.${s.id}.subtitle`, s.subtitle),
             role: t(`wf.${s.id}.role`, s.role),
             countLabel: t(`wf.${s.id}.count_label`, s.countLabel),

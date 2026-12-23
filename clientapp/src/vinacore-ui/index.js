@@ -3,6 +3,7 @@ import './styles/vinacore-promax.css';
 import './styles/vinacore-blocks.css';
 import './smooth/vinaSmoothMotion.css';
 import './effects/vinaEffects.css';
+import './styles/vinacore-skin.css';
 import { installVinaSmoothRuntime } from './smooth/vinaSmoothRuntime.js';
 import { installVinaEffectsRuntime } from './effects/vinaEffectsStore.js';
 
@@ -67,6 +68,7 @@ export { VinaAvatar, VinaImageUploader, VinaImageLightbox } from './components/V
 export { VinaI18nProvider, useVinaI18n, VinaLanguageSwitcher } from './i18n/VinaI18nProvider.jsx';
 export { useDraftState } from './hooks/useDraftState.js';
 export { VinaSecureShadowHost } from './components/VinaSecureShadowHost.jsx';
+export { VinaCursor, VinaFlowBackground, VinaCompass, VinaTilt, VinaMarquee } from './effects/VinaMotion.jsx';
 export { VinaWorkflowMap } from './components/VinaWorkflowMap.jsx';
 export { VinaSkyTopbar } from './components/VinaSkyTopbar.jsx';
 export {

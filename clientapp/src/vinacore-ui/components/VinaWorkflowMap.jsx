@@ -1,17 +1,9 @@
 import React, { useMemo, useState } from 'react';
 
-const PHASE_META = {
-  input:   { label: 'Đầu vào',          accent: '#2563eb', soft: '#eff6ff', border: '#bfdbfe' },
-  process: { label: 'Xử lý nghiệp vụ',  accent: '#00703c', soft: '#ecfdf5', border: '#a7f3d0' },
-  approve: { label: 'Phê duyệt',        accent: '#d97706', soft: '#fffbeb', border: '#fde68a' },
-  finance: { label: 'Tài chính',        accent: '#059669', soft: '#ecfdf5', border: '#a7f3d0' },
-  done:    { label: 'Hoàn tất & Báo cáo', accent: '#0f766e', soft: '#f0fdfa', border: '#99f6e4' },
-};
-
 /**
  * Luồng Nghiệp Vụ Trực Quan dạng dải mũi tên liên tiếp (Bước 1 -> Bước 2 -> ... -> Bước N).
  * - Gọn gàng, 1 hàng mũi tên nối tiếp rõ ràng, không hiện khối thừa "Bước trước / Bước tiếp" mặc định.
- * - Bấm trực tiếp vào từng bước để mở đúng màn hình thao tác.
+ * - Bấm một bước để xem chi tiết ngay bên dưới, rồi "Mở bước" để vào màn hình thao tác.
  */
 export function VinaWorkflowMap({
   title = 'Luồng Nghiệp vụ',
@@ -24,6 +16,7 @@ export function VinaWorkflowMap({
 }) {
   const storageKey = `vc_wf_arrow_${String(title || 'default').slice(0, 48)}`;
   const [selectedRole, setSelectedRole] = useState('ALL');
+  const [pickedId, setPickedId] = useState(null);
   const [collapsed, setCollapsed] = useState(() => {
     try {
       const saved = window.localStorage.getItem(storageKey);
@@ -70,6 +63,10 @@ export function VinaWorkflowMap({
     return idx >= 0 ? idx : 0;
   }, [visibleSteps, activeStepId]);
 
+  const pickedIndex = visibleSteps.findIndex((s) => (s.id || s.title) === pickedId);
+  const shownIndex = pickedIndex >= 0 ? pickedIndex : activeIndex;
+  const shown = visibleSteps[shownIndex];
+
   if (!steps || steps.length === 0) return null;
 
   return (
@@ -81,7 +78,7 @@ export function VinaWorkflowMap({
         <div className="vc-wf-title-wrap">
           <div className="vc-wf-eyebrow">
             <span className="vc-wf-dot" aria-hidden="true" />
-            <span>{title} ({steps.length} bước)</span>
+            <span>{/bước\)/i.test(title) ? title : `${title} (${steps.length} bước)`}</span>
           </div>
           {!collapsed && subtitle && <p className="vc-wf-subtitle">{subtitle}</p>}
         </div>
@@ -113,65 +110,56 @@ export function VinaWorkflowMap({
       </div>
 
       {!collapsed && (
-        <div className="vc-wf-chain" role="navigation" aria-label="Các bước quy trình liên tiếp">
-          {visibleSteps.map((step, idx) => {
-            const phase = PHASE_META[step.phase] || PHASE_META.process;
-            const isCurrent = idx === activeIndex;
-            const isDone = idx < activeIndex;
-            const countVal = step.count ?? step.pendingCount;
-            const hasCount = countVal !== undefined && countVal !== null && countVal !== '' && Number(countVal) > 0;
-            const failRoute = step.failRoute || step.onFail?.route;
-            const failLabel = step.failLabel || step.onFail?.label || 'Thất bại / Xử lý lỗi';
-            const passLabel = step.passLabel || step.onPass?.label;
-            return (
-              <React.Fragment key={step.id || step.title || idx}>
-                <div className="vc-wf-step-col">
+        <>
+          <ol className="vc-wf-line" aria-label="Các bước quy trình liên tiếp">
+            {visibleSteps.map((step, idx) => {
+              const count = step.count ?? step.pendingCount;
+              return (
+                <li key={step.id || step.title || idx} className={`vc-wf-line-item ${idx < activeIndex ? 'done' : ''} ${idx === shownIndex ? 'shown' : ''}`}>
                   <button
                     type="button"
-                    className={`vc-wf-chain-node ${isCurrent ? 'active' : ''} ${isDone ? 'done' : ''}`}
-                    style={{ '--wf-accent': phase.accent }}
-                    onClick={() => onSelectStep?.(step)}
-                    title={step.subtitle || step.title}
+                    className="vc-wf-chain-node"
+                    aria-current={idx === activeIndex ? 'step' : undefined}
+                    aria-pressed={idx === shownIndex}
+                    onClick={() => setPickedId(step.id || step.title)}
                   >
-                    <span className="vc-wf-chain-no">B{step.stepNo || idx + 1}</span>
-                    <span className="vc-wf-chain-body">
-                      <span className="vc-wf-chain-title">{step.title}</span>
-                      {step.subtitle && <span className="vc-wf-chain-sub">{step.subtitle}</span>}
-                    </span>
-                    {hasCount && <span className="vc-wf-chain-badge">{countVal}</span>}
+                    <span className="vc-wf-chain-no">{step.stepNo || idx + 1}</span>
+                    <span className="vc-wf-chain-title">{step.title}</span>
+                    {Number(count) > 0 && <span className="vc-wf-chain-badge">{count}</span>}
                   </button>
-                  {(passLabel || failRoute) && (
-                    <div className="vc-wf-branch-row">
-                      {passLabel && (
-                        <button
-                          type="button"
-                          className="vc-wf-branch-pill is-pass"
-                          onClick={() => onSelectStep?.({ ...step, route: step.onPass?.route || step.passRoute || step.route })}
-                          title={`Khi Đạt: ${passLabel}`}
-                        >
-                          ✓ Đạt: {passLabel}
-                        </button>
-                      )}
-                      {failRoute && (
-                        <button
-                          type="button"
-                          className="vc-wf-branch-pill is-fail"
-                          onClick={() => onSelectStep?.({ ...step, route: failRoute })}
-                          title={`Khi Thất bại / Không đạt: chuyển sang ${failRoute}`}
-                        >
-                          ✕ Thất bại → {failLabel}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-                {idx < visibleSteps.length - 1 && (
-                  <span className="vc-wf-chain-arrow" aria-hidden="true">→</span>
+                </li>
+              );
+            })}
+          </ol>
+          {shown && (
+            <div className="vc-wf-detail" key={shown.id || shown.title}>
+              <p className="vc-wf-chain-sub">{shown.subtitle || shown.title}</p>
+              <div className="vc-wf-branch-row">
+                {(shown.passLabel || shown.onPass?.label) && (
+                  <button
+                    type="button"
+                    className="vc-wf-branch-pill is-pass"
+                    onClick={() => onSelectStep?.({ ...shown, route: shown.onPass?.route || shown.passRoute || shown.route })}
+                  >
+                    Đạt: {shown.passLabel || shown.onPass?.label}
+                  </button>
                 )}
-              </React.Fragment>
-            );
-          })}
-        </div>
+                {(shown.failRoute || shown.onFail?.route) && (
+                  <button
+                    type="button"
+                    className="vc-wf-branch-pill is-fail"
+                    onClick={() => onSelectStep?.({ ...shown, route: shown.failRoute || shown.onFail?.route })}
+                  >
+                    Không đạt: {shown.failLabel || shown.onFail?.label || 'Xử lý lỗi'}
+                  </button>
+                )}
+                <button type="button" className="vc-wf-open" onClick={() => onSelectStep?.(shown)}>
+                  Mở bước {shown.stepNo || shownIndex + 1} →
+                </button>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </section>
   );

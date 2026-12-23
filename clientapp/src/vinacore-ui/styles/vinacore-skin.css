@@ -1,0 +1,207 @@
+/* ============================================================================
+ * VinaCore Skin: one visual language for all apps. Loaded last by index.js.
+ * Selectors start with `html body` so they beat each app's own `.btn`, `.card`...
+ * but still lose to an app's contextual rules (`.modal .card`).
+ * Design source: ui-ux-pro-max "Minimalism & Swiss Style", density 7, motion 2.
+ * ============================================================================ */
+html:root {
+  --vc-canvas: #fcfdfc;
+  --vc-ink: #111827;
+  --vc-muted: #5b6472;
+  --vc-line: #e5e8ed;
+  --vc-line-strong: #d3d8e0;
+  --vc-tint: #f1f8f4;
+  --vsky-bg: var(--vc-canvas);
+  --vsky-border: var(--vc-line);
+  --vefx-bg-tint: var(--vc-canvas);
+  --vc-shadow-card: 0 1px 2px rgba(17, 24, 39, 0.04);
+  --vc-shadow-pop: 0 12px 32px -8px rgba(17, 24, 39, 0.18), 0 2px 6px rgba(17, 24, 39, 0.06);
+}
+
+html body {
+  font-family: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+html body :where(button, input, select, textarea) { font-family: inherit; }
+html body :where(h1, h2, h3, h4) { font-weight: 600; letter-spacing: 0; text-wrap: balance; }
+html body :where(h1) { font-size: 22px; }
+
+/* ---- Topbar: navigation first, tools as quiet icons ---------------------- */
+html body .vsky-topbar {
+  font-family: inherit;
+  background: #fff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-bottom: 1px solid var(--vc-line);
+  box-shadow: none;
+  gap: 16px;
+}
+html body .vsky-brand-mark { box-shadow: none; border-radius: 8px; flex-shrink: 0; }
+@media (max-width: 640px) {
+  /* the menu button must never be pushed off screen by the tools on the right */
+  html body .vsky-topbar-left { flex: 0 0 auto; }
+  html body .vsky-topbar-right { flex: 0 1 auto; min-width: 0; }
+  html body .vsky-topbar :is(.vefx-trigger-btn, .vint-trigger-btn, .vrbac-btn, .vsky-brand-name, .vsky-brand-sub) { display: none; }
+  html body .vsky-topbar .vsky-topbar-right .vc-account-label { max-width: 64px; }
+  html body .vsky-topbar .vc-account-btn { padding: 0 8px; }
+}
+html body .vsky-brand-name { font-weight: 700; color: var(--vc-ink); }
+html body .vsky-brand-sub { font-weight: 500; color: var(--vc-muted); }
+html body .vsky-nav-tab { font-size: 13.5px; font-weight: 500; color: #3f4856; border-radius: 8px; }
+html body .vsky-nav-tab:hover,
+html body .vsky-nav-tab.is-open { background: #f3f4f6; color: var(--vc-ink); }
+html body .vsky-nav-tab.active { background: transparent; color: var(--vc-brand); font-weight: 600; }
+html body .vsky-nav-tab.active::after { height: 2px; border-radius: 2px 2px 0 0; }
+html body .vsky-topbar-right { gap: 4px; }
+@media (min-width: 1025px) {
+  html body .vsky-topbar :is(.vefx-trigger-label, .vrbac-btn-label, .vint-trigger-label, .vmh-trigger-label, .vc-tb-btn-label, .vc-kbd) { display: none; }
+  html body .vsky-topbar :is(.vefx-trigger-btn, .vrbac-btn, .vint-trigger-btn, .vmh-trigger-btn, .vc-tb-apps, .vc-tb-icon) {
+    width: 36px;
+    min-width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+html body .vsky-topbar :is(.vefx-trigger-btn, .vrbac-btn, .vint-trigger-btn, .vmh-trigger-btn, .vc-tb-btn, .vc-top-btn) {
+  height: 36px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: #3f4856;
+  font-size: 13px;
+  font-weight: 500;
+}
+html body .vsky-topbar :is(.vefx-trigger-btn, .vrbac-btn, .vint-trigger-btn, .vmh-trigger-btn, .vc-tb-btn, .vc-top-btn):hover,
+html body .vsky-topbar .vc-tb-btn.is-open { background: #f3f4f6; color: var(--vc-ink); }
+html body .vsky-topbar .vc-account-btn { border-color: var(--vc-line); }
+html body .vsky-topbar .vc-account-label { max-width: 130px; }
+html body .vsky-dropdown,
+html body .vc-pop {
+  background: #fff;
+  backdrop-filter: none;
+  border: 1px solid var(--vc-line);
+  border-radius: 12px;
+  box-shadow: var(--vc-shadow-pop);
+}
+html body .vsky-dd-title { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; color: var(--vc-muted); }
+html body .vsky-dd-item { border-radius: 8px; }
+html body .vsky-dd-item:hover { background: #f3f4f6; color: var(--vc-ink); }
+html body .vsky-dd-item.active { background: var(--vc-tint); color: var(--vc-brand); font-weight: 600; }
+html body .vsky-dd-dot { display: none; }
+
+/* ---- Page header: text on the canvas, not another box --------------------- */
+html body [class$='-subbar'] { background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 2px 0; }
+html body .breadcrumb { font-size: 13px; color: var(--vc-muted); }
+html body .breadcrumb strong { font-size: 18px; font-weight: 600; letter-spacing: 0; color: var(--vc-ink); }
+
+/* ---- One continuous sheet: sections are split by space, not by boxes ---------- */
+html body .card { border-color: var(--vc-line); border-radius: 12px; box-shadow: none; }
+html body .content-body .card:not(.card .card, .modal .card, [style*='background']) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin-bottom: 40px;
+}
+html body .content-body :is(.grid-2, .dash-grid-2) { gap: 40px; margin-bottom: 40px; }
+html body .content-body :is(.grid-2, .dash-grid-2) > .card.card.card.card { margin-bottom: 0; }
+html body .card-header { border-bottom: 0; padding-bottom: 0; margin-bottom: 14px; }
+html body .card-header:last-child { margin-bottom: 0; }
+html body .card-title { font-size: 17px; font-weight: 600; letter-spacing: 0; }
+
+/* ---- KPI: one strip of numbers with hairlines between ------------------------- */
+html body .content-body :is(.kpi-grid, .grid-4):has(> .kpi) { gap: 28px 0; margin-bottom: 40px; }
+html body :is(.kpi, .kpi-card, .vc-kpi-card)[class] {
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--vc-line);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 2px 20px;
+}
+html body :is(.kpi, .kpi-card, .vc-kpi-card)[class]:hover { transform: none; box-shadow: none; }
+html body button.kpi:hover .kpi-val { color: var(--vc-brand); }
+html body .kpi-icon { display: none; }
+html body :is(.kpi-label, .kpi-lbl, .vc-kpi-label) { font-size: 13px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--vc-muted); }
+html body :is(.kpi-val, .vc-kpi-val) { font-size: 28px; font-weight: 600; letter-spacing: 0; line-height: 1.3; font-variant-numeric: tabular-nums; }
+html body :is(.kpi-sub, .vc-kpi-sub) { font-size: 13px; font-weight: 400; color: var(--vc-muted); }
+html body .kpi.err > .kpi-val { color: #b42318; }
+html body :is(.kpi-sub, .vc-kpi-sub) { flex-wrap: wrap; gap: 4px 8px; }
+html body :is(.kpi, .kpi-card, .vc-kpi-card) :is(.badge, .pill, .kpi-chip, .kpi-sub > *) { white-space: nowrap; flex-shrink: 0; }
+
+/* ---- Buttons, badges, tabs, fields ---------------------------------------- */
+html body :is(.btn, .vc-btn) { border-radius: 8px; font-weight: 500; box-shadow: none; }
+html body :is(.btn, .vc-btn):hover { transform: none; }
+html body :is(.badge, .pill) { font-weight: 500; letter-spacing: 0; text-transform: none; }
+html body :is(.tab-btn, .vc-svb-chip, .vc-svb-chip-wrap) { font-weight: 500; }
+html body :where(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']), select, textarea) {
+  border-color: var(--vc-line-strong);
+  border-radius: 8px;
+}
+html body .filter-bar { background: transparent; border: 0; padding-left: 0; padding-right: 0; }
+
+/* ---- Tables: rows separated by one hairline, no grid, no zebra ------------- */
+html body :is(.table-wrap, .vc-table-wrap, .table-scroll, .table-responsive) { border: 0; border-radius: 0; }
+html body :is(.table-wrap, .vc-table-wrap, .table-scroll, .table-responsive) table thead th {
+  background: transparent;
+  color: var(--vc-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 1px solid var(--vc-line);
+}
+html body :is(.table-wrap, .vc-table-wrap, .table-scroll, .table-responsive) table tbody td {
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 1px solid #eef0f3;
+  font-size: 13.5px;
+}
+html body :is(.table-wrap, .vc-table-wrap, .table-scroll, .table-responsive) table tbody tr:last-child td { border-bottom: 0; }
+html body .vc-table tr:nth-child(even) td { background: transparent; }
+
+/* ---- Dialogs --------------------------------------------------------------- */
+html body :is(.modal, .vc-modal) { border: 0; border-radius: 14px; box-shadow: 0 24px 64px -12px rgba(17, 24, 39, 0.32); }
+html body .modal-head { background: #fff; border-bottom-color: #eef0f3; }
+html body .modal-foot { background: #fff; border-top-color: #eef0f3; }
+
+/* ---- Workflow map: a grid that never overlaps or cuts text ------------------ */
+html body .vc-wf-card { background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0; margin-bottom: 40px; }
+html body .vc-wf-eyebrow { font-size: 17px; font-weight: 600; letter-spacing: 0; color: var(--vc-ink); margin-bottom: 0; }
+html body .vc-wf-dot { display: none; }
+html body .vc-wf-subtitle { font-size: 13px; color: var(--vc-muted); }
+html body .vc-wf-header-actions { flex-wrap: nowrap; }
+html body .vc-wf-role-select { width: auto; max-width: 200px; font-weight: 500; color: #3f4856; }
+html body .vc-wf-toggle-btn { height: 30px; padding: 0 10px; border-color: var(--vc-line-strong); border-radius: 8px; font-weight: 500; white-space: nowrap; }
+html body .vc-wf-line { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(118px, 1fr); margin: 6px 0 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: thin; }
+html body .vc-wf-line-item { position: relative; min-width: 0; }
+html body .vc-wf-line-item:not(:last-child)::after { content: ''; position: absolute; top: 21px; left: 40px; right: 2px; height: 2px; background: var(--vc-line); }
+html body .vc-wf-line-item.done::after { background: #9fd3b6; }
+html body .vc-wf-chain-node { display: block; position: relative; width: 100%; min-width: 0; max-width: none; padding: 8px 12px 8px 4px; border: 0; border-radius: 8px; background: transparent; color: #3f4856; text-align: left; box-shadow: none; }
+html body .vc-wf-chain-node:hover { background: transparent; color: var(--vc-brand); }
+html body .vc-wf-chain-no { width: 28px; height: 28px; margin-bottom: 8px; border-radius: 50%; background: #eef1f0; color: #3f4856; font-size: 13px; font-weight: 600; }
+html body .vc-wf-line-item.done .vc-wf-chain-no { background: #dff3e8; color: var(--vc-brand); }
+html body .vc-wf-line-item.shown .vc-wf-chain-no { background: var(--vc-brand); color: #fff; }
+html body .vc-wf-chain-title { display: block; font-size: 13px; font-weight: 500; line-height: 1.4; white-space: normal; overflow: visible; }
+html body .vc-wf-line-item.shown .vc-wf-chain-title { color: var(--vc-ink); font-weight: 600; }
+html body .vc-wf-chain-badge { position: absolute; top: 4px; left: 24px; z-index: 1; padding: 0 6px; background: #fdeecb; color: #7a4a06; font-size: 11.5px; font-weight: 600; box-shadow: 0 0 0 2px var(--vc-canvas); }
+html body .vc-wf-detail { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; margin-top: 10px; padding: 0 4px; animation: vc-fade 0.25s ease; }
+html body .vc-wf-chain-sub { margin: 0; flex: 1 1 340px; font-size: 13.5px; line-height: 1.5; white-space: normal; opacity: 1; color: var(--vc-muted); }
+html body .vc-wf-branch-row { display: flex; flex-flow: row wrap; align-items: center; gap: 4px 18px; padding: 0; }
+html body :is(.vc-wf-branch-pill, .vc-wf-open) { padding: 6px 0; border: 0; background: transparent; font: inherit; font-size: 13px; font-weight: 500; text-align: left; white-space: normal; cursor: pointer; }
+html body :is(.vc-wf-branch-pill, .vc-wf-open):hover { text-decoration: underline; text-underline-offset: 3px; }
+html body .vc-wf-branch-pill.is-pass { background: transparent; color: #3f4856; }
+html body .vc-wf-branch-pill.is-fail { background: transparent; color: #b42318; }
+html body .vc-wf-open { color: var(--vc-brand); font-weight: 600; }
+
+/* ---- One motion rhythm -------------------------------------------------------- */
+html body :is(button, a, input, select, textarea, tr, .kpi-val) { transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, opacity 0.2s ease; }
+html body .content-body > * { animation: vc-fade 0.3s ease; }
+@keyframes vc-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  html body :is(.content-body > *, .vc-wf-detail) { animation: none; }
+}
