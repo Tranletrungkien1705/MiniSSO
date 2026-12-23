@@ -202,6 +202,4 @@ html body .vc-wf-open { color: var(--vc-brand); font-weight: 600; }
 html body :is(button, a, input, select, textarea, tr, .kpi-val) { transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, opacity 0.2s ease; }
 html body .content-body > * { animation: vc-fade 0.3s ease; }
 @keyframes vc-fade { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) {
-  html body :is(.content-body > *, .vc-wf-detail) { animation: none; }
-}
+

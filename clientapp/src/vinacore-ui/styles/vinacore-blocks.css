@@ -1137,10 +1137,4 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .vc-bulk-host,
-  .vc-diff-drawer,
-  .vc-skel-line {
-    animation: none !important;
-  }
-}
+

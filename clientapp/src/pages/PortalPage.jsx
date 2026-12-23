@@ -57,7 +57,6 @@ const PORTAL_CSS = `
 .vp-card-actions .open { min-width: 120px; }
 .vp-cat-tag { max-width: 100%; }
 .vp-status { max-width: 60%; white-space: normal; }
-@media (prefers-reduced-motion: reduce) { .vp-card, .vp-btn { transition: none; } }
 .vp-header {
   background: #ffffff;
   border-bottom: 1px solid #e2e8f0;
@@ -143,7 +142,6 @@ const PORTAL_CSS = `
 .vp-status.waking .dot { background: #f59e0b; animation: vp-pulse 1.2s ease-in-out infinite; }
 .vp-status.fail .dot { background: #dc2626; }
 @keyframes vp-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .vp-card:hover { transform: none; } .vp-status .dot { animation: none !important; } }
 .vp-card.highlight { border-color: #00703c; background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%); }
 .vp-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .vp-app-name { font-size: 15px; font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; color: #0f172a; }

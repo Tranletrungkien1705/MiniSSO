@@ -1,9 +1,7 @@
 // VinaMotion: hand-written motion layer, no dependency.
 // One shared frame loop drives everything that follows the mouse; it only writes transform/opacity
-// and sleeps when nothing moves. html[data-vm]: on | soft (OS asks for less motion: no 3D tilt) | off (user switch).
+// and sleeps when nothing moves. html[data-vm]: on | off (user switch).
 import React, { useEffect, useRef, useState } from 'react';
-import { useVinaI18n } from '../i18n/VinaI18nProvider.jsx';
-import { getEffectsConfig, setEffectsConfig, subscribeEffectsConfig } from './vinaEffectsStore.js';
 import './vinaMotion.css';
 
 const level = () => document.documentElement.getAttribute('data-vm');
@@ -11,6 +9,7 @@ const enabled = () => level() !== 'off';
 const isFlat = () => level() !== 'on' || document.documentElement.hasAttribute('data-vm-lite');
 const mouse = { x: 0, y: 0, at: 0, target: null };
 const parts = new Set();
+let magnet = null;
 let raf = 0;
 let last = 0;
 let pace = 0;
@@ -20,7 +19,7 @@ let seen = 0;
 function frame(now) {
   const gap = now - last;
   const dt = Math.min(3, Math.max(0.2, gap / 16.7));
-  // a machine that keeps missing frames loses the decoration, not the needle, ring or text
+  // a machine that keeps missing frames loses the decoration, not the needle or text
   seen += 1;
   pace += (Math.min(gap, 50) - pace) / Math.min(seen, 50); // average frame time; capped so one hiccup (page load, hidden tab) does not count as a slow machine
   if (seen > 60) best = Math.min(best * 1.0002, pace); // what this screen can do: a 30Hz remote desktop is steady, not weak
@@ -53,6 +52,11 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse') return;
     mouse.x = e.clientX; mouse.y = e.clientY; mouse.at = performance.now(); mouse.target = e.target;
+    // [data-magnet] buttons lean towards the mouse; .vm-shine eases the move
+    const hot = enabled() ? e.target?.closest?.('[data-magnet]') : null;
+    if (magnet && magnet !== hot) magnet.style.translate = '';
+    magnet = hot;
+    if (hot) { const r = hot.getBoundingClientRect(); hot.style.translate = `${(e.clientX - r.left - r.width / 2) * 0.14}px ${(e.clientY - r.top - r.height / 2) * 0.2}px`; }
     wake();
   }, { passive: true });
 }
@@ -79,51 +83,6 @@ function usePart(ref, part) {
     attr.observe(document.documentElement, { attributes: true, attributeFilter: ['data-vm'] });
     return () => { seen.disconnect(); attr.disconnect(); parts.delete(run); };
   }, [ref]);
-}
-
-/** Soft ring that trails the mouse, opens up over links and pulls [data-magnet] buttons slightly. */
-export function VinaCursor() {
-  const ref = useRef(null);
-  const s = useRef({ x: 0, y: 0, k: 1, magnet: null });
-  usePart(ref, (now, dt) => {
-    const c = s.current;
-    const el = ref.current;
-    if (!el || !mouse.at) return false;
-    if (!c.on) { c.on = true; c.x = mouse.x; c.y = mouse.y; el.style.opacity = '1'; }
-    const hot = mouse.target?.closest?.('a, button, [role="button"], summary');
-    const e = ease(0.2, dt);
-    const k = hot ? 1.7 : 1;
-    c.x += (mouse.x - c.x) * e; c.y += (mouse.y - c.y) * e; c.k += (k - c.k) * e;
-    el.style.transform = `translate3d(${c.x}px, ${c.y}px, 0) scale(${c.k})`;
-
-    const magnet = hot?.closest('[data-magnet]') || null;
-    if (c.magnet && c.magnet !== magnet) c.magnet.style.translate = '';
-    c.magnet = magnet;
-    if (magnet) {
-      const r = magnet.getBoundingClientRect();
-      magnet.style.translate = `${(mouse.x - r.left - r.width / 2) * 0.14}px ${(mouse.y - r.top - r.height / 2) * 0.2}px`;
-    }
-    return Math.abs(mouse.x - c.x) + Math.abs(mouse.y - c.y) > 0.2 || Math.abs(k - c.k) > 0.01;
-  });
-  return <><div ref={ref} className="vm-cursor" aria-hidden="true" /><AskFullMotion /></>;
-}
-
-const ASKED = 'vc_motion_asked';
-/** Remote Desktop reports "less motion" for everybody, so offer the full effects instead of silently dropping them. */
-function AskFullMotion() {
-  const { t } = useVinaI18n();
-  const [cfg, setCfg] = useState(getEffectsConfig);
-  const [asked, setAsked] = useState(() => { try { return localStorage.getItem(ASKED) === '1'; } catch { return false; } });
-  useEffect(() => subscribeEffectsConfig(setCfg), []);
-  if (asked || !cfg.microEnabled || !cfg.reducedMotion) return null;
-  const done = () => { setAsked(true); try { localStorage.setItem(ASKED, '1'); } catch { /* private mode: ask again next time */ } };
-  return (
-    <div className="vm-ask" role="group" aria-label={t('effects.ask', 'Windows đang giảm chuyển động')}>
-      <span>{t('effects.ask', 'Windows đang giảm chuyển động')}</span>
-      <button type="button" className="vm-ask-yes" onClick={() => { done(); setEffectsConfig({ microEnabled: true }); }}>{t('effects.ask_yes', 'Bật đủ hiệu ứng')}</button>
-      <button type="button" onClick={done}>{t('effects.ask_no', 'Để vậy')}</button>
-    </div>
-  );
 }
 
 /** Drifting colour behind the content plus a dot grid that lights up around the mouse. Parent needs position: relative. */

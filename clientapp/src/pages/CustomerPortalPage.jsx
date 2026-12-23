@@ -143,7 +143,6 @@ const CUSTOMER_CSS = `
 .cp-footer-inner { max-width: 1220px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
 .cp-footer a { color: var(--cp-brand); text-decoration: none; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
 .cp-toast { position: fixed; bottom: 20px; right: 20px; background: #0f172a; color: #fff; padding: 12px 16px; border-radius: 10px; font-size: 13px; z-index: 70; max-width: calc(100vw - 40px); }
-@media (prefers-reduced-motion: reduce) { .cp-card, .cp-top-btn, .cp-btn { transition: none; } .cp-card:hover { transform: none; } }
 `
 
 export default function CustomerPortalPage({ authUser = null }) {

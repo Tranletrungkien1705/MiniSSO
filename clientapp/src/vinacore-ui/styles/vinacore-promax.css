@@ -154,9 +154,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 768px), (pointer: coarse) {
   .vc-tb-btn, .vc-btn, button.primary, button.btn { min-height: 44px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
-}
+
 
 /* Clickable Avatar & Reusable Image Lightbox */
 .vc-media-avatar-wrap {

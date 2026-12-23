@@ -336,15 +336,4 @@ html[data-vc-micro="on"] .vefx-border-beam {
   color: #ffffff;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .vc-kpi-card.is-active,
-  .vefx-border-beam {
-    animation: none !important;
-  }
-  .vc-kpi-card::after,
-  .kpi-card::after,
-  .vp-kpi::after,
-  .vefx-spotlight::after {
-    display: none !important;
-  }
-}
+

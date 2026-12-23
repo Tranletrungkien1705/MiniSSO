@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, Eye, EyeOff, KeyRound, Loader2, Lock, LogIn, Mail, ShieldCheck, Fingerprint, X, Car, FileSignature, Headphones, Receipt, ShoppingBag, Warehouse } from 'lucide-react'
 import { authApi } from '../api'
 import { Flash } from '../components/Ui'
-import { VinaLanguageSwitcher, VinaCursor, VinaFlowBackground, VinaTilt, useVinaI18n, detectCurrentVinaAppSlug, lazyPrewarmRenderApp } from '../vinacore-ui/index.js'
+import { VinaLanguageSwitcher, VinaFlowBackground, VinaTilt, useVinaI18n, detectCurrentVinaAppSlug, lazyPrewarmRenderApp } from '../vinacore-ui/index.js'
 
 const SAVED_EMAIL_KEY = 'minisso_remember_email'
 
@@ -104,7 +104,6 @@ export function AuthBrandPanel({ name = '', state = 'waiting' }) {
   return (
     <>
       <VinaFlowBackground />
-      <VinaCursor />
       <aside className="as-brand">
         <div className="as-logo"><span className="as-logo-ic"><ShieldCheck size={24} /></span>MiniSSO</div>
         <div className="as-hero">

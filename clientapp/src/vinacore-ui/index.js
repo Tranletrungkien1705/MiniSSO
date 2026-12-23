@@ -68,7 +68,7 @@ export { VinaAvatar, VinaImageUploader, VinaImageLightbox } from './components/V
 export { VinaI18nProvider, useVinaI18n, VinaLanguageSwitcher } from './i18n/VinaI18nProvider.jsx';
 export { useDraftState } from './hooks/useDraftState.js';
 export { VinaSecureShadowHost } from './components/VinaSecureShadowHost.jsx';
-export { VinaCursor, VinaFlowBackground, VinaCompass, VinaTilt, VinaMarquee } from './effects/VinaMotion.jsx';
+export { VinaFlowBackground, VinaCompass, VinaTilt, VinaMarquee } from './effects/VinaMotion.jsx';
 export { VinaWorkflowMap } from './components/VinaWorkflowMap.jsx';
 export { VinaSkyTopbar } from './components/VinaSkyTopbar.jsx';
 export {

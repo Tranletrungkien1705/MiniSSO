@@ -45,11 +45,8 @@ function readInitialState() {
   } catch {
     // Ignore storage restriction
   }
-  const osReduced = Boolean(
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)')?.matches
-  );
-  return { preset, microEnabled, reducedMotion: osReduced && !userOverride, osReducedMotion: osReduced, userOverride };
+  // The owner wants motion on for everyone: Remote Desktop reports "less motion" for every user. The switch in the effects panel still turns it off.
+  return { preset, microEnabled, reducedMotion: false, osReducedMotion: false, userOverride };
 }
 
 function getSingletonStore() {
@@ -76,8 +73,7 @@ function syncDomAttributes(state) {
   if (!root) return;
   const activePreset = (state.reducedMotion && !state.userOverride) ? 'clean' : state.preset;
   root.setAttribute('data-vc-effect', activePreset);
-  // VinaMotion level. soft = the OS asks for less motion (Remote Desktop always does): pointer effects and slow drift stay, 3D tilt and scroll motion go.
-  root.setAttribute('data-vm', !state.microEnabled ? 'off' : state.reducedMotion && !state.userOverride ? 'soft' : 'on');
+  root.setAttribute('data-vm', state.microEnabled ? 'on' : 'off');
   root.setAttribute('data-vc-micro', state.microEnabled && (!state.reducedMotion || state.userOverride) ? 'on' : 'off');
 }
 
@@ -128,7 +124,7 @@ export function subscribeEffectsConfig(listener) {
 
 /**
  * Installs throttled Tier-1 Spotlight pointer tracker for KPI & action cards
- * and listens to OS prefers-reduced-motion changes. Idempotent across apps.
+ * Idempotent across apps.
  */
 export function installVinaEffectsRuntime() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
@@ -136,13 +132,6 @@ export function installVinaEffectsRuntime() {
   syncDomAttributes(store.state);
   if (store.installed) return;
   store.installed = true;
-
-  try {
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onMqChange = (ev) => setEffectsConfig({ reducedMotion: Boolean(ev.matches) });
-    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onMqChange);
-    else if (typeof mq.addListener === 'function') mq.addListener(onMqChange);
-  } catch {}
 
   let activeCard = null;
   let rafId = 0;

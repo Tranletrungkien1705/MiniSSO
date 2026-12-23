@@ -303,28 +303,4 @@ header.app-header {
 /* ----------------------------------------------------------------------------
  * Accessibility: Respect prefers-reduced-motion strictly
  * ---------------------------------------------------------------------------- */
-@media (prefers-reduced-motion: reduce) {
-  .vc-route-enter,
-  .vsky-dropdown,
-  .vc-pop,
-  .vc-skeleton::after,
-  .vc-skeleton-line::after,
-  .vc-skeleton-card::after {
-    animation: none !important;
-  }
-  .vc-top-progress-bar,
-  .vc-btn,
-  .vc-tb-btn,
-  .vsky-nav-tab,
-  .vsky-dd-item,
-  .vc-card,
-  .card {
-    transition-duration: 0.01ms !important;
-  }
-  .vc-btn:active,
-  .vc-tb-btn:active,
-  .vsky-nav-tab:active,
-  .vsky-dd-item:active {
-    transform: none !important;
-  }
-}
+

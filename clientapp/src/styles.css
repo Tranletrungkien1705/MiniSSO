@@ -381,7 +381,7 @@ input:focus, select:focus, textarea:focus { box-shadow: var(--ring); }
 
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 .spin { animation: spin 0.9s linear infinite; }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+
 
 /* ═══ UI/UX Pro Max — Commercial Enterprise SaaS (brand #00703c · Be Vietnam Pro) ═══ */
 :root {
