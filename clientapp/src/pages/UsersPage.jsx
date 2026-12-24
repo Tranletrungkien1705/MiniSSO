@@ -5,15 +5,16 @@ import { api } from '../api'
 import { VinaAvatar, useVinaI18n } from '../vinacore-ui/index.js'
 import { ExportToolbarButtons, Field, Flash, Modal, Pagination, fmtDateTime } from '../components/Ui'
 
-const BRAND = '#00703c'
+const BRAND = '#04654c'
 
 const cardStyle = { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, boxShadow: '0 1px 2px rgba(16,24,40,.04)' }
 const iconBtn = { display: 'inline-flex', alignItems: 'center', gap: 4 }
 
 function StatusPill({ label, tone }) {
   const tones = {
-    success: { bg: '#e6f4ec', fg: '#00703c', dot: '#00703c' },
+    success: { bg: '#e6f4ec', fg: '#04654c', dot: '#04654c' },
     danger: { bg: '#fdecec', fg: '#b42318', dot: '#d92d20' },
+    warn: { bg: '#fef3c7', fg: '#92400e', dot: '#d97706' },
     muted: { bg: '#f2f4f7', fg: '#475467', dot: '#98a2b3' }
   }
   const c = tones[tone] || tones.muted
@@ -136,6 +137,8 @@ export default function UsersPage({ onExport, exporting, currentUserEmail = '' }
           <option value="active">{t('users.filter_active', 'Đang hoạt động')}</option>
           <option value="inactive">{t('users.filter_inactive', 'Đã khóa')}</option>
           <option value="locked">{t('users.filter_locked', 'Khóa Brute-force')}</option>
+          <option value="pending">{t('users.filter_pending', 'Chờ gán công ty')}</option>
+          <option value="selfreg">{t('users.filter_selfreg', 'Tự đăng ký, còn ở VinaCore')}</option>
         </select>
         <select value={networkId} onChange={(e) => { setNetworkId(e.target.value); setPage(1) }} style={{ width: 'auto', minWidth: 190 }}>
           <option value="">{t('users.filter_all_networks', 'Tất cả Mạng lưới')}</option>
@@ -201,7 +204,7 @@ export default function UsersPage({ onExport, exporting, currentUserEmail = '' }
                       ) : (u.orgUnitName || '—')}
                     </td>
                     <td className="muted" style={{ fontSize: 12.5 }}>{fmtDateTime(u.lastLoginAt)}</td>
-                    <td><StatusPill label={st.label} tone={st.tone} /></td>
+                    <td><StatusPill label={st.label} tone={st.tone} />{u.pendingAccess && <> <StatusPill label={t('users.pending', 'Chờ gán công ty')} tone="warn" /></>}</td>
                     <td className="right">
                       {canManage ? <div className="actions-cell">
                         <Link to={`/users/${u.id}`} className="btn gray sm" style={iconBtn}><Eye size={13} />{t('users.act_detail', 'Xem chi tiết')}</Link>

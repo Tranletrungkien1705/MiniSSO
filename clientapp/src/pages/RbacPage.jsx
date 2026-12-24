@@ -4,7 +4,7 @@ import { api } from '../api'
 import { Flash, RowDetail, dblRow } from '../components/Ui'
 import { useVinaI18n } from '../vinacore-ui/index.js'
 
-const BADGE_BOX = { width: 40, height: 40, borderRadius: 10, background: '#e6f4ec', color: '#00703c', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }
+const BADGE_BOX = { width: 40, height: 40, borderRadius: 10, background: '#e6f4ec', color: '#04654c', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }
 const KPI_GRID = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, margin: '4px 0 16px' }
 const KPI_CARD = { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '14px 16px', display: 'flex', gap: 12, alignItems: 'center' }
 

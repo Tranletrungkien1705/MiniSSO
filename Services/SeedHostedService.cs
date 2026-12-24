@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using MiniSSO.Data;
 
 namespace MiniSSO.Services;
@@ -16,6 +17,7 @@ public sealed class SeedHostedService(IServiceScopeFactory scopeFactory, ILogger
         {
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await using var startupLock = await VinaCore.Core.Data.VinaSafeMigrator.LockStartupAsync(db.Database.GetConnectionString() ?? string.Empty, "minisso", stoppingToken);
             await Seeder.SeedAsync(db, stoppingToken);
             var keys = scope.ServiceProvider.GetRequiredService<SigningKeyStore>();
             await keys.EnsureLoadedAsync(db, stoppingToken);

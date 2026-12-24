@@ -10,21 +10,21 @@ const CSS = `
 .consent-top{display:flex;justify-content:flex-end}
 .consent-center{flex:1;display:flex;align-items:center;justify-content:center}
 .consent-card{width:100%;max-width:480px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;box-shadow:0 14px 40px rgba(6,78,59,.1);overflow:hidden}
-.consent-head{background:linear-gradient(135deg,#00703c,#064e3b);color:#fff;padding:18px 24px;display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px}
+.consent-head{background:linear-gradient(135deg,#04654c,#064e3b);color:#fff;padding:18px 24px;display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px}
 .consent-body{padding:24px}
 .consent-app{display:flex;align-items:center;gap:14px;margin-bottom:16px}
-.consent-app-ic{width:48px;height:48px;border-radius:12px;background:#ecfdf5;color:#00703c;display:grid;place-items:center;flex:none}
+.consent-app-ic{width:48px;height:48px;border-radius:12px;background:#e9f5f0;color:#04654c;display:grid;place-items:center;flex:none}
 .consent-app h2{margin:0;font-size:19px;color:#0f172a}
 .consent-app p{margin:2px 0 0;font-size:13.5px;color:#64748b;word-break:break-all}
 .consent-scopes{border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc;padding:14px 16px}
 .consent-scopes h3{margin:0 0 10px;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:#64748b}
 .consent-scope{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid #e8edf3;font-size:13.5px;color:#334155}
 .consent-scope:first-of-type{border-top:none}
-.consent-scope svg{flex:none;color:#00703c;margin-top:1px}
+.consent-scope svg{flex:none;color:#04654c;margin-top:1px}
 .consent-actions{display:flex;gap:10px;margin-top:20px}
 .consent-actions button{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;padding:11px 14px;border-radius:10px;font-weight:700;font-size:14.5px;cursor:pointer}
 .consent-actions button:disabled{opacity:.6;cursor:not-allowed}
-.consent-allow{flex:1.4!important;border:none;background:#00703c;color:#fff}
+.consent-allow{flex:1.4!important;border:none;background:#04654c;color:#fff}
 .consent-allow:hover:not(:disabled){background:#005c32}
 .consent-deny{border:1px solid #cbd5e1;background:#fff;color:#475569}
 .consent-deny:hover:not(:disabled){background:#f1f5f9}

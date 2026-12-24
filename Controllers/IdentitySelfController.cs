@@ -284,6 +284,7 @@ public class IdentitySelfController(AppDbContext db, AuthService auth, AuditServ
     {
         var user = await ResolveUserAsync();
         if (user == null) return Unauthorized();
+        if (user.IsPendingTenant) return StatusCode(403, new { error = "Tài khoản đang chờ quản trị gán tổ chức nên chưa tạo được khóa truy cập.", errorCode = "ACCOUNT_PENDING" });
         if (string.IsNullOrWhiteSpace(req?.TokenName))
             return BadRequest(new { error = "Vui lòng nhập tên gợi nhớ cho Personal API Token." });
 

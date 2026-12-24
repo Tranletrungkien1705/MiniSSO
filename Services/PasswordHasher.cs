@@ -15,6 +15,14 @@ public static class PasswordHasher
     public static string Normalize(string? password) =>
         (password ?? string.Empty).Trim().Normalize(System.Text.NormalizationForm.FormC);
 
+    /// <summary>Mật khẩu mẫu của Seeder nằm công khai trong mã nguồn; sso-hot.mjs giữ cùng danh sách.</summary>
+    private static readonly HashSet<string> Samples = ["Admin@123", "Sales@123", "Dealer@123", "Staff@123"];
+
+    public const string SampleRejected = "Đây là mật khẩu mẫu đã công khai. Hãy chọn mật khẩu khác.";
+
+    /// <summary>Ở Production không ai được dùng mật khẩu mẫu, kể cả tài khoản đã có sẵn.</summary>
+    public static bool IsBlockedSample(string? password) => FleetHosts.IsProduction && Samples.Contains(Normalize(password));
+
     public static string Hash(string password)
     {
         var norm = Normalize(password);

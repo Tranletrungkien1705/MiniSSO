@@ -88,6 +88,11 @@ builder.Services.AddAuthentication(options =>
     o.SlidingExpiration = true;
     o.Events = new CookieAuthenticationEvents
     {
+        OnValidatePrincipal = async ctx =>
+        {
+            var db = ctx.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+            if (await AuthService.SyncPrincipalAsync(db, ctx.Principal) != null) ctx.RejectPrincipal();
+        },
         OnRedirectToLogin = ctx =>
         {
             if (ctx.Request.Path.StartsWithSegments("/api"))
@@ -113,21 +118,7 @@ builder.Services.AddFleetObs();
 builder.Services.AddCors(o =>
 {
     o.AddPolicy("RenderFleet", p => p
-        .SetIsOriginAllowed(origin =>
-        {
-            if (string.IsNullOrWhiteSpace(origin)) return false;
-            if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
-            var host = u.Host.ToLowerInvariant();
-            if (host is "localhost" or "127.0.0.1") return true;
-            if (host.EndsWith(".onrender.com") || host.EndsWith(".pages.dev") || host.EndsWith(".github.io") || host.EndsWith(".vercel.app")) return true;
-            var extra = Environment.GetEnvironmentVariable("CORS_ORIGINS");
-            if (!string.IsNullOrWhiteSpace(extra))
-            {
-                foreach (var item in extra.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                    if (string.Equals(item, origin, StringComparison.OrdinalIgnoreCase)) return true;
-            }
-            return false;
-        })
+        .SetIsOriginAllowed(origin => Uri.TryCreate(origin, UriKind.Absolute, out var u) && FleetHosts.IsTrusted(u))
         .AllowAnyHeader()
         .AllowAnyMethod()
         .AllowCredentials());
@@ -329,7 +320,7 @@ async Task<IResult> HandleUserInfo(HttpRequest r, AppDbContext db, SigningKeySto
         if (Guid.TryParse(patSub, out var patUid))
         {
             var pu = await db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == patUid && x.IsActive);
-            if (pu == null) return Results.Unauthorized();
+            if (pu == null || pu.IsPendingTenant) return Results.Unauthorized();
             var pPic = TokenService.ResolvePictureUrl(pu.AvatarUrl, issuer);
             return Results.Ok(new { sub = pu.Id, email = pu.Email, name = pu.FullName, picture = pPic, avatarUrl = pPic, roles = pu.RoleList, tenant = pu.Tenant });
         }
@@ -359,7 +350,7 @@ async Task<IResult> HandleUserInfo(HttpRequest r, AppDbContext db, SigningKeySto
         if (!Guid.TryParse(sub, out var uid))
             return Results.Ok(new { sub, name = result.FindFirst("name")?.Value });
         var u = await db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == uid && x.IsActive);
-        if (u == null) return Results.Unauthorized();
+        if (u == null || u.IsPendingTenant) return Results.Unauthorized();
         var picture = TokenService.ResolvePictureUrl(u.AvatarUrl, issuer);
         return Results.Ok(new
         {
@@ -403,7 +394,7 @@ internal sealed class ConfigureJwtBearerOptions(SigningKeyStore keyStore) : ICon
             ClockSkew = TimeSpan.FromSeconds(60),
             NameClaimType = "email",
             RoleClaimType = "role",
-            IssuerSigningKeyResolver = (_, _, _, _) => new[] { keyStore.GetSecurityKey() }
+            IssuerSigningKeyResolver = (_, _, _, _) => [keyStore.GetSecurityKey(), keyStore.SelfKey]
         };
         options.Events = new JwtBearerEvents
         {
@@ -433,19 +424,9 @@ internal sealed class ConfigureJwtBearerOptions(SigningKeyStore keyStore) : ICon
                     return;
                 }
 
-                var sub = ctx.Principal?.FindFirst("sub")?.Value;
-                if (Guid.TryParse(sub, out var uid) && uid != Guid.Empty)
-                {
-                    var db = ctx.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-                    var active = await db.Users.AsNoTracking().AnyAsync(u => u.Id == uid && u.IsActive);
-                    if (!active) { ctx.Fail("user_inactive"); return; }
-                    var sidStr = ctx.Principal?.FindFirst("sid")?.Value;
-                    if (Guid.TryParse(sidStr, out var sidGuid) && sidGuid != Guid.Empty)
-                    {
-                        var sessOk = await db.UserSessions.AsNoTracking().AnyAsync(s => s.Id == sidGuid && s.IsActive && s.ExpiresAt > DateTime.UtcNow);
-                        if (!sessOk) { ctx.Fail("session_revoked"); return; }
-                    }
-                }
+                var db = ctx.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                var reject = await AuthService.SyncPrincipalAsync(db, ctx.Principal);
+                if (reject != null) ctx.Fail(reject);
             }
         };
     }

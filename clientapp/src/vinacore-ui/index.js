@@ -65,6 +65,12 @@ export {
   openVinaMediaZoom
 } from './components/VinaTopbarHub.jsx';
 export { VinaAvatar, VinaImageUploader, VinaImageLightbox } from './components/VinaImageUploader.jsx';
+export {
+  IMAGE_ACCEPT,
+  MEDIA_ACCEPT,
+  uploadVinaMedia,
+  deleteVinaMedia,
+} from './media/vinaMedia.js';
 export { VinaI18nProvider, useVinaI18n, VinaLanguageSwitcher } from './i18n/VinaI18nProvider.jsx';
 export { useDraftState } from './hooks/useDraftState.js';
 export { VinaSecureShadowHost } from './components/VinaSecureShadowHost.jsx';

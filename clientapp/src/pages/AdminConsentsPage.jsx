@@ -40,7 +40,7 @@ export default function AdminConsentsPage({ onExport, exporting }) {
     <>
       <div className="toolbar">
         <h1 style={{ margin: 0, flex: 1, ...iconRow }}>
-          <ScrollText size={24} color="#00703c" /> {tr('consent.title', 'Nhật ký Đồng thuận NĐ 13/2023/NĐ-CP', 'Consent Log (Decree 13/2023/ND-CP)')}
+          <ScrollText size={24} color="#04654c" /> {tr('consent.title', 'Nhật ký Đồng thuận NĐ 13/2023/NĐ-CP', 'Consent Log (Decree 13/2023/ND-CP)')}
         </h1>
         <ExportToolbarButtons exporting={exporting} onExport={onExport} />
       </div>

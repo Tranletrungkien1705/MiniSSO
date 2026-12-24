@@ -12,7 +12,7 @@ export const AUTH_SPLIT_CSS = `
 .auth-split .vm-flow{z-index:-1}
 .auth-split .as-brand{display:flex;flex-direction:column;padding:32px clamp(28px,5vw,80px)}
 .auth-split .as-logo{display:flex;align-items:center;gap:12px;font-size:22px;font-weight:700}
-.auth-split .as-logo-ic{width:42px;height:42px;border-radius:12px;background:#00703c;color:#fff;display:grid;place-items:center}
+.auth-split .as-logo-ic{width:42px;height:42px;border-radius:12px;background:#04654c;color:#fff;display:grid;place-items:center}
 .auth-split .as-hero{flex:1;display:flex;flex-direction:column;justify-content:center;gap:clamp(20px,4vh,44px);padding:24px 0}
 .auth-split .as-tag{margin:0;font-size:clamp(28px,2.55vw,46px);line-height:1.25;font-weight:700;white-space:pre-line}
 .auth-split .as-feats{display:flex;flex-wrap:wrap;gap:10px 28px;margin:0;padding:0;list-style:none;font-size:15px;color:#38554a}
@@ -49,14 +49,14 @@ html[data-vm]:not([data-vm="off"]) .auth-split [data-state=busy] .as-finger::aft
 .auth-split .as-inp>svg.lead{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:#5b7a6e;pointer-events:none}
 .auth-split .as-inp input{width:100%;box-sizing:border-box;height:48px;padding:0 46px 0 42px;border:1px solid #8fada1;border-radius:12px;font-size:16px;background:#fff;color:#0b3b25;margin:0;transition:border-color .2s,box-shadow .2s}
 .auth-split .as-inp input::placeholder{color:#64786f}
-.auth-split .as-inp input:focus{outline:none;border-color:#00703c;box-shadow:0 0 0 3px rgba(0,112,60,.22)}
+.auth-split .as-inp input:focus{outline:none;border-color:#04654c;box-shadow:0 0 0 3px rgba(4,101,76,.22)}
 .auth-split .as-inp input.invalid{border-color:#dc2626}
 .auth-split .as-icbtn{position:absolute;right:4px;top:4px;width:40px;height:40px;border:none;background:transparent;color:#4b675c;cursor:pointer;padding:0;display:grid;place-items:center;border-radius:9px}
-.auth-split .as-icbtn:hover{color:#00703c;background:#eaf5ef}
+.auth-split .as-icbtn:hover{color:#04654c;background:#eaf5ef}
 .auth-split .as-err{display:flex;gap:6px;align-items:center;font-size:14px;color:#b91c1c;margin-top:6px}
 .auth-split .as-warn{display:flex;gap:6px;align-items:center;font-size:14px;color:#92400e;margin-top:6px}
 .auth-split .as-check{display:flex;gap:10px;align-items:center;margin:2px 0 22px;font-size:14.5px;font-weight:400;color:#24443a;cursor:pointer}
-.auth-split .as-submit{width:100%;min-height:50px;display:flex;align-items:center;justify-content:center;gap:9px;padding:0 18px;border:none;border-radius:12px;background:#00703c;color:#fff;font-weight:600;font-size:16px;cursor:pointer;transition:background-color .2s,translate .35s cubic-bezier(.2,.8,.3,1)}
+.auth-split .as-submit{width:100%;min-height:50px;display:flex;align-items:center;justify-content:center;gap:9px;padding:0 18px;border:none;border-radius:12px;background:#04654c;color:#fff;font-weight:600;font-size:16px;cursor:pointer;transition:background-color .2s,translate .35s cubic-bezier(.2,.8,.3,1)}
 .auth-split .as-submit:hover:not(:disabled){background:#005c32}
 .auth-split .as-submit:disabled{opacity:.6;cursor:not-allowed}
 .auth-split .as-ghost{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 18px;border:1px solid #8fada1;border-radius:12px;background:#fff;color:#24443a;font-weight:500;font-size:15px;white-space:nowrap;cursor:pointer}
@@ -64,7 +64,7 @@ html[data-vm]:not([data-vm="off"]) .auth-split [data-state=busy] .as-finger::aft
 .auth-split .as-spin{animation:as-spin 1s linear infinite}
 @keyframes as-spin{to{transform:rotate(360deg)}}
 .auth-split .as-new{margin:22px 0 0;font-size:15px;color:#45564f}
-.auth-split .as-new a,.auth-split .as-links a{color:#00703c;font-weight:600;text-decoration:none}
+.auth-split .as-new a,.auth-split .as-links a{color:#04654c;font-weight:600;text-decoration:none}
 .auth-split .as-new a:hover,.auth-split .as-links a:hover{text-decoration:underline}
 .auth-split .as-links{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px 28px;font-size:15px}
 .auth-split .as-links a{padding:6px 0}
@@ -235,6 +235,10 @@ export default function LoginPage({ onLoggedIn, authState }) {
     }
 
     if (onLoggedIn) onLoggedIn(resData.user)
+    if (resData.user?.pendingAccess) { // chưa được gán tổ chức: không quay lại app gọi đăng nhập, tránh vòng lặp
+      navigate('/portal', { replace: true })
+      return
+    }
     if (returnUrl.startsWith('/oauth/')) {
       window.location.assign(returnUrl)
       return

@@ -7,7 +7,7 @@ import {
 import { api } from '../api'
 import { Badge, Field, Flash, fmtDateTime } from '../components/Ui'
 
-const BRAND = '#00703c'
+const BRAND = '#04654c'
 const ib = { display: 'inline-flex', alignItems: 'center', gap: 6 }
 
 export default function LicenseDetailPage({ mode = 'detail' }) {
@@ -305,7 +305,7 @@ export default function LicenseDetailPage({ mode = 'detail' }) {
               <Field label="Số Seats tối đa"><input type="number" min={1} value={f.maxSeats} onChange={(e) => up('maxSeats', e.target.value)} /></Field>
               <Field label="Ngày hết hạn (để trống = Vĩnh viễn)"><input type="date" value={f.expiresAt} onChange={(e) => up('expiresAt', e.target.value)} /></Field>
               <div style={{ gridColumn: '1 / -1' }}>
-                <Field label="App Slugs được phép (csv, để trống = tất cả 39 ứng dụng)">
+                <Field label="App Slugs được phép (csv, để trống = tất cả ứng dụng)">
                   <input className="mono" value={f.allowedAppSlugs} onChange={(e) => up('allowedAppSlugs', e.target.value)} placeholder="minidms,minihtc,qinvoicelite" />
                 </Field>
               </div>

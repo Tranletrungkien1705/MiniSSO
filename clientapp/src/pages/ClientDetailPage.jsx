@@ -7,7 +7,7 @@ import {
 import { api } from '../api'
 import { Badge, Field, Flash, fmtDateTime } from '../components/Ui'
 
-const BRAND = '#00703c'
+const BRAND = '#04654c'
 const ib = { display: 'inline-flex', alignItems: 'center', gap: 6 }
 const GRANT_PRESETS = ['authorization_code', 'refresh_token', 'client_credentials', 'password']
 

@@ -5,7 +5,7 @@ import { api } from '../api'
 import { VinaAvatar, VinaImageUploader, useVinaI18n } from '../vinacore-ui/index.js'
 import { ExportToolbarButtons, Field, Flash, Modal, Pagination } from '../components/Ui'
 
-const BRAND = '#00703c'
+const BRAND = '#04654c'
 const cardStyle = { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, boxShadow: '0 1px 2px rgba(16,24,40,.04)' }
 const iconBtn = { display: 'inline-flex', alignItems: 'center', gap: 4 }
 const modalGrid = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }
@@ -13,7 +13,7 @@ const full = { gridColumn: '1 / -1' }
 
 function StatusPill({ label, tone }) {
   const tones = {
-    success: { bg: '#e6f4ec', fg: '#00703c', dot: '#00703c' },
+    success: { bg: '#e6f4ec', fg: '#04654c', dot: '#04654c' },
     danger: { bg: '#fdecec', fg: '#b42318', dot: '#d92d20' },
     warning: { bg: '#fef6e6', fg: '#b54708', dot: '#f79009' },
     info: { bg: '#eaf2fe', fg: '#1849a9', dot: '#2e90fa' },
@@ -536,7 +536,7 @@ function TenantModal({ tenant, onClose, onSaved, onRefresh }) {
     >
       {err && <Flash msg={{ ok: false, text: err }} />}
       {isEdit && (
-        <VinaImageUploader label={t('clients.f_logo', 'Logo tổ chức')} shape="rounded" value={logo} removable={true} uploadEndpoint="/api/v1/media/upload"
+        <VinaImageUploader label={t('clients.f_logo', 'Logo tổ chức')} shape="rounded" value={logo} removable={true} uploadEndpoint="/api/v1/media/upload" useEdgeR2={false}
           ownerType="tenant" ownerId={tenant.id} onChange={(url) => { setLogo(url || ''); if (url) onRefresh?.() }} onRemove={onRefresh} />
       )}
       <div style={modalGrid}>

@@ -63,40 +63,46 @@ public static class Seeder
 
         var isProd = string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Production", StringComparison.OrdinalIgnoreCase);
         var allowDemoSeed = !isProd || Environment.GetEnvironmentVariable("ALLOW_DEMO_SEED") == "1";
+        // Production thiếu biến thì đặt mật khẩu ngẫu nhiên (chỉ đặt lại được bởi quản trị), không dùng mật khẩu mẫu.
+        string DemoHash(string variable, string demo) => PasswordHasher.Hash(Environment.GetEnvironmentVariable(variable)
+            ?? (isProd ? Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)) : demo));
         if (allowDemoSeed && !await db.Users.AnyAsync(ct))
         {
             db.Users.AddRange(
                 new AppUser
                 {
                     Email = "admin@minisso.dev",
+                    EmailVerified = true,
                     FullName = "Quản trị hệ thống",
                     Phone = "0901000001",
                     Roles = "Admin",
                     Tenant = "VinaCore",
-                    PasswordHash = PasswordHasher.Hash(Environment.GetEnvironmentVariable("SEED_ADMIN_PASSWORD") ?? "Admin@123")
+                    PasswordHash = DemoHash("SEED_ADMIN_PASSWORD", "Admin@123")
                 },
                 new AppUser
                 {
                     Email = "sales@minisso.dev",
+                    EmailVerified = true,
                     FullName = "Nhân viên Kinh doanh",
                     Phone = "0901000002",
                     Roles = "Sales",
                     Tenant = "Demo",
-                    PasswordHash = PasswordHasher.Hash(Environment.GetEnvironmentVariable("SEED_SALES_PASSWORD") ?? "Sales@123")
+                    PasswordHash = DemoHash("SEED_SALES_PASSWORD", "Sales@123")
                 },
                 new AppUser
                 {
                     Email = "dealer@minisso.dev",
+                    EmailVerified = true,
                     FullName = "Đại lý Đông Đô",
                     Phone = "0901000003",
                     Roles = "Dealer",
                     Tenant = "DongDo",
-                    PasswordHash = PasswordHasher.Hash(Environment.GetEnvironmentVariable("SEED_DEALER_PASSWORD") ?? "Dealer@123")
+                    PasswordHash = DemoHash("SEED_DEALER_PASSWORD", "Dealer@123")
                 });
             await db.SaveChangesAsync(ct);
         }
 
-        await UpsertGlobalAdminsAsync(db, ct);
+        await UpsertGlobalAdminsAsync(db, Environment.GetEnvironmentVariable("VINA_GLOBAL_ADMIN_EMAILS"), Environment.GetEnvironmentVariable("SEED_ADMIN_PASSWORD"), ct);
         await SeedMediaAsync(db, ct);
         await SeedNetworksAsync(db, ct);
         await SeedPlatformConfigAsync(db, ct);
@@ -204,40 +210,9 @@ public static class Seeder
 
         // Seed or synchronize ecosystem app catalog & auto-heal retired Render URLs in Neon DB
         // (Preserves any custom domain/URL manually edited by Admin via PUT /api/v1/portal/apps/{id})
-        var retiredUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "https://minisso.onrender.com",
-            "https://miniparts.onrender.com",
-            "https://miniservice-hytf.onrender.com",
-            "https://miniwms.onrender.com",
-            "https://minipim.onrender.com",
-            "https://minitrace.onrender.com",
-            "https://ministamp.onrender.com",
-            "https://minihtc.onrender.com",
-            "https://minicskh-4pir.onrender.com",
-            "https://miniloyalty-pj9w.onrender.com",
-            "https://minihr-kz1i.onrender.com",
-            "https://minirbac.onrender.com",
-            "https://minigate-pasj.onrender.com",
-            "https://minisales.onrender.com",
-            "https://minipricing.onrender.com",
-            "https://miniform.onrender.com",
-            "https://minibooking.onrender.com",
-            "https://minivehicle.onrender.com",
-            "https://minipay-mje6.onrender.com",
-            "https://minipay.onrender.com",
-            "https://minireconcile.onrender.com",
-            "https://miniinsurance.onrender.com",
-            "https://minishowroom.onrender.com",
-            "https://minitvan-tk.onrender.com",
-            "https://miniaccounting.onrender.com",
-            "https://minigeo-fz3y.onrender.com",
-            "https://minisign-9tjk.onrender.com",
-            "https://minipromo-zoq3.onrender.com",
-            "https://miniveloca.onrender.com",
-            "https://minihcc.onrender.com",
-            "https://minidevhub.onrender.com"
-        };
+        // Hai tên cuối còn chạy nhưng app đã chuyển sang địa chỉ khác.
+        var retiredUrls = FleetHosts.Retired.Append("minitvan-tk.onrender.com").Append("miniaccounting.onrender.com")
+            .Select(h => "https://" + h).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var defaults = DefaultEcosystemApps();
         var existingApps = await db.EcosystemApps.ToListAsync(ct);
         var bySlug = existingApps.ToDictionary(a => a.Slug, StringComparer.OrdinalIgnoreCase);
@@ -343,8 +318,8 @@ public static class Seeder
         var org = await db.OrgUnits.FirstOrDefaultAsync(o => o.Code == "VINACORE", ct);
         if (org is { LogoUrl: null }) org.LogoUrl = logoUrl;
 
-        var colors = new[] { ("#00703c", "#0e223d"), ("#1d4ed8", "#0e223d"), ("#b45309", "#0e223d") };
-        var emails = new[] { "admin@minisso.dev", "kientlt59@gmail.com", "tltkien1705@gmail.com" };
+        var colors = new[] { ("#00703c", "#0e223d") };
+        var emails = new[] { "admin@minisso.dev" };
         for (var i = 0; i < emails.Length; i++)
         {
             var e = emails[i];
@@ -542,11 +517,11 @@ public static class Seeder
                 u.EmployeeCode ??= "EMP-VC-102";
                 u.JobTitle ??= "Chuyên viên Kinh doanh";
             }
-            else if (em == "admin@minisso.dev" || em is "kientlt59@mmail.com" or "kientlt59@gmail.com" or "tltkien1705@gmail.com" or "vun75584@gmail.com")
+            else if (em == "admin@minisso.dev")
             {
                 u.NetworkId ??= vc.Id;
                 u.OrgUnitId ??= root?.Id;
-                u.EmployeeCode ??= em == "admin@minisso.dev" ? "EMP-VC-001" : null;
+                u.EmployeeCode ??= "EMP-VC-001";
                 u.JobTitle ??= "Quản trị Hệ thống Tập đoàn";
             }
             else if (u.NetworkId == null)
@@ -589,6 +564,7 @@ public static class Seeder
             var createdUser = new AppUser
             {
                 Email = s.Email,
+                EmailVerified = true,
                 FullName = s.FullName,
                 Roles = s.Roles,
                 Tenant = s.Tenant,
@@ -622,69 +598,37 @@ public static class Seeder
         Reason = reason, DiffSummary = diff, ChangedBy = by, ChangedAt = DateTime.UtcNow
     };
 
-    private static async Task UpsertGlobalAdminsAsync(AppDbContext db, CancellationToken ct)
+    /// <summary>
+    /// Chỉ tạo tài khoản quản trị còn thiếu, lấy email và mật khẩu ban đầu từ biến môi trường
+    /// VINA_GLOBAL_ADMIN_EMAILS và SEED_ADMIN_PASSWORD. Tài khoản đã có thì không ghi gì: mật khẩu, vai và trạng thái khóa là của người dùng.
+    /// </summary>
+    public static async Task UpsertGlobalAdminsAsync(AppDbContext db, string? emails, string? password, CancellationToken ct = default)
     {
-        const string kienAdminHash = "100000.vBr7V9fxjZEmA59zkOvmGA==.p6PSzQq5IdaPwnOJDXqfUoe+lSQE+Agm1+POLorDeqQ=";
-        var globalAdmins = new (string Email, string FullName, string PasswordHash)[]
+        var admins = (emails ?? "").ToLowerInvariant()
+            .Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().ToArray();
+        if (admins.Length == 0 || string.IsNullOrWhiteSpace(password) || PasswordHasher.IsBlockedSample(password))
         {
-            ("kientlt59@mmail.com", "Kien Admin", kienAdminHash),
-            ("kientlt59@gmail.com", "Kien Admin (Gmail)", kienAdminHash),
-            ("tltkien1705@gmail.com", "Kien TLT Admin", "100000.fO4YQ1GJgGlHr4ediHH9fw==.l1bdh+oJVpbrUVVhvC7icZZjEiHtpc9YM1W5U7sBZsU="),
-            ("vun75584@gmail.com", "Vu Admin", "100000.ZK2zBeSWa+LHjmvDsBB58A==.6NdjF2RtE4uOO3bGcb70qu+qnv4IFWYBUHcpg2A0hVc=")
-        };
-
-        var dirty = false;
-        foreach (var (email, fullName, passwordHash) in globalAdmins)
-        {
-            var emailLow = email.ToLowerInvariant();
-            var existing = await db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == emailLow, ct);
-            if (existing is null)
-            {
-                db.Users.Add(new AppUser
-                {
-                    Email = email,
-                    FullName = fullName,
-                    Roles = "Admin",
-                    Tenant = "VinaCore",
-                    IsActive = true,
-                    PasswordHash = passwordHash
-                });
-                dirty = true;
-            }
-            else
-            {
-                var roles = existing.RoleList.ToList();
-                if (!roles.Any(r => r.Equals("Admin", StringComparison.OrdinalIgnoreCase)))
-                {
-                    roles.Insert(0, "Admin");
-                    existing.Roles = string.Join(",", roles);
-                    dirty = true;
-                }
-                var isProdAdmin = string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Production", StringComparison.OrdinalIgnoreCase);
-                if (!isProdAdmin && !existing.IsActive)
-                {
-                    existing.IsActive = true;
-                    dirty = true;
-                }
-                if (string.IsNullOrWhiteSpace(existing.PasswordHash))
-                {
-                    existing.PasswordHash = passwordHash;
-                    dirty = true;
-                }
-                if (string.IsNullOrWhiteSpace(existing.FullName))
-                {
-                    existing.FullName = fullName;
-                    dirty = true;
-                }
-                if (string.IsNullOrWhiteSpace(existing.Tenant))
-                {
-                    existing.Tenant = "VinaCore";
-                    dirty = true;
-                }
-            }
+            const string missing = "Thiếu VINA_GLOBAL_ADMIN_EMAILS hoặc SEED_ADMIN_PASSWORD (không nhận mật khẩu mẫu): không tạo tài khoản quản trị mới.";
+            if (await db.Users.AnyAsync(u => u.Roles.Contains("Admin"), ct)) Serilog.Log.Warning(missing);
+            else Serilog.Log.Error("Chưa có quản trị nào. Đặt biến môi trường rồi khởi động lại. " + missing);
+            return;
         }
 
-        if (dirty) await db.SaveChangesAsync(ct);
+        foreach (var email in admins)
+        {
+            if (await db.Users.AnyAsync(u => u.Email.ToLower() == email, ct)) continue;
+            db.Users.Add(new AppUser
+            {
+                Email = email,
+                EmailVerified = true,
+                FullName = email,
+                Roles = "Admin",
+                Tenant = "VinaCore",
+                IsActive = true,
+                PasswordHash = PasswordHasher.Hash(password)
+            });
+        }
+        await db.SaveChangesAsync(ct);
 
         // Không tự động tạo đồng thuận NĐ 13/2023 giả cho Global Admins — xác nhận thật qua FirstLoginConsentBanner.
     }
@@ -715,6 +659,7 @@ public static class Seeder
         {
             // Users columns
             "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"Phone\" text NULL",
+            "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"EmailVerified\" boolean NOT NULL DEFAULT false",
             "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"LastLoginAt\" timestamp NULL",
             "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"LastLoginIp\" text NULL",
             "ALTER TABLE minisso.\"Users\" ADD COLUMN IF NOT EXISTS \"FailedLoginCount\" integer NOT NULL DEFAULT 0",
@@ -919,7 +864,7 @@ public static class Seeder
                 ("menu", "menu.users", "Người dùng & Đồng thuận NĐ 13", "Users & Privacy Consent"),
                 ("menu", "menu.consents", "Nhật ký NĐ 13/2023", "Consent Audit Log"),
                 ("menu", "menu.tier2", "Bước 2 · Đăng nhập & Cổng ứng dụng", "Step 2 · SSO & App Portal"),
-                ("menu", "menu.identity_hub", "Xác thực SSO, Bảo mật 2 lớp & Khóa truy cập", "SSO Auth, 2FA & API Tokens"),
+                ("menu", "menu.identity_hub", "Xác thực 2 lớp & Khóa truy cập", "SSO Auth, 2FA & API Tokens"),
                 ("menu", "menu.privacy", "Quyền riêng tư NĐ 13/2023", "Privacy Center"),
                 ("menu", "menu.portal", "Cổng Ứng dụng (39 App)", "App Portal (39 Apps)"),
                 ("menu", "menu.customer_portal", "Cổng Khách hàng", "Customer Portal"),
@@ -1316,6 +1261,8 @@ public static class Seeder
             {
                 ["vi|menu|menu.clients"] = ("Mạng lưới & Ứng dụng kết nối", "Ứng dụng kết nối & Tenant OIDC"),
                 ["en|menu|menu.clients"] = ("Tenants & Connected Apps", "Connected Apps & OIDC Tenants"),
+                // Chữ "Bảo mật" trong nhãn làm bộ lọc màn hình coi đây là màn quản trị và chặn mọi tài khoản thường.
+                ["vi|menu|menu.identity_hub"] = ("Xác thực SSO, Bảo mật 2 lớp & Khóa truy cập", "Xác thực 2 lớp & Khóa truy cập"),
                 ["vi|clients|clients.title"] = ("Mạng lưới & Công ty, Ứng dụng kết nối & Phạm vi quyền", "Ứng dụng kết nối OIDC, Phạm vi quyền & Tenant"),
                 ["en|clients|clients.title"] = ("Network & Companies, Connected Applications & Scopes", "Connected OIDC Apps, Scopes & Tenants"),
                 ["vi|clients|clients.subtitle"] = ("Quản lý ứng dụng OAuth, phạm vi quyền và công ty trong mạng lưới", "Quản lý ứng dụng OAuth2/OIDC, phạm vi quyền (Scopes) và danh mục Tenant đăng nhập"),

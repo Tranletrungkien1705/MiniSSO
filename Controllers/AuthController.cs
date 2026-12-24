@@ -32,6 +32,8 @@ public class AuthController(
     private static readonly TimeSpan MfaAttemptWindow = TimeSpan.FromMinutes(5);
     private readonly IDataProtector _mfaProtector = dataProtection.CreateProtector("MiniSSO.MfaChallenge.v1");
 
+    private static readonly object PendingAccount = new { error = "Tài khoản đang chờ quản trị gán tổ chức nên chưa mở được ứng dụng khác.", errorCode = "ACCOUNT_PENDING" };
+
     private sealed class MfaAttemptCounter
     {
         public int Count { get; set; }
@@ -62,6 +64,8 @@ public class AuthController(
             return BadRequest(new { error = "Vui lòng nhập Họ và tên.", errorCode = "FULLNAME_REQUIRED" });
         if (password.Trim().Length < 6)
             return BadRequest(new { error = "Mật khẩu tối thiểu 6 ký tự.", errorCode = "WEAK_PASSWORD" });
+        if (PasswordHasher.IsBlockedSample(password))
+            return BadRequest(new { error = PasswordHasher.SampleRejected, errorCode = "WEAK_PASSWORD" });
 
         if (await db.Users.AnyAsync(u => u.Email.ToLower() == email))
             return Conflict(new { error = "Email này đã được đăng ký trên hệ thống.", errorCode = "EMAIL_EXISTS" });
@@ -77,7 +81,7 @@ public class AuthController(
             Phone = phone,
             // Role/tenant are granted by an Admin, never self-declared at public registration.
             Roles = "User",
-            Tenant = "VinaCore",
+            Tenant = AppUser.UnassignedTenant,
             PasswordHash = PasswordHasher.Hash(password),
             IsActive = true,
             CreatedAt = now
@@ -118,7 +122,8 @@ public class AuthController(
                 avatarUrl = user.AvatarUrl,
                 phone = user.Phone,
                 roles = user.RoleList,
-                tenant = user.Tenant
+                tenant = (string?)null,
+                pendingAccess = true
             },
             consent = new
             {
@@ -140,7 +145,7 @@ public class AuthController(
         var check = await auth.ValidateUserWithLockoutAsync(req.Email, req.Password, ip);
         if (!check.Ok || check.User == null)
         {
-            var code = check.ErrorCode == "account_locked" ? 423 : check.ErrorCode == "account_disabled" ? 403 : 401;
+            var code = check.ErrorCode == "account_locked" ? 423 : check.ErrorCode is "account_disabled" or "sample_password" ? 403 : 401;
             return StatusCode(code, new { error = check.Message, errorCode = check.ErrorCode });
         }
 
@@ -240,6 +245,7 @@ public class AuthController(
             await db.SaveChangesAsync();
         }
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        Response.Cookies.Delete("vc_sso_session", new CookieOptions { Path = "/" });
         var edgeBrokerUrl = ResolveEdgeBrokerUrl();
         var publicOrigin = VinaCore.Core.Auth.VinaSsoAuthEndpoints.ResolvePublicOrigin(HttpContext);
         var loginReturn = $"{publicOrigin}/login?checked=1";
@@ -306,7 +312,8 @@ public class AuthController(
                 avatarUrl = picture,
                 phone = user.Phone,
                 roles = user.RoleList,
-                tenant = user.Tenant,
+                tenant = user.IsPendingTenant ? null : user.Tenant,
+                pendingAccess = user.IsPendingTenant,
                 isActive = user.IsActive,
                 sessionId,
                 mfaEnabled,
@@ -370,10 +377,11 @@ public class AuthController(
 
         var issuer = $"{Request.Scheme}://{Request.Host}";
         var picture = TokenService.ResolvePictureUrl(user.AvatarUrl, issuer);
-        var accessToken = tokens.IssueAccessToken(user, issuer, "vinacore-fleet-sso", "openid profile email roles tenant api", session.Id);
+        // Chưa gán tổ chức: chỉ có phiên trong MiniSSO, không có token và vé sang app khác.
+        var accessToken = user.IsPendingTenant ? null : tokens.IssueAccessToken(user, issuer, "vinacore-fleet-sso", "openid profile email roles tenant api", session.Id);
 
-        var rawRefreshToken = TokenService.NewOpaque();
-        db.RefreshTokens.Add(new RefreshToken
+        var rawRefreshToken = user.IsPendingTenant ? null : TokenService.NewOpaque();
+        if (rawRefreshToken != null) db.RefreshTokens.Add(new RefreshToken
         {
             Token = TokenService.Sha256Hex(rawRefreshToken),
             TokenPrefix = rawRefreshToken.Length >= 8 ? rawRefreshToken[..8] : rawRefreshToken,
@@ -396,7 +404,7 @@ public class AuthController(
 
         var edgeBrokerUrl = ResolveEdgeBrokerUrl();
         string? edgeTicket = null;
-        if (!string.IsNullOrWhiteSpace(edgeBrokerUrl))
+        if (!string.IsNullOrWhiteSpace(edgeBrokerUrl) && !user.IsPendingTenant)
         {
             edgeTicket = MintCachedHandoffTicket(user.Id, session.Id, edgeBrokerUrl);
         }
@@ -420,7 +428,8 @@ public class AuthController(
                 avatarUrl = picture,
                 phone = user.Phone,
                 roles = user.RoleList,
-                tenant = user.Tenant,
+                tenant = user.IsPendingTenant ? null : user.Tenant,
+                pendingAccess = user.IsPendingTenant,
                 isActive = user.IsActive,
                 sessionId = session.Id,
                 mfaEnabled = mfaVerified,
@@ -573,7 +582,7 @@ public class AuthController(
         }
 
         var edgeBrokerUrl = ResolveEdgeBrokerUrl();
-        if (string.IsNullOrWhiteSpace(edgeBrokerUrl))
+        if (string.IsNullOrWhiteSpace(edgeBrokerUrl) || user.IsPendingTenant)
             return Ok(new { ok = true, edgeBrokerUrl = "", establishUrl = (string?)null });
 
         var ticket = MintCachedHandoffTicket(user.Id, sessionId, edgeBrokerUrl);
@@ -671,23 +680,13 @@ public class AuthController(
         public DateTime ExpiresAtUtc { get; init; }
     }
 
-    private static readonly System.Text.RegularExpressions.Regex AllowedVinaRenderHostRegex =
-        new(@"^(mini[a-z0-9-]+|qinvoicelite|macroflowatlas|dropshipopsvn|personalopshub|vinacore-[a-z0-9-]+)(-[a-z0-9-]+)?\.(onrender\.com|vercel\.app)$",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
-
     private async Task<bool> IsAllowedHandoffOriginAsync(string? rawOrigin)
     {
         if (string.IsNullOrWhiteSpace(rawOrigin) || !Uri.TryCreate(rawOrigin.Trim(), UriKind.Absolute, out var uri))
             return false;
+        if (FleetHosts.IsTrusted(uri)) return true;
         var host = uri.Host.ToLowerInvariant();
-        var isProd = string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Production", StringComparison.OrdinalIgnoreCase);
-        if (!isProd && (host is "127.0.0.1" or "localhost") && uri.Scheme is "http" or "https")
-            return true;
-        if (uri.Scheme != "https") return false;
-        if (host is "vinacore-edge-gateway.kientlt59.workers.dev" or "vinacore-portal.pages.dev")
-            return true;
-        if (AllowedVinaRenderHostRegex.IsMatch(host))
-            return true;
+        if (uri.Scheme != "https" || FleetHosts.Retired.Contains(host)) return false;
         var dbUrls = await db.EcosystemApps.AsNoTracking()
             .Where(a => a.IsActive && !string.IsNullOrEmpty(a.Url))
             .Select(a => a.Url)
@@ -764,6 +763,8 @@ public class AuthController(
         var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId && u.IsActive);
         if (user == null)
             return Unauthorized(new { error = "Tài khoản không còn hoạt động." });
+        if (user.IsPendingTenant)
+            return StatusCode(403, PendingAccount);
 
         var normalizedOrigin = new Uri(req.TargetOrigin.Trim()).GetLeftPart(UriPartial.Authority).TrimEnd('/');
         var ticket = "vcht_" + TokenService.NewOpaque();
@@ -819,6 +820,8 @@ public class AuthController(
         var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == entry.UserId && u.IsActive);
         if (user == null)
             return Unauthorized(new { error = "Tài khoản không khả dụng." });
+        if (user.IsPendingTenant)
+            return StatusCode(403, PendingAccount);
 
         var issuer = $"{Request.Scheme}://{Request.Host}";
         var accessToken = tokens.IssueAccessToken(user, issuer, "vinacore-fleet-sso", "openid profile email roles tenant api", entry.SessionId);

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,7 @@ public sealed record LoginCheckResult(bool Ok, string ErrorCode, string Message,
 public sealed class AuthService(AppDbContext db, TokenService tokens, SigningKeyStore keys, AuditService audit)
 {
     private const int MaxFailedAttempts = 5;
+    private const string SampleClientSecret = "service-secret-demo"; // khóa mẫu của Seeder, công khai trong mã nguồn
     private static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
 
     public async Task<AppUser?> ValidateUserAsync(string email, string password)
@@ -52,6 +54,7 @@ public sealed class AuthService(AppDbContext db, TokenService tokens, SigningKey
 
         if (!PasswordHasher.Verify(password, u.PasswordHash))
         {
+            if (u.LockoutEndUtc.HasValue) { u.FailedLoginCount = 0; u.LockoutEndUtc = null; } // hết hạn khóa thì đếm lại từ đầu
             u.FailedLoginCount++;
             if (u.FailedLoginCount >= MaxFailedAttempts)
             {
@@ -66,6 +69,13 @@ public sealed class AuthService(AppDbContext db, TokenService tokens, SigningKey
             }
             await db.SaveChangesAsync();
             return new(false, "invalid_credentials", "Email hoặc mật khẩu không đúng.");
+        }
+
+        if (PasswordHasher.IsBlockedSample(password))
+        {
+            audit.Add("LOGIN_BLOCKED_SAMPLE_PASSWORD", "User", u.Id.ToString(), "CRITICAL", "Mật khẩu đúng nhưng là mật khẩu mẫu công khai. Cần đặt lại mật khẩu.", u.Id, u.Email, ip);
+            await db.SaveChangesAsync();
+            return new(false, "sample_password", "Tài khoản còn dùng mật khẩu mẫu nên đã bị chặn. Nhờ quản trị đặt lại mật khẩu.");
         }
 
         u.FailedLoginCount = 0;
@@ -135,12 +145,20 @@ public sealed class AuthService(AppDbContext db, TokenService tokens, SigningKey
         if (client == null) return new(false, "invalid_client");
         if (!VerifyClientSecret(client, string.IsNullOrEmpty(secret) ? null : secret)) return new(false, "invalid_client");
         if (!client.Grants.Contains(grant)) return new(false, "unauthorized_client");
+        // shortcut: chỉ chặn khóa mẫu ở client_credentials vì vài app còn đăng nhập bằng mật khẩu qua khóa này; chặn hẳn khi mọi app đã có SSO_CLIENT_SECRET riêng.
+        if (grant == "client_credentials" && FleetHosts.IsProduction && PasswordHasher.Normalize(secret) == SampleClientSecret)
+        {
+            audit.Add("TOKEN_BLOCKED_SAMPLE_SECRET", "Client", client.ClientId, "CRITICAL", "Khóa client là khóa mẫu công khai. Cần đổi khóa và SSO_CLIENT_SECRET của các app.");
+            await db.SaveChangesAsync();
+            return new(false, "invalid_client");
+        }
 
         return grant switch
         {
             "authorization_code" => await AuthCodeGrant(f, client, issuer),
             "refresh_token" => await RefreshGrant(f, client, issuer),
             "password" => await PasswordGrant(f, client, issuer),
+            "client_credentials" when string.IsNullOrEmpty(client.ClientSecretHash) => new(false, "unauthorized_client"),
             "client_credentials" => ClientCredsGrant(client, issuer),
             _ => new(false, "unsupported_grant_type")
         };
@@ -274,6 +292,8 @@ public sealed class AuthService(AppDbContext db, TokenService tokens, SigningKey
     {
         var user = await ValidateUserAsync(f["username"].ToString(), f["password"].ToString());
         if (user == null) return new(false, "invalid_grant");
+        // Grant này không có bước nhập mã 2 lớp nên không được cấp token cho tài khoản đã bật MFA.
+        if (await db.UserMfaSettings.AsNoTracking().AnyAsync(m => m.UserId == user.Id && m.IsEnabled)) return new(false, "mfa_required");
 
         var scope = ResolveAllowedScope(client, f["scope"].ToString());
         if (scope == null) return new(false, "invalid_scope");
@@ -305,6 +325,13 @@ public sealed class AuthService(AppDbContext db, TokenService tokens, SigningKey
         Guid? sessionId,
         string? nonce = null)
     {
+        // Mọi grant có người dùng (code, refresh, password) đều đi qua đây.
+        if (user.IsPendingTenant)
+        {
+            audit.Add("TOKEN_BLOCKED_PENDING_TENANT", "User", user.Id.ToString(), "WARN", $"Từ chối cấp token cho {client.ClientId}: tài khoản chưa được gán tổ chức.", user.Id, user.Email);
+            await db.SaveChangesAsync();
+            return new(false, "invalid_grant");
+        }
         var ttlMinutes = ResolveClientAccessTtlMinutes(client);
         var access = tokens.IssueAccessToken(user, issuer, client.ClientId, scope, sessionId, ttlMinutes);
         var id = includeId ? tokens.IssueIdToken(user, issuer, client.ClientId, nonce, sessionId, ttlMinutes) : null;
@@ -395,6 +422,24 @@ public sealed class AuthService(AppDbContext db, TokenService tokens, SigningKey
         }
         await db.SaveChangesAsync();
         return true;
+    }
+
+    /// <summary>Đối chiếu danh tính trong cookie/JWT với DB: từ chối khi tài khoản khóa hoặc phiên bị thu hồi, đồng bộ email/tenant/vai trò hiện tại.</summary>
+    public static async Task<string?> SyncPrincipalAsync(AppDbContext db, ClaimsPrincipal? principal)
+    {
+        if (principal?.Identity is not ClaimsIdentity id) return "invalid_principal";
+        if (!Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier) ?? principal.FindFirstValue("sub"), out var uid) || uid == Guid.Empty) return null;
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid && u.IsActive);
+        if (user == null) return "user_inactive";
+        if (Guid.TryParse(principal.FindFirstValue("sid"), out var sid) && sid != Guid.Empty
+            && !await db.UserSessions.AsNoTracking().AnyAsync(s => s.Id == sid && s.IsActive && s.ExpiresAt > DateTime.UtcNow))
+            return "session_revoked";
+
+        foreach (var c in id.Claims.Where(c => c.Type is "email" or "tenant" || c.Type == id.RoleClaimType).ToList()) id.RemoveClaim(c);
+        id.AddClaim(new Claim("email", user.Email));
+        if (!string.IsNullOrWhiteSpace(user.Tenant)) id.AddClaim(new Claim("tenant", user.Tenant));
+        foreach (var r in user.RoleList) id.AddClaim(new Claim(id.RoleClaimType, r));
+        return null;
     }
 
     private static bool VerifyPkce(string verifier, string challenge, string? method)

@@ -59,8 +59,8 @@ export default function RegisterPage() {
         consentPreferencesAndAiHistory: consentTier2,
         policyVersion: '2026.1'
       })
-      setMsg({ ok: true, text: t('auth.register.success', 'Đăng ký thành công! Đang chuyển tới trang đăng nhập...') })
-      setTimeout(() => navigate('/login', { replace: true }), 1200)
+      setMsg({ ok: true, text: t('auth.register.success_pending', 'Đăng ký thành công. Quản trị sẽ gán công ty trước khi bạn mở được ứng dụng. Đang chuyển tới trang đăng nhập...') })
+      setTimeout(() => navigate('/login', { replace: true }), 2500)
     } catch (ex) {
       setMsg({ ok: false, text: ex.message || t('auth.register.failed', 'Đăng ký thất bại.') })
     } finally {

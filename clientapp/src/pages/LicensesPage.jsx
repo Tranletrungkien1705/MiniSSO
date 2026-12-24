@@ -6,12 +6,12 @@ import { Badge, ExportToolbarButtons, Flash, Pagination, fmtDateTime, RowDetail,
 import { useVinaI18n } from '../vinacore-ui/index.js'
 
 const ICON = { size: 16, strokeWidth: 2, 'aria-hidden': true }
-const BADGE_BOX = { width: 40, height: 40, borderRadius: 10, background: '#e6f4ec', color: '#00703c', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }
+const BADGE_BOX = { width: 40, height: 40, borderRadius: 10, background: '#e6f4ec', color: '#04654c', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }
 const KPI_GRID = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, margin: '4px 0 16px' }
 const KPI_CARD = { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '14px 16px', display: 'flex', gap: 12, alignItems: 'center' }
 const BTN_ICON = { display: 'inline-flex', alignItems: 'center', gap: 6 }
 
-function Kpi({ icon, label, value, tone = '#00703c' }) {
+function Kpi({ icon, label, value, tone = '#04654c' }) {
   return (
     <div style={KPI_CARD}>
       <span style={{ ...BADGE_BOX, width: 36, height: 36, background: `${tone}14`, color: tone }}>{icon}</span>

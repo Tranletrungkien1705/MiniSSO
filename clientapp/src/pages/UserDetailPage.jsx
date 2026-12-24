@@ -10,13 +10,13 @@ import { VinaAvatar, VinaImageUploader, useVinaI18n } from '../vinacore-ui/index
 import { Badge, Field, Flash, Modal, fmtDateTime } from '../components/Ui'
 
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000'
-const BRAND = '#00703c'
+const BRAND = '#04654c'
 const ROLE_PRESETS = ['SuperAdmin', 'Admin', 'NetworkAdmin', 'CompanyAdmin', 'Sales', 'Manager', 'User']
 const ib = { display: 'inline-flex', alignItems: 'center', gap: 6 }
 
 function StatusPill({ label, tone }) {
   const tones = {
-    success: { bg: '#e6f4ec', fg: '#00703c', dot: '#00703c' },
+    success: { bg: '#e6f4ec', fg: '#04654c', dot: '#04654c' },
     danger: { bg: '#fdecec', fg: '#b42318', dot: '#d92d20' },
     warning: { bg: '#fef6e6', fg: '#b54708', dot: '#f79009' },
     info: { bg: '#eaf2fe', fg: '#1849a9', dot: '#2e90fa' },
@@ -379,7 +379,7 @@ export default function UserDetailPage({ mode = 'detail', currentUserEmail = '' 
             <Field label="Số điện thoại"><input value={form.phone} onChange={(e) => up('phone', e.target.value)} placeholder="09xx..." /></Field>
             <Field label="Mã nhân viên"><input value={form.employeeCode} onChange={(e) => up('employeeCode', e.target.value)} placeholder="NV-001" /></Field>
             <Field label="Chức danh"><input value={form.jobTitle} onChange={(e) => up('jobTitle', e.target.value)} placeholder="Chuyên viên..." /></Field>
-            <Field label="Công ty / Đại lý (Tenant)"><input value={form.tenant} onChange={(e) => up('tenant', e.target.value)} placeholder="HQ / DL-HN" /></Field>
+            <Field label="Công ty / Đại lý (Tenant)"><input value={form.tenant} onChange={(e) => up('tenant', e.target.value)} placeholder="Để trống: chờ gán" /></Field>
             <Field label="Mạng lưới tổ chức">
               <select value={form.networkId} onChange={(e) => setForm((p) => ({ ...p, networkId: e.target.value, orgUnitId: '' }))}>
                 <option value="">— Chưa gán mạng lưới —</option>
@@ -493,7 +493,7 @@ export default function UserDetailPage({ mode = 'detail', currentUserEmail = '' 
                     shape="circle"
                     value={u.avatarUrl || ''}
                     removable={true}
-                    uploadEndpoint="/api/v1/media/upload"
+                    uploadEndpoint="/api/v1/media/upload" useEdgeR2={false}
                     ownerType="user"
                     ownerId={u.id}
                     onChange={() => loadDetail()}
@@ -524,6 +524,7 @@ export default function UserDetailPage({ mode = 'detail', currentUserEmail = '' 
                 </div>
               </div>
 
+              {u.pendingAccess && <Flash msg={{ ok: false, text: t('users.pending_hint', 'Tài khoản tự đăng ký đang chờ gán. Điền Công ty rồi lưu (vai trò ở mục 2); người dùng mở được ứng dụng ngay sau đó.') }} />}
               <form onSubmit={saveForm}>
                 <div className="ws-form-grid">
                   <Field label="Email đăng nhập *"><input type="email" disabled={!canManage} value={form.email} onChange={(e) => up('email', e.target.value)} /></Field>
@@ -531,7 +532,7 @@ export default function UserDetailPage({ mode = 'detail', currentUserEmail = '' 
                   <Field label="Số điện thoại"><input disabled={!canManage} value={form.phone} onChange={(e) => up('phone', e.target.value)} placeholder="09xx..." /></Field>
                   <Field label="Mã nhân viên"><input disabled={!canManage} value={form.employeeCode} onChange={(e) => up('employeeCode', e.target.value)} placeholder="NV-001" /></Field>
                   <Field label="Chức danh"><input disabled={!canManage} value={form.jobTitle} onChange={(e) => up('jobTitle', e.target.value)} /></Field>
-                  <Field label="Công ty / Đại lý (Tenant)"><input disabled={!canManage} value={form.tenant} onChange={(e) => up('tenant', e.target.value)} /></Field>
+                  <Field label="Công ty / Đại lý (Tenant)"><input disabled={!canManage} value={form.tenant} onChange={(e) => up('tenant', e.target.value)} placeholder="VinaCore" /></Field>
                   <Field label="Mạng lưới tổ chức">
                     <select disabled={!canManage} value={form.networkId} onChange={(e) => setForm((p) => ({ ...p, networkId: e.target.value, orgUnitId: '' }))}>
                       <option value="">— Chưa gán mạng lưới —</option>

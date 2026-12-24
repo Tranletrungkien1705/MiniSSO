@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Bell, Globe, Languages, Loader2, Megaphone, Pencil, Plus, Power, PowerOff, Save, Search, Settings, Trash2 } from 'lucide-react'
 import { api } from '../api'
-import { Flash } from '../components/Ui'
+import { Flash, Pagination } from '../components/Ui'
 import { useVinaI18n } from '../vinacore-ui'
 
 const ib = { display: 'inline-flex', alignItems: 'center', gap: 6 }
@@ -20,6 +20,8 @@ export default function SystemConfigPage() {
 
   // Tab 1: i18n
   const [entries, setEntries] = useState([])
+  const [i18nPage, setI18nPage] = useState(1)
+  const [i18nSize, setI18nSize] = useState(15)
   const [langFilter, setLangFilter] = useState('')
   const [qFilter, setQFilter] = useState('')
   const [newLangCode, setNewLangCode] = useState('')
@@ -40,6 +42,7 @@ export default function SystemConfigPage() {
     try {
       const r = await api.i18nEntries({ lang: langFilter, q: qFilter })
       setEntries(r.data || [])
+      setI18nPage(1)
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
 
@@ -147,7 +150,7 @@ export default function SystemConfigPage() {
     e.preventDefault()
     try {
       await api.createSystemNotification(notifForm)
-      setMsg({ ok: true, text: t('settings.msg_notif_sent', 'Đã phát thông báo toàn hệ thống (39 App).') })
+      setMsg({ ok: true, text: t('settings.msg_notif_sent', 'Đã phát thông báo toàn hệ thống.') })
       setNotifForm({ title: '', body: '', level: 'info', href: '/portal', targetApps: '*', isActive: true })
       await loadNotifs()
     } catch (err) { setMsg({ ok: false, text: err.message }) }
@@ -171,7 +174,7 @@ export default function SystemConfigPage() {
   const tabs = [
     ['i18n', Globe, 'settings.tab_i18n', 'Từ điển Đa ngôn ngữ (VI / EN)'],
     ['config', Settings, 'settings.tab_config', 'Cấu hình Hệ thống & Thương hiệu'],
-    ['notifs', Bell, 'settings.tab_notifs', 'Thông báo Toàn Hệ thống (39 App)']
+    ['notifs', Bell, 'settings.tab_notifs', 'Thông báo Toàn Hệ thống']
   ]
   const langs = languages || ['vi', 'en']
   const translatableLangs = langs.filter((c) => c !== 'vi')
@@ -182,11 +185,11 @@ export default function SystemConfigPage() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div className="card">
         <h2 style={{ margin: '0 0 6px', display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Settings size={20} strokeWidth={2} aria-hidden="true" style={{ color: '#00703c' }} />
+          <Settings size={20} strokeWidth={2} aria-hidden="true" style={{ color: '#04654c' }} />
           {t('settings.title', 'Quản trị Cấu hình Tập trung & Đa ngôn ngữ (DB)')}
         </h2>
         <p className="muted" style={{ margin: '0 0 14px' }}>
-          {t('settings.subtitle', 'Quản lý từ điển VI/EN, thương hiệu, URL hệ thống và thông báo đẩy tới toàn bộ 39 ứng dụng mà không cần sửa code.')}
+          {t('settings.subtitle', 'Quản lý từ điển VI/EN, thương hiệu, URL hệ thống và thông báo đẩy tới toàn bộ ứng dụng mà không cần sửa code.')}
         </p>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }} role="tablist">
           {tabs.map(([k, Icon, key, fb]) => (
@@ -272,7 +275,7 @@ export default function SystemConfigPage() {
                 </tr>
               </thead>
               <tbody>
-                {entries.map((row) => (
+                {entries.slice((i18nPage - 1) * i18nSize, i18nPage * i18nSize).map((row) => (
                   <tr key={row.id}>
                     <td><span className="pill">{row.langCode.toUpperCase()}</span></td>
                     <td>{row.namespace}</td>
@@ -288,6 +291,7 @@ export default function SystemConfigPage() {
               </tbody>
             </table>
           </div>
+          <Pagination page={i18nPage} pageSize={i18nSize} total={entries.length} onPageChange={setI18nPage} onPageSizeChange={(n) => { setI18nSize(n); setI18nPage(1) }} />
         </div>
       )}
 

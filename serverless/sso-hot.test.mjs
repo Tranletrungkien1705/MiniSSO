@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fleetHosts from './fleet-hosts.json' with { type: 'json' };
 import crypto from 'node:crypto';
 import {
   verifyPassword,
@@ -10,6 +11,7 @@ import {
   sha256HexLower,
   verifyRs256Jwt,
   base64Url,
+  UNASSIGNED_TENANT,
 } from './sso-hot.mjs';
 
 function makeDotNetPbkdf2(password, iters = 100000) {
@@ -51,6 +53,8 @@ function makeMockReq(method, url, bodyObj = null, headers = {}) {
   };
   return stream;
 }
+
+const toBase64Url = (v) => Buffer.from(v).toString('base64url');
 
 test('PasswordHasher NFC + PBKDF2 compatibility with .NET', () => {
   const stored = makeDotNetPbkdf2('  Admin@123  ');
@@ -95,7 +99,7 @@ test('End-to-end Serverless Hot Auth flow: JWKS, Login, Me, Mint/Exchange, Sessi
     users: [{
       Id: userId,
       Email: 'admin@minisso.dev',
-      PasswordHash: makeDotNetPbkdf2('Admin@123'),
+      PasswordHash: makeDotNetPbkdf2('Quan-Tri-9x'),
       FullName: 'Kien Admin',
       Roles: 'Admin',
       Tenant: 'VinaCore',
@@ -213,7 +217,7 @@ test('End-to-end Serverless Hot Auth flow: JWKS, Login, Me, Mint/Exchange, Sessi
 
   // 2. Login succeeds cleanly, sets vc_sso_session cookie & RS256 accessToken
   const loginRes = createMockRes();
-  await handler(makeMockReq('POST', '/api/auth/login', { email: 'admin@minisso.dev', password: 'Admin@123' }), loginRes);
+  await handler(makeMockReq('POST', '/api/auth/login', { email: 'admin@minisso.dev', password: 'Quan-Tri-9x' }), loginRes);
   assert.equal(loginRes.statusCode, 200);
   const loginBody = loginRes.json();
   assert.equal(loginBody.ok, true);
@@ -242,6 +246,12 @@ test('End-to-end Serverless Hot Auth flow: JWKS, Login, Me, Mint/Exchange, Sessi
   const ex2 = createMockRes();
   await handler(makeMockReq('POST', '/api/auth/handoff/exchange', { ticket, targetOrigin: 'https://vinacore-minidms.vercel.app' }), ex2);
   assert.equal(ex2.statusCode, 401);
+
+  // 4b. Đủ 40 app được cấp vé; tên tự đăng ký giống app và tên đã bỏ trống bị từ chối
+  const mint = async (host) => { const r = createMockRes(); await handler(makeMockReq('POST', '/api/auth/handoff/mint', { refreshToken: loginBody.refreshToken, targetOrigin: `https://${host}` }), r); return r.statusCode; };
+  assert.equal(fleetHosts.live.length, 82);
+  for (const host of fleetHosts.live) assert.equal(await mint(host), 200, host);
+  for (const host of ['minipay-evil.onrender.com', 'vinacore-minipay-x.vercel.app', 'minisso.onrender.com', 'evil.github.io']) assert.equal(await mint(host), 400, host);
 
   // 5. Session status active before logout, revoked immediately after logout
   const sid = loginBody.user.sessionId;
@@ -348,4 +358,132 @@ test('Expired UserSession breaks handoff-mint and sso-handoff loops cleanly', as
   assert.equal(hoRes.statusCode, 302);
   assert.equal(hoRes.getHeader('location'), '/login?checked=1&returnUrl=%2Fportal');
   assert.equal(hoRes.getHeader('set-cookie'), undefined);
+
+  // 3. handoff-exchange answers 401 (not a crash) for a dead session
+  state.tickets.push({ ticket_id: 'vcht_dead_2', ticket_kind: 'handoff', user_id: userId, session_id: deadSid, target_origin: 'https://vinacore-minisso.vercel.app', expires_at_utc: new Date(Date.now() + 60_000) });
+  const exRes = createMockRes();
+  await h(makeMockReq('POST', '/api/auth/handoff/exchange', { ticket: 'vcht_dead_2', targetOrigin: 'https://vinacore-minisso.vercel.app' }), exRes);
+  assert.equal(exRes.statusCode, 401);
+
+  // 4. handoff-revoke never trusts an identity the caller only claims, nor an unsigned token
+  const forged = `${toBase64Url(JSON.stringify({ alg: 'RS256', kid: 'kloop' }))}.${toBase64Url(JSON.stringify({ sub: userId, sid: deadSid, exp: 9999999999 }))}.AAAA`;
+  for (const body of [{ userId, revokeAllUserSessions: true }, { sessionId: deadSid }, { accessToken: forged, revokeAllUserSessions: true }]) {
+    const rv = createMockRes();
+    await h(makeMockReq('POST', '/api/auth/handoff/revoke', body), rv);
+    assert.equal(rv.statusCode, 401);
+  }
+});
+
+test('Tài khoản chưa gán tổ chức: vào được MiniSSO nhưng mọi đường lấy vé hay token sang app khác đều bị từ chối', async () => {
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pk8 = privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+  const user = { Id: 'u-new', Email: 'moi@x.vn', PasswordHash: makeDotNetPbkdf2('Moi@12345'), FullName: 'Người Mới', Roles: 'User', Tenant: UNASSIGNED_TENANT, IsActive: true, AvatarUrl: null };
+  const target = 'https://vinacore-minidms.vercel.app';
+  const sessions = []; const writes = []; const tickets = [];
+  const future = () => new Date(Date.now() + 60_000);
+  const verifier = 'v'.repeat(50);
+  const pool = {
+    async query(sql, params = []) {
+      const s = sql.replace(/\s+/g, ' ').trim();
+      if (s.startsWith('INSERT') && /"RefreshTokens"|"EdgeHandoffTickets"/.test(s)) { writes.push(s); return { rows: [] }; }
+      if (s.includes('INSERT INTO minisso."UserSessions"')) { sessions.push({ Id: params[0], IsActive: true, RevokedAt: null, ExpiresAt: params[8] }); return { rows: [] }; }
+      if (s.includes('FROM minisso."SigningKeys"')) return { rows: [{ Kid: 'kp', PrivateKeyPkcs8: pk8 }] };
+      if (s.startsWith('SELECT') && s.includes('FROM minisso."Users"')) return { rows: [user] };
+      if (s.includes('FROM minisso."UserSessions" WHERE "Id"')) return { rows: sessions.filter((x) => x.Id === params[0]) };
+      if (s.startsWith('SELECT') && s.includes('FROM minisso."RefreshTokens" WHERE "Token"')) return { rows: [{ Id: 'r', UserId: user.Id, ClientId: 'c', Scope: 'openid', Revoked: false, ExpiresAt: future() }] };
+      if (s.includes('FROM minisso."AuthCodes"')) return { rows: [{ Id: 'a', UserId: user.Id, ClientId: 'c', Scope: 'openid', RedirectUri: 'r', ExpiresAt: future(), CodeChallengeMethod: 'S256', CodeChallenge: crypto.createHash('sha256').update(verifier).digest('base64url') }] };
+      if (s.includes('FROM minisso."Clients"')) return { rows: [{ ClientId: 'c', ClientSecretHash: null, AllowedGrants: 'authorization_code,refresh_token,password', AllowedScopes: 'openid', RequirePkce: true, IsActive: true }] };
+      if (s.startsWith('DELETE FROM minisso."EdgeHandoffTickets" WHERE ticket_id')) return { rows: tickets.splice(0, 1) };
+      return { rows: [] };
+    },
+  };
+  const h = createHandler({ pool, env: { VERCEL_ENV: 'production' } });
+  const call = async (method, url, body, headers) => { const r = createMockRes(); await h(makeMockReq(method, url, body, headers), r); return r; };
+
+  const publicKey = crypto.createPublicKey({ key: (await call('GET', '/.well-known/jwks.json')).json().keys[0], format: 'jwk' });
+  const login = await call('POST', '/api/auth/login', { email: user.Email, password: 'Moi@12345' });
+  assert.equal(login.statusCode, 200);
+  const b = login.json();
+  assert.deepEqual([b.accessToken, b.refreshToken, b.edgeTicket, b.user.tenant, b.user.pendingAccess], [null, null, null, null, true]);
+  const cookie = String(login.getHeader('set-cookie')).split(';')[0];
+  assert.equal(verifyRs256Jwt(decodeURIComponent(cookie.split('=')[1]), publicKey), null, 'phiên MiniSSO không được xác minh bằng khóa công khai mà app khác dùng');
+
+  const me = (await call('GET', '/api/auth/me', null, { cookie })).json();
+  assert.equal(me.authenticated, true);
+  assert.equal(me.user.pendingAccess, true);
+
+  for (const [body, headers] of [[{ targetOrigin: target }, { cookie }], [{ targetOrigin: target, refreshToken: 'cu' }, {}]]) {
+    const r = await call('POST', '/api/auth/handoff/mint', body, headers);
+    assert.equal(r.statusCode, 403);
+    assert.equal(r.json().errorCode, 'ACCOUNT_PENDING');
+  }
+  assert.equal((await call('POST', '/api/auth/handoff/edge-sync', {}, { cookie })).json().establishUrl, null);
+  const ticket = (origin) => tickets.push({ ticket_kind: 'handoff', user_id: user.Id, session_id: null, target_origin: origin, expires_at_utc: future() });
+  ticket(target);
+  assert.equal((await call('POST', '/api/auth/handoff/exchange', { ticket: 't', targetOrigin: target })).statusCode, 403);
+  ticket('https://vinacore-minisso.vercel.app');
+  assert.equal((await call('GET', '/sso-handoff?ticket=t')).getHeader('set-cookie'), undefined);
+  for (const f of [{ grant_type: 'password', username: user.Email, password: 'Moi@12345' }, { grant_type: 'refresh_token', refresh_token: 'cu' }, { grant_type: 'authorization_code', code: 'x', redirect_uri: 'r', code_verifier: verifier }]) {
+    const r = await call('POST', '/oauth/token', { client_id: 'c', ...f });
+    assert.equal(r.statusCode, 400, f.grant_type);
+    assert.equal(r.json().error, 'invalid_grant');
+  }
+  assert.equal(writes.length, 0, 'không ghi refresh token hay vé nào');
+
+  user.Tenant = 'Demo'; // quản trị vừa gán: phiên đang mở dùng được ngay
+  assert.equal((await call('GET', '/api/auth/me', null, { cookie })).json().user.tenant, 'Demo');
+  assert.equal((await call('POST', '/api/auth/handoff/mint', { targetOrigin: target }, { cookie })).statusCode, 200);
+  assert.ok(verifyRs256Jwt((await call('POST', '/api/auth/login', { email: user.Email, password: 'Moi@12345' })).json().accessToken, publicKey));
+
+  for (const [column, claim] of [[undefined, 'false'], [false, 'false'], [true, 'true']]) { // cùng kiểu chuỗi với TokenService.cs
+    user.EmailVerified = column;
+    const r = await call('POST', '/oauth/token', { client_id: 'c', grant_type: 'password', username: user.Email, password: 'Moi@12345', scope: 'openid' });
+    assert.equal(verifyRs256Jwt(r.json().id_token, publicKey).email_verified, claim);
+  }
+});
+
+test('Mật khẩu mẫu: bị chặn ở production và bản xem thử, không ghi vào tài khoản; môi trường thử vẫn vào được', async () => {
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pk8 = privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+  for (const password of ['Admin@123', 'Sales@123', 'Dealer@123', 'Staff@123']) {
+    const user = { Id: 'u-mau', Email: 'mau@x.vn', PasswordHash: makeDotNetPbkdf2(password), FullName: 'Mẫu', Roles: 'Admin', Tenant: 'VinaCore', IsActive: true, AvatarUrl: null };
+    let writes = []; let secretHash = null;
+    const pool = {
+      async query(sql, params = []) {
+        const s = sql.replace(/\s+/g, ' ').trim();
+        if (/^(INSERT|UPDATE|DELETE)/.test(s)) { writes.push(s + JSON.stringify(params)); return { rows: [] }; }
+        if (s.includes('FROM minisso."SigningKeys"')) return { rows: [{ Kid: 'km', PrivateKeyPkcs8: pk8 }] };
+        if (s.includes('FROM minisso."Users"')) return { rows: [user] };
+        if (s.includes('FROM minisso."Clients"')) return { rows: [{ ClientId: 'c', ClientSecretHash: secretHash, AllowedGrants: 'password,client_credentials', AllowedScopes: 'openid', IsActive: true }] };
+        return { rows: [] };
+      },
+    };
+    const call = async (env, url, body) => { writes = []; const r = createMockRes(); await createHandler({ pool, env })(makeMockReq('POST', url, body), r); return r; };
+    const login = { email: user.Email, password: ` ${password} ` };
+    for (const env of [{ VERCEL_ENV: 'production' }, { VERCEL_ENV: 'preview' }]) {
+      const r = await call(env, '/api/auth/login', login);
+      assert.equal(r.statusCode, 403);
+      assert.equal(r.json().errorCode, 'sample_password');
+      assert.equal(writes.length, 1);
+      assert.match(writes[0], /SecurityAuditLogs.*CRITICAL/s);
+      const g = await call(env, '/oauth/token', { grant_type: 'password', client_id: 'c', username: user.Email, password });
+      assert.equal(g.statusCode, 400);
+      assert.equal(g.json().access_token, undefined);
+    }
+    assert.equal((await call({ VERCEL_ENV: 'development' }, '/api/auth/login', login)).statusCode, 200);
+
+    // Khóa client mẫu: không lấy được token dịch vụ, nhưng app đăng nhập hộ người dùng bằng khóa này vẫn chạy.
+    const token = (env, secret, body) => call(env, '/oauth/token', { client_id: 'c', client_secret: secret, ...body });
+    const live = { VERCEL_ENV: 'production' };
+    secretHash = makeDotNetPbkdf2('service-secret-demo');
+    const svc = await token(live, 'service-secret-demo', { grant_type: 'client_credentials' });
+    assert.equal(svc.statusCode, 400);
+    assert.equal(svc.json().error, 'invalid_client');
+    assert.match(writes.join(), /TOKEN_BLOCKED_SAMPLE_SECRET.*CRITICAL/s);
+    assert.equal((await token({ VERCEL_ENV: 'development' }, 'service-secret-demo', { grant_type: 'client_credentials' })).statusCode, 200);
+    user.PasswordHash = makeDotNetPbkdf2('Rieng-Mk-9x');
+    assert.equal((await token(live, 'service-secret-demo', { grant_type: 'password', username: user.Email, password: 'Rieng-Mk-9x' })).statusCode, 200);
+    secretHash = makeDotNetPbkdf2('khoa-rieng-1');
+    assert.equal((await token(live, 'khoa-rieng-1', { grant_type: 'client_credentials' })).statusCode, 200);
+  }
 });

@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MiniSSO.Data;
+using MiniSSO.Domain;
 using MiniSSO.Services;
 using Xunit;
 
@@ -397,7 +398,7 @@ public class SecurityAndOidcIntegrationTests
         var failLogin = await client.PostAsJsonAsync("/api/auth/login", new { email = "noconsent@minisso.dev", password = "Password@123" });
         Assert.Equal(HttpStatusCode.Unauthorized, failLogin.StatusCode);
 
-        // 3. Checked Tier-1 (even if caller declares a role/tenant) succeeds, forces role "User" and default tenant, persists Tier1 & Tier2
+        // 3. Checked Tier-1 (even if caller declares a role/tenant) succeeds, forces role "User" and no tenant until an admin assigns one, persists Tier1 & Tier2
         var okResp = await client.PostAsJsonAsync("/api/auth/register", new
         {
             email = "newmember@minisso.dev",
@@ -414,13 +415,14 @@ public class SecurityAndOidcIntegrationTests
         Assert.True(okJson.GetProperty("ok").GetBoolean());
         var regRoles = okJson.GetProperty("user").GetProperty("roles").EnumerateArray().Select(e => e.GetString()).ToList();
         Assert.Equal(["User"], regRoles);
-        Assert.Equal("VinaCore", okJson.GetProperty("user").GetProperty("tenant").GetString());
+        Assert.Equal(JsonValueKind.Null, okJson.GetProperty("user").GetProperty("tenant").ValueKind);
+        Assert.True(okJson.GetProperty("user").GetProperty("pendingAccess").GetBoolean());
         Assert.True(okJson.GetProperty("consent").GetProperty("consentProfileAndLogin").GetBoolean());
         Assert.True(okJson.GetProperty("consent").GetProperty("consentPreferencesAndAiHistory").GetBoolean());
         Assert.Equal("2026.1", okJson.GetProperty("consent").GetProperty("policyVersion").GetString());
 
         // 4. Login -> /api/auth/me reflects recorded v2026.1 consent
-        await LoginAsAsync(client, "newmember@minisso.dev", "Password@123");
+        (await client.PostAsJsonAsync("/api/auth/login", new { email = "newmember@minisso.dev", password = "Password@123" })).EnsureSuccessStatusCode();
         var meJson = await (await client.GetAsync("/api/auth/me")).Content.ReadFromJsonAsync<JsonElement>();
         var u = meJson.GetProperty("user");
         Assert.False(u.GetProperty("needsConsentConfirmation").GetBoolean());
@@ -456,6 +458,92 @@ public class SecurityAndOidcIntegrationTests
         Assert.Equal(HttpStatusCode.OK, adminRecResp.StatusCode);
         var adminRecJson = await adminRecResp.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(adminRecJson.GetProperty("total").GetInt32() >= 3);
+    }
+
+    [Fact]
+    public async Task SelfRegisteredAccount_CannotReachOtherApps_UntilAdminAssignsTenant()
+    {
+        using var factory = new MiniSsoFactory();
+        using var client = CreateNoRedirectClient(factory);
+        using var admin = CreateNoRedirectClient(factory);
+        await factory.WaitSeededAsync();
+        const string email = "moi@khach.vn", pwd = "Moi@12345", target = "http://localhost:5999", redirect = "http://localhost:5999/auth/callback";
+        static async Task<JsonElement> Json(HttpResponseMessage r) => await r.Content.ReadFromJsonAsync<JsonElement>();
+        var verifier = new string('v', 50);
+        var challenge = SigningKeyStore.Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+        var authorize = $"/oauth/authorize?response_type=code&client_id=vinacore-fleet-sso&redirect_uri={Uri.EscapeDataString(redirect)}&scope=openid&code_challenge={challenge}&code_challenge_method=S256";
+
+        (await client.PostAsJsonAsync("/api/auth/register", new { email, password = pwd, fullName = "Người Mới", consentProfileAndLogin = true })).EnsureSuccessStatusCode();
+        var login = await Json(await client.PostAsJsonAsync("/api/auth/login", new { email, password = pwd }));
+        foreach (var k in new[] { "accessToken", "refreshToken", "edgeTicket" }) Assert.Equal(JsonValueKind.Null, login.GetProperty(k).ValueKind);
+        var uid = login.GetProperty("user").GetProperty("id").GetGuid();
+
+        // Trong MiniSSO vẫn thấy hồ sơ của mình và cờ chờ gán.
+        var me = (await Json(await client.GetAsync("/api/auth/me"))).GetProperty("user");
+        Assert.True(me.GetProperty("pendingAccess").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, me.GetProperty("tenant").ValueKind);
+
+        // Từng đường lấy vé, mã, token sang app khác.
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/auth/handoff/mint", new { targetOrigin = target })).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await Json(await client.PostAsJsonAsync("/api/auth/handoff/edge-sync", new { }))).GetProperty("establishUrl").ValueKind);
+        Assert.Equal("/portal", (await client.GetAsync(authorize)).Headers.Location!.ToString());
+        var consent = await client.PostAsJsonAsync("/api/oauth/consent", new { decision = "allow", clientId = "vinacore-fleet-sso", redirectUri = redirect, scope = "openid", codeChallenge = challenge, codeChallengeMethod = "S256" });
+        Assert.Equal(HttpStatusCode.BadRequest, consent.StatusCode);
+        Assert.Contains("account_pending", await consent.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/v1/identity/tokens", new { tokenName = "x" })).StatusCode);
+
+        // Vé, mã và refresh token có sẵn (kiểu tài khoản bị đưa về chờ gán) cũng không đổi được.
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var c = await db.Clients.FirstAsync(x => x.ClientId == "vinacore-fleet-sso");
+            c.AllowedGrants += ",password";
+            db.RefreshTokens.Add(new RefreshToken { Token = TokenService.Sha256Hex("rt-cu"), UserId = uid, ClientId = c.ClientId, Scope = "openid", FamilyId = Guid.NewGuid(), ExpiresAt = DateTime.UtcNow.AddDays(1) });
+            db.AuthCodes.Add(new AuthCode { Code = TokenService.Sha256Hex("code-cu"), UserId = uid, ClientId = c.ClientId, Scope = "openid", RedirectUri = redirect, CodeChallenge = challenge, CodeChallengeMethod = "S256", ExpiresAt = DateTime.UtcNow.AddMinutes(5) });
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/auth/handoff/mint", new { refreshToken = "rt-cu", targetOrigin = target })).StatusCode);
+        foreach (var form in new Dictionary<string, string>[] {
+            new() { ["grant_type"] = "password", ["username"] = email, ["password"] = pwd },
+            new() { ["grant_type"] = "refresh_token", ["refresh_token"] = "rt-cu" },
+            new() { ["grant_type"] = "authorization_code", ["code"] = "code-cu", ["redirect_uri"] = redirect, ["code_verifier"] = verifier } })
+        {
+            form["client_id"] = "vinacore-fleet-sso";
+            var r = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(form));
+            Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+            Assert.Contains("invalid_grant", await r.Content.ReadAsStringAsync());
+        }
+
+        // Quản trị lọc thấy, để trống tổ chức thì vẫn chờ, gán xong thì phiên đang mở vào được ngay.
+        await LoginAsAsync(admin, "admin@minisso.dev", "Admin@123");
+        async Task<string[]> Filter(string status) => (await Json(await admin.GetAsync($"/api/rbac/users?status={status}"))).GetProperty("items").EnumerateArray().Select(x => x.GetProperty("email").GetString()!).ToArray();
+        Assert.Equal([email], await Filter("pending"));
+        (await admin.PutAsJsonAsync($"/api/v1/users/{uid}", new { tenant = "" })).EnsureSuccessStatusCode();
+        Assert.Equal([email], await Filter("pending"));
+        Assert.Empty(await Filter("selfreg"));
+        (await admin.PutAsJsonAsync($"/api/v1/users/{uid}", new { tenant = "VinaCore", roles = "User" })).EnsureSuccessStatusCode();
+        Assert.Empty(await Filter("pending"));
+        Assert.Equal([email], await Filter("selfreg"));
+
+        Assert.False((await Json(await client.GetAsync("/api/auth/me"))).GetProperty("user").GetProperty("pendingAccess").GetBoolean());
+        var ticket = (await Json(await client.PostAsJsonAsync("/api/auth/handoff/mint", new { targetOrigin = target }))).GetProperty("ticket").GetString();
+        var exchanged = await Json(await client.PostAsJsonAsync("/api/auth/handoff/exchange", new { ticket, targetOrigin = target }));
+        Assert.False(string.IsNullOrEmpty(exchanged.GetProperty("accessToken").GetString()));
+        Assert.StartsWith(redirect + "?code=", (await client.GetAsync(authorize)).Headers.Location!.ToString());
+
+        // Chưa ai xác minh email tự khai, quản trị gán công ty cũng không làm nó thành đã xác minh.
+        var tok = await Json(await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string> { ["grant_type"] = "password", ["client_id"] = "vinacore-fleet-sso", ["username"] = email, ["password"] = pwd, ["scope"] = "openid email" })));
+        Assert.Equal("false", new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(tok.GetProperty("id_token").GetString()!).Claims.Single(c => c.Type == "email_verified").Value);
+
+        // Phiên do sso-hot.mjs ký cho tài khoản chờ gán dùng được ở MiniSSO, không dùng được làm token OAuth.
+        using var hot = CreateNoRedirectClient(factory);
+        var keyStore = factory.Services.GetRequiredService<SigningKeyStore>();
+        var selfJwt = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().WriteToken(new System.IdentityModel.Tokens.Jwt.JwtSecurityToken("http://localhost", null,
+            [new("sub", uid.ToString()), new("email", email)], null, DateTime.UtcNow.AddHours(1), new(keyStore.SelfKey, Microsoft.IdentityModel.Tokens.SecurityAlgorithms.HmacSha256)));
+        hot.DefaultRequestHeaders.Add("Cookie", $"vc_sso_session={selfJwt}");
+        Assert.Equal(HttpStatusCode.OK, (await hot.GetAsync("/api/v1/identity/my-sessions")).StatusCode);
+        hot.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", selfJwt);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await hot.GetAsync("/oauth/userinfo")).StatusCode);
     }
 
     [Fact]
@@ -505,7 +593,8 @@ public class SecurityAndOidcIntegrationTests
         Assert.Equal(HttpStatusCode.OK, step2.StatusCode);
         var step2Json = await step2.Content.ReadFromJsonAsync<JsonElement>();
         Assert.False(step2Json.GetProperty("mfaRequired").GetBoolean());
-        Assert.False(string.IsNullOrEmpty(step2Json.GetProperty("accessToken").GetString()));
+        Assert.True(step2Json.GetProperty("user").GetProperty("pendingAccess").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, step2Json.GetProperty("accessToken").ValueKind); // tự đăng ký: chưa gán tổ chức nên MFA đúng vẫn không có token
     }
 
     [Fact]
@@ -566,45 +655,35 @@ public class SecurityAndOidcIntegrationTests
     }
 
     [Fact]
-    public async Task GlobalAdminAccounts_SeededIdempotently_WithSaltedPbkdf2Hashes_AndAdminRole()
+    public async Task QuanTri_ChiTaoTuBienMoiTruong_KhoiDongLaiKhongGhiDeTaiKhoanDaCo()
     {
         using var factory = new MiniSsoFactory();
         await factory.WaitSeededAsync();
-
-        var expectedAdmins = new[] { "kientlt59@mmail.com", "kientlt59@gmail.com", "tltkien1705@gmail.com", "vun75584@gmail.com" };
-
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        foreach (var email in expectedAdmins)
-        {
-            var user = await db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == email);
-            Assert.NotNull(user);
-            Assert.True(user!.IsActive);
-            Assert.Contains("Admin", user.RoleList, StringComparer.OrdinalIgnoreCase);
+        await Seeder.UpsertGlobalAdminsAsync(db, "quantri@thu.vn", null);
+        Assert.False(await db.Users.AnyAsync(u => u.Email == "quantri@thu.vn"));
 
-            var parts = user.PasswordHash.Split('.', 3);
-            Assert.Equal(3, parts.Length);
-            Assert.Equal("100000", parts[0]);
-            Assert.Equal(16, Convert.FromBase64String(parts[1]).Length);
-            Assert.Equal(32, Convert.FromBase64String(parts[2]).Length);
+        await Seeder.UpsertGlobalAdminsAsync(db, "QuanTri@thu.vn; quantri@thu.vn", "Mk-ban-dau-1");
+        var user = await db.Users.SingleAsync(u => u.Email == "quantri@thu.vn");
+        Assert.True(user.IsActive);
+        Assert.Contains("Admin", user.RoleList);
+        Assert.True(PasswordHasher.Verify("Mk-ban-dau-1", user.PasswordHash));
+
+        user.PasswordHash = PasswordHasher.Hash("Mk-moi-2");
+        user.Roles = "User";
+        user.IsActive = false;
+        await db.SaveChangesAsync();
+        var before = await db.Users.AsNoTracking().OrderBy(u => u.Email).Select(u => u.Email + u.PasswordHash + u.Roles + u.IsActive).ToListAsync();
+        for (var i = 0; i < 2; i++)
+        {
+            await Seeder.SeedAsync(db);
+            await Seeder.UpsertGlobalAdminsAsync(db, "QuanTri@thu.vn; quantri@thu.vn", "Mk-ban-dau-1");
         }
 
-        // Simulate existing live user missing Admin role / inactive / empty hash -> re-seed restores all 3 cleanly
-        var target = await db.Users.FirstAsync(u => u.Email == "kientlt59@mmail.com");
-        target.Roles = "User";
-        target.IsActive = false;
-        target.PasswordHash = "";
-        await db.SaveChangesAsync();
-
-        await Seeder.SeedAsync(db);
-
-        var restored = await db.Users.AsNoTracking().FirstAsync(u => u.Email == "kientlt59@mmail.com");
-        Assert.True(restored.IsActive);
-        Assert.Contains("Admin", restored.RoleList, StringComparer.OrdinalIgnoreCase);
-        Assert.Contains("User", restored.RoleList, StringComparer.OrdinalIgnoreCase);
-        Assert.StartsWith("100000.", restored.PasswordHash);
-        Assert.Equal(1, await db.Users.CountAsync(u => u.Email.ToLower() == "kientlt59@mmail.com"));
+        Assert.Equal(before, await db.Users.AsNoTracking().OrderBy(u => u.Email).Select(u => u.Email + u.PasswordHash + u.Roles + u.IsActive).ToListAsync());
+        Assert.True(PasswordHasher.Verify("Mk-moi-2", (await db.Users.AsNoTracking().SingleAsync(u => u.Email == "quantri@thu.vn")).PasswordHash));
     }
 
     [Fact]
@@ -652,6 +731,7 @@ public class SecurityAndOidcIntegrationTests
         var oauthId = handler.ReadJwtToken(tokJson.GetProperty("id_token").GetString()!);
         Assert.Equal(expectedPicture, oauthAccess.Claims.FirstOrDefault(c => c.Type == "picture")?.Value);
         Assert.Equal(expectedPicture, oauthId.Claims.FirstOrDefault(c => c.Type == "picture")?.Value);
+        Assert.Equal("true", oauthId.Claims.Single(c => c.Type == "email_verified").Value);
 
         // 3. Both /oauth/userinfo and /connect/userinfo return picture & avatarUrl
         foreach (var path in new[] { "/oauth/userinfo", "/connect/userinfo" })
@@ -698,6 +778,89 @@ public class SecurityAndOidcIntegrationTests
         }
     }
 
+    public static readonly string[] FakeHosts =
+    [
+        "minipay-evil.onrender.com", "vinacore-minipay-x.vercel.app", "minisso.onrender.com", "evil.github.io", "evil.pages.dev",
+        "vinacore-minipay.vercel.app.evil.com", "minigeo-v2.onrender.com"
+    ];
+
+    [Fact]
+    public async Task DanhSachMayChu_Du40App_TenGiaVaTenDaBoBiTuChoi_CaCapVeCorsVaOAuth()
+    {
+        using var factory = new MiniSsoFactory();
+        using var client = CreateNoRedirectClient(factory);
+        await factory.WaitSeededAsync();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var apps = await db.EcosystemApps.ToListAsync();
+        Assert.True(apps.Count >= 39);
+        Assert.All(apps, a => Assert.Contains(new Uri(a.Url).Host, FleetHosts.Live));
+        Assert.All(apps, a => Assert.Contains($"vinacore-{a.Slug}.vercel.app", FleetHosts.Live));
+        // Tên đã bỏ trống vẫn còn trong bảng, và một địa chỉ riêng do quản trị tự đặt.
+        apps[0].Url = "https://" + FleetHosts.Retired.First();
+        apps[1].Url = "https://dms.khach-hang.vn";
+        await db.SaveChangesAsync();
+
+        await LoginAsAsync(client, "admin@minisso.dev", "Admin@123");
+        async Task<HttpStatusCode> Mint(string origin) => (await client.PostAsJsonAsync("/api/auth/handoff/mint", new { targetOrigin = origin })).StatusCode;
+        async Task<bool> Cors(string origin)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, "/api/auth/me");
+            req.Headers.Add("Origin", origin);
+            return (await client.SendAsync(req)).Headers.Contains("Access-Control-Allow-Origin");
+        }
+        async Task<bool> OAuth(string host) => (await client.GetAsync("/oauth/authorize?response_type=code&client_id=vinacore-fleet-sso&scope=openid&code_challenge=x&code_challenge_method=S256&redirect_uri="
+            + Uri.EscapeDataString($"https://{host}/auth/callback"))).StatusCode == HttpStatusCode.Redirect;
+
+        var live = FleetHosts.Live.Where(h => h.EndsWith(".vercel.app") || h.EndsWith(".onrender.com")).ToList();
+        Assert.Equal(40, live.Count(h => h.EndsWith(".vercel.app")));
+        Assert.Equal(40, live.Count(h => h.EndsWith(".onrender.com")));
+        foreach (var host in live)
+        {
+            Assert.True(await Mint("https://" + host) == HttpStatusCode.OK, host);
+            Assert.True(await Cors("https://" + host), host);
+            Assert.True(await OAuth(host), host);
+        }
+        // Địa chỉ riêng do quản trị đặt, cổng portal và worker.
+        foreach (var origin in new[] { "https://dms.khach-hang.vn", "https://vinacore-portal.pages.dev", "https://vinacore-edge-gateway.kientlt59.workers.dev" })
+            Assert.Equal(HttpStatusCode.OK, await Mint(origin));
+        foreach (var (returnTo, kept) in new[] { ("https://vinacore-minipay.vercel.app/x", true), ("https://minipay-evil.onrender.com/x", false) })
+        {
+            var sync = await (await client.PostAsJsonAsync("/api/auth/handoff/edge-sync", new { returnTo })).Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(kept, sync.GetProperty("establishUrl").GetString()!.Contains(Uri.EscapeDataString(returnTo)));
+        }
+        foreach (var host in FakeHosts)
+        {
+            Assert.True(await Mint("https://" + host) == HttpStatusCode.BadRequest, host);
+            Assert.False(await Cors("https://" + host), host);
+            Assert.False(await OAuth(host), host);
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, await Mint("http://vinacore-minipay.vercel.app"));
+        Assert.Equal(HttpStatusCode.BadRequest, await Mint("https://vinacore-minipay.vercel.app:8443"));
+
+        await Seeder.SeedAsync(db);
+        db.ChangeTracker.Clear();
+        apps = await db.EcosystemApps.ToListAsync();
+        Assert.DoesNotContain(apps, a => FleetHosts.Retired.Contains(new Uri(a.Url).Host));
+        Assert.Contains(apps, a => a.Url == "https://dms.khach-hang.vn");
+    }
+
+    [Fact]
+    public void MayTinhNoiBo_ChiDuocTinNgoaiProduction()
+    {
+        var old = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
+        var fleet = new Client { ClientId = "vinacore-fleet-sso", RedirectUris = "http://localhost/auth/callback" };
+        try
+        {
+            Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", "Production");
+            Assert.False(FleetHosts.IsTrusted(new Uri("http://localhost:5173")));
+            Assert.False(MiniSSO.Controllers.OAuthController.IsAllowedRedirectUri(fleet, "http://localhost/auth/callback"));
+            Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", "Development");
+            Assert.True(FleetHosts.IsTrusted(new Uri("http://localhost:5173")));
+        }
+        finally { Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", old); }
+    }
+
     [Fact]
     public void ResolvePublicOrigin_Prioritizes_Trusted_Vercel_Origin_And_Rejects_Spoofed()
     {
@@ -734,5 +897,63 @@ public class SecurityAndOidcIntegrationTests
         Assert.Equal("https://vinacore-minisso.vercel.app", hotList[0]);
         Assert.Equal("https://minisso-pw2f.onrender.com", hotList[1]);
         Assert.Single(VinaCore.Core.Auth.VinaSsoAuthEndpoints.ResolveHotAuthAuthorities("http://127.0.0.1:5000"));
+    }
+
+    [Fact]
+    public async Task Demoted_Or_Revoked_Account_Loses_Access_At_Once_And_Admin_Cannot_Demote_Self()
+    {
+        using var factory = new MiniSsoFactory();
+        using var admin = CreateNoRedirectClient(factory);
+        using var second = CreateNoRedirectClient(factory);
+        using var bearer = CreateNoRedirectClient(factory);
+        await factory.WaitSeededAsync();
+        await LoginAsAsync(admin, "admin@minisso.dev", "Admin@123");
+
+        var made = await admin.PostAsJsonAsync("/api/v1/users", new { email = "phu@minisso.dev", password = "PhuTa@123", fullName = "Quản trị phụ", roles = "Admin", tenant = "VinaCore" });
+        Assert.Equal(HttpStatusCode.OK, made.StatusCode);
+        var id = (await made.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var token = await LoginAsAsync(second, "phu@minisso.dev", "PhuTa@123");
+        bearer.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        Assert.Equal(HttpStatusCode.OK, (await second.GetAsync("/api/v1/users")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await bearer.GetAsync("/api/v1/users")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/v1/users/{id}", new { roles = "Sales" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await second.GetAsync("/api/v1/users")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await bearer.GetAsync("/api/v1/users")).StatusCode);
+
+        var me = (await (await admin.GetAsync("/api/v1/users?q=admin@minisso.dev")).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items")[0].GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync($"/api/v1/users/{me}", new { roles = "Sales" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/v1/users")).StatusCode);
+
+        // Đơn vị không có thật phải báo 400, không phải lỗi máy chủ
+        var lost = await admin.PostAsJsonAsync("/api/v1/users", new { email = "lac@minisso.dev", password = "LacDonVi@1", orgUnitId = Guid.NewGuid() });
+        Assert.Equal(HttpStatusCode.BadRequest, lost.StatusCode);
+    }
+
+    [Fact]
+    public async Task Public_Client_Gets_No_Service_Token_And_Password_Grant_Respects_Mfa()
+    {
+        using var factory = new MiniSsoFactory();
+        using var client = CreateNoRedirectClient(factory);
+        await factory.WaitSeededAsync();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Clients.Add(new Client { ClientId = "cong-khai", Name = "Client công khai", AllowedGrants = "client_credentials", AllowedScopes = "openid,api", RedirectUris = "", IsActive = true });
+            var sales = await db.Users.FirstAsync(u => u.Email == "sales@minisso.dev");
+            db.UserMfaSettings.Add(new UserMfaSetting { UserId = sales.Id, IsEnabled = true, TotpSecretBase32 = "JBSWY3DPEHPK3PXP" });
+            await db.SaveChangesAsync();
+        }
+
+        var open = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string> { ["grant_type"] = "client_credentials", ["client_id"] = "cong-khai" }));
+        Assert.Equal(HttpStatusCode.BadRequest, open.StatusCode);
+        Assert.Contains("unauthorized_client", await open.Content.ReadAsStringAsync());
+
+        var pw = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "password", ["client_id"] = "fleet-service", ["client_secret"] = "service-secret-demo", ["username"] = "sales@minisso.dev", ["password"] = "Sales@123", ["scope"] = "openid profile"
+        }));
+        Assert.Equal(HttpStatusCode.BadRequest, pw.StatusCode);
+        Assert.DoesNotContain("access_token", await pw.Content.ReadAsStringAsync());
     }
 }

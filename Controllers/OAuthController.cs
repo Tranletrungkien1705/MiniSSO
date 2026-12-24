@@ -25,32 +25,19 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
         ["api"] = "Gọi API hệ sinh thái thay mặt bạn"
     };
 
-    private static bool IsProductionEnv() =>
-        string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Production", StringComparison.OrdinalIgnoreCase);
+    private static bool IsProductionEnv() => FleetHosts.IsProduction;
 
     private async Task<HashSet<string>> GetAllowedEcosystemHostsAsync()
     {
-        var hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "vinacore-portal.pages.dev"
-        };
+        var hosts = new HashSet<string>(FleetHosts.Live, StringComparer.OrdinalIgnoreCase);
         var urls = await db.EcosystemApps.AsNoTracking()
             .Where(a => a.IsActive && !string.IsNullOrEmpty(a.Url))
             .Select(a => a.Url)
             .ToListAsync();
         foreach (var u in urls)
         {
-            if (Uri.TryCreate(u, UriKind.Absolute, out var parsed) && !string.IsNullOrWhiteSpace(parsed.Host))
+            if (Uri.TryCreate(u, UriKind.Absolute, out var parsed) && !string.IsNullOrWhiteSpace(parsed.Host) && !FleetHosts.Retired.Contains(parsed.Host))
                 hosts.Add(parsed.Host);
-        }
-        var slugs = await db.EcosystemApps.AsNoTracking()
-            .Where(a => a.IsActive && !string.IsNullOrEmpty(a.Slug))
-            .Select(a => a.Slug)
-            .ToListAsync();
-        foreach (var slug in slugs)
-        {
-            var clean = System.Text.RegularExpressions.Regex.Replace(slug.ToLowerInvariant(), @"[^a-z0-9-]", "");
-            if (clean.Length > 0) hosts.Add($"vinacore-{clean}.vercel.app");
         }
         var extra = Environment.GetEnvironmentVariable("SSO_ALLOWED_REDIRECT_HOSTS") ?? "";
         foreach (var h in extra.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -63,7 +50,7 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
     public static bool IsAllowedRedirectUri(Client client, string? redirectUri, IReadOnlySet<string>? allowedHosts = null)
     {
         if (string.IsNullOrWhiteSpace(redirectUri)) return false;
-        if (client.Redirects.Contains(redirectUri)) return true;
+        if (client.Redirects.Contains(redirectUri) && !(IsProductionEnv() && Uri.TryCreate(redirectUri, UriKind.Absolute, out var exact) && exact.IsLoopback)) return true;
         if (!string.Equals(client.ClientId, "vinacore-fleet-sso", StringComparison.OrdinalIgnoreCase))
             return false;
         if (!Uri.TryCreate(redirectUri, UriKind.Absolute, out var uri)) return false;
@@ -126,6 +113,9 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return Redirect($"/login?returnUrl={Uri.EscapeDataString(Request.Path + Request.QueryString)}");
         }
+
+        if (await db.Users.AnyAsync(u => u.Id == uid && u.Tenant == AppUser.UnassignedTenant))
+            return Redirect("/portal");
 
         // First-party VinaCore Fleet SSO auto-completes without redundant consent click-through
         if (string.Equals(client.ClientId, "vinacore-fleet-sso", StringComparison.OrdinalIgnoreCase))
@@ -312,6 +302,8 @@ public class OAuthController(AuthService auth, AppDbContext db, AuditService aud
         var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid && u.IsActive);
         if (user == null)
             return (false, "account_disabled", null);
+        if (user.IsPendingTenant)
+            return (false, "account_pending", null);
 
         Guid? sessionId = Guid.TryParse(User.FindFirstValue("sid"), out var sid) ? sid : null;
         var code = await auth.CreateAuthCodeAsync(client.ClientId, uid, redirectUri, resolvedScope, codeChallenge, codeChallengeMethod, sessionId, nonce);

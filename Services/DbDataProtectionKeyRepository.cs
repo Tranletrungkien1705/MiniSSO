@@ -13,14 +13,17 @@ public sealed class DbDataProtectionKeyRepository(IServiceScopeFactory scopeFact
 {
     private static void EnsureTable(AppDbContext db)
     {
-        db.Database.ExecuteSqlRaw("""
+        var conn = db.Database.GetDbConnection();
+        if (conn.State != System.Data.ConnectionState.Open) conn.Open();
+        // Bộ chạy DDL chung có khóa: hai tiến trình cùng tạo bảng trên PostgreSQL không lỗi trùng.
+        VinaCore.Core.Data.VinaSafeMigrator.ExecuteDdlAsync(conn, """
             CREATE TABLE IF NOT EXISTS "DataProtectionKeys" (
                 "Id" TEXT PRIMARY KEY,
                 "FriendlyName" TEXT NOT NULL,
                 "Xml" TEXT NOT NULL,
                 "CreatedAtUtc" TEXT NOT NULL
             );
-            """);
+            """).GetAwaiter().GetResult();
     }
 
     public IReadOnlyCollection<XElement> GetAllElements()

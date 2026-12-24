@@ -1,12 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, downloadExportFile } from '../api'
 import {
   Network, Handshake, Activity, ShieldCheck, FileSpreadsheet, FileText, LogIn, ArrowUpRight, RefreshCw, Pencil, Search, Layers,
   LayoutGrid, ShoppingCart, Car, Warehouse, ReceiptText, HeartHandshake, ServerCog, Globe2, Boxes
 } from 'lucide-react'
 import {
-  VinaWorkflowMap,
   VinaCountUp,
   useVinaI18n,
   resolveSmartAppUrl,
@@ -31,6 +30,9 @@ const CATEGORY_DEFS = [
 ]
 const CAT_ICON = Object.fromEntries(CATEGORY_DEFS.map((c) => [c.id, c.Icon]))
 
+// Loaded after sign-in only: the login screen never waits for the 3D code.
+const GateOverview = lazy(() => import('../components/GateOverview.jsx'))
+
 const PORTAL_CSS = `
 .vp-shell {
   background: #ffffff;
@@ -45,12 +47,12 @@ const PORTAL_CSS = `
 .vp-brand { min-width: 0; }
 .vp-btn svg, .vp-tab svg { flex-shrink: 0; }
 .vp-btn { min-height: 36px; }
-.vp-btn:focus-visible, .vp-tab:focus-visible, .vp-search input:focus-visible { outline: 2px solid #00703c; outline-offset: 2px; }
+.vp-btn:focus-visible, .vp-tab:focus-visible, .vp-search input:focus-visible { outline: 2px solid #04654c; outline-offset: 2px; }
 .vp-kpi { box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); }
 .vp-search-wrap { position: relative; width: 280px; max-width: 100%; }
 .vp-search-wrap > svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: #64748b; pointer-events: none; }
 .vp-search-wrap .vp-search { width: 100%; padding-left: 36px; min-height: 38px; }
-.vp-search:focus { outline: none; border-color: #00703c; box-shadow: 0 0 0 3px rgba(0, 112, 60, 0.12); }
+.vp-search:focus { outline: none; border-color: #04654c; box-shadow: 0 0 0 3px rgba(4, 101, 76, 0.12); }
 .vp-empty { grid-column: 1 / -1; text-align: center; color: #64748b; padding: 40px 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .vp-card-actions { flex-wrap: wrap; }
 .vp-card-actions .vp-btn { min-height: 34px; }
@@ -70,7 +72,7 @@ const PORTAL_CSS = `
 .vp-brand { display: flex; align-items: center; gap: 12px; }
 .vp-logo {
   width: 38px; height: 38px; border-radius: 10px;
-  background: linear-gradient(135deg, #008a4a, #00703c);
+  background: linear-gradient(135deg, #008a4a, #04654c);
   display: grid; place-items: center; font-weight: 800; font-size: 18px; color: #fff; flex-shrink: 0;
 }
 .vp-brand h1 { margin: 0; font-size: 18px; font-weight: 800; color: #0f172a; }
@@ -82,31 +84,27 @@ const PORTAL_CSS = `
   cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
   transition: background .15s, border-color .15s, color .15s;
 }
-.vp-btn:hover { background: #f8fafc; border-color: #94a3b8; color: #00703c; }
+.vp-btn:hover { background: #f8fafc; border-color: #94a3b8; color: #04654c; }
 .vp-btn:disabled { opacity: .55; cursor: not-allowed; }
-.vp-btn.primary { background: #00703c; border-color: #00703c; color: #ffffff; }
-.vp-btn.primary:hover { background: #005a30; border-color: #005a30; color: #ffffff; }
-.vp-btn.ok { background: #ecfdf5; border-color: #a7f3d0; color: #00703c; }
-.vp-btn.teal { background: #00703c; border-color: #00703c; color: #ffffff; }
+.vp-btn.primary { background: #04654c; border-color: #04654c; color: #ffffff; }
+.vp-btn.primary:hover { background: #034a38; border-color: #034a38; color: #ffffff; }
+.vp-btn.ok { background: #e9f5f0; border-color: #b3d8cb; color: #04654c; }
+.vp-btn.teal { background: #04654c; border-color: #04654c; color: #ffffff; }
 .vp-btn.sky { background: #f8fafc; border-color: #cbd5e1; color: #0f172a; }
 .vp-btn.sm { padding: 5px 10px; font-size: 12px; }
 .vp-body { padding: 20px 22px 28px; background: #f8fafc; }
 .vp-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .vp-kpi { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; }
 .vp-kpi .label { font-size: 12px; color: #64748b; font-weight: 600; }
-.vp-kpi .val { font-size: 24px; font-weight: 800; margin-top: 4px; color: #00703c; }
+.vp-kpi .val { font-size: 24px; font-weight: 800; margin-top: 4px; color: #04654c; }
 .vp-kpi .sub { font-size: 11.5px; color: #64748b; margin-top: 2px; word-break: break-word; }
-.vp-tip {
-  background: #ecfdf5; border: 1px solid #a7f3d0;
-  color: #065f46; border-radius: 10px; padding: 10px 14px; font-size: 12.5px; margin-bottom: 16px; line-height: 1.5;
-}
 .vp-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .vp-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .vp-tab {
   background: #ffffff; border: 1px solid #cbd5e1; color: #475569; font-family: inherit;
   padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
 }
-.vp-tab.active { background: #00703c; border-color: #00703c; color: #ffffff; }
+.vp-tab.active { background: #04654c; border-color: #04654c; color: #ffffff; }
 .vp-search {
   background: #ffffff; border: 1px solid #cbd5e1; color: #0f172a;
   padding: 8px 12px; border-radius: 8px; width: 280px; max-width: 100%; font-size: 13px;
@@ -131,18 +129,18 @@ const PORTAL_CSS = `
   display: flex; flex-direction: column; gap: 10px;
   transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease;
 }
-.vp-card:hover { transform: translateY(-3px); border-color: #00703c; box-shadow: 0 12px 28px rgba(0, 112, 60, 0.12); }
-.vp-card-ico { width: 38px; height: 38px; border-radius: 10px; background: #ecfdf5; color: #00703c; display: grid; place-items: center; flex-shrink: 0; }
+.vp-card:hover { transform: translateY(-3px); border-color: #04654c; box-shadow: 0 12px 28px rgba(4, 101, 76, 0.12); }
+.vp-card-ico { width: 38px; height: 38px; border-radius: 10px; background: #e9f5f0; color: #04654c; display: grid; place-items: center; flex-shrink: 0; }
 .vp-card-head { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
 .vp-tab { display: inline-flex; align-items: center; gap: 6px; transition: background .15s, border-color .15s, color .15s; }
-.vp-tab:hover:not(.active) { border-color: #00703c; color: #00703c; }
+.vp-tab:hover:not(.active) { border-color: #04654c; color: #04654c; }
 .vp-cat-tag.warn { background: #fffbeb; color: #b45309; }
 .vp-status.idle .dot { background: #94a3b8; }
 .vp-status.ready .dot { background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18); }
 .vp-status.waking .dot { background: #f59e0b; animation: vp-pulse 1.2s ease-in-out infinite; }
 .vp-status.fail .dot { background: #dc2626; }
 @keyframes vp-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-.vp-card.highlight { border-color: #00703c; background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%); }
+.vp-card.highlight { border-color: #04654c; background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%); }
 .vp-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .vp-app-name { font-size: 15px; font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; color: #0f172a; }
 .vp-cat-tag {
@@ -153,26 +151,25 @@ const PORTAL_CSS = `
 .vp-status .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .vp-status.idle { background: #f1f5f9; color: #64748b; }
 .vp-status.waking { background: #fffbeb; color: #b45309; }
-.vp-status.ready { background: #ecfdf5; color: #00703c; }
+.vp-status.ready { background: #e9f5f0; color: #04654c; }
 .vp-status.fail { background: #fef2f2; color: #dc2626; }
 .vp-desc { font-size: 12.5px; color: #475569; line-height: 1.48; flex: 1; }
 .vp-url-line {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; color: #00703c;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; color: #04654c;
   background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 5px 8px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .vp-card-actions { display: flex; gap: 8px; margin-top: 2px; }
 .vp-card-actions .open { flex: 1; justify-content: center; }
 .vp-toast {
-  position: fixed; bottom: 18px; right: 18px; background: #00703c; border: 1px solid #005a30;
+  position: fixed; bottom: 18px; right: 18px; background: #04654c; border: 1px solid #034a38;
   color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; z-index: 70;
-  box-shadow: 0 10px 24px rgba(0, 112, 60, 0.25);
+  box-shadow: 0 10px 24px rgba(4, 101, 76, 0.25);
 }
 `
 
 export default function PortalPage({ authUser = null }) {
   const { t } = useVinaI18n()
-  const navigate = useNavigate()
   const [apps, setApps] = useState([])
   const [activeCat, setActiveCat] = useState('all')
   const [query, setQuery] = useState('')
@@ -183,13 +180,13 @@ export default function PortalPage({ authUser = null }) {
   const ssoView = {
     idle: { text: t('portal.sso_idle', 'Chưa kiểm tra'), color: '#64748b', sub: t('portal.sso_idle_sub', 'Chữ ký số & kết nối an toàn') },
     checking: { text: t('portal.sso_checking', 'Đang kiểm tra...'), color: '#d97706', sub: t('portal.sso_checking_sub', 'Đang gọi /.well-known/openid-configuration') },
-    ok: { text: t('portal.sso_ok', 'Kết nối an toàn'), color: '#00703c', sub: `${t('portal.sso_issuer', 'Địa chỉ')}: ${ssoState.detail}` },
+    ok: { text: t('portal.sso_ok', 'Kết nối an toàn'), color: '#04654c', sub: `${t('portal.sso_issuer', 'Địa chỉ')}: ${ssoState.detail}` },
     fail: { text: t('portal.sso_fail', 'Lỗi kết nối'), color: '#dc2626', sub: ssoState.detail }
   }[ssoState.key]
   const [toast, setToast] = useState('')
   const [exporting, setExporting] = useState('')
-  const [activeWfStep, setActiveWfStep] = useState('sso-b4-portal')
   const toastTimerRef = useRef(null)
+  const listRef = useRef(null)
 
   const showToast = (msg) => {
     setToast(msg)
@@ -217,7 +214,7 @@ export default function PortalPage({ authUser = null }) {
           }
           if (a.lastHealthStatus) {
             const norm = String(a.lastHealthStatus).trim().toLowerCase()
-            const isHealthy = norm === 'healthy' || norm === 'ok' || norm === 'ổn định'
+            const isHealthy = norm.startsWith('healthy') || norm === 'fallbackrender' || norm === 'ok' || norm === 'ổn định'
             const isPending = a.lastHealthStatus === 'Chờ deploy Render'
             initial[a.id] = {
               status: isHealthy ? 'ready' : (isPending ? 'pending' : 'fail'),
@@ -321,9 +318,9 @@ export default function PortalPage({ authUser = null }) {
         }, 14000)
       }
       return { ok, waking }
-    } catch {
-      setStateMap((prev) => ({ ...prev, [id]: { status: 'pending', note: t('portal.note_waking_cf', 'Đang đánh thức qua Cloudflare...') } }))
-      return { ok: false, waking: true }
+    } catch (err) {
+      setStateMap((prev) => ({ ...prev, [id]: { status: 'fail', note: err?.message || t('portal.note_retry_fail', 'Không phản hồi') } }))
+      return { ok: false, waking: false }
     }
   }
 
@@ -396,8 +393,8 @@ export default function PortalPage({ authUser = null }) {
     if (exporting) return
     setExporting(type)
     try {
-      if (type === 'xlsx') await downloadExportFile('portal.xlsx', 'vinacore-portal-39-apps.xlsx')
-      else await downloadExportFile('portal.pdf', 'vinacore-portal-39-apps.pdf')
+      if (type === 'xlsx') await downloadExportFile('portal.xlsx', 'vinacore-portal.xlsx')
+      else await downloadExportFile('portal.pdf', 'vinacore-portal.pdf')
     } catch (err) {
       showToast(err?.message || t('portal.export_fail', 'Không thể xuất báo cáo.'))
     } finally {
@@ -405,8 +402,19 @@ export default function PortalPage({ authUser = null }) {
     }
   }
 
+  const showFamily = (cat) => {
+    setActiveCat(cat)
+    listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
   return (
-    <div className="vp-shell">
+    <>
+    {authUser && (
+      <Suspense fallback={<div style={{ height: 'clamp(500px, calc(100vh - 128px), 760px)' }} />}>
+        <GateOverview apps={apps} isAdmin={authUser.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')} onPickFamily={showFamily} />
+      </Suspense>
+    )}
+    <div className="vp-shell" ref={listRef} style={{ scrollMarginTop: 72 }}>
       <style>{PORTAL_CSS}</style>
 
       <header className="vp-header">
@@ -433,7 +441,7 @@ export default function PortalPage({ authUser = null }) {
       </header>
 
       <div className="vp-body">
-        <section className="vp-summary">
+        {!authUser && <section className="vp-summary">
           <div className="vp-kpi">
             <div className="label">{t('portal.kpi_total', 'Tổng số dịch vụ')}</div>
             <div className="val"><VinaCountUp value={apps.length} /></div>
@@ -454,39 +462,7 @@ export default function PortalPage({ authUser = null }) {
             <div className="val" style={{ fontSize: 16, marginTop: 8, color: ssoView.color }}>{ssoView.text}</div>
             <div className="sub">{ssoView.sub}</div>
           </div>
-        </section>
-
-        <div className="vp-tip">
-          <strong>{t('portal.tip_title', 'Hướng dẫn vận hành:')}</strong> {t('portal.tip_body', 'Mọi ứng dụng ưu tiên chạy qua Vercel Edge (ví dụ https://vinacore-dropshipopsvn.vercel.app) và tự động dự phòng sang Render khi Edge gián đoạn. Thông tin đăng nhập nhạy cảm đã được gỡ bỏ khỏi giao diện công khai để đảm bảo an toàn hệ thống.')}
-        </div>
-
-        <VinaWorkflowMap
-          compact
-          title={t('dash.wf_title_portal', 'Luồng Định danh Doanh nghiệp & Cổng 39 Ứng dụng VinaCore (8 Bước)')}
-          subtitle={t('dash.wf_subtitle_portal', 'Theo dõi luồng từ Sơ đồ Tổ chức → Mạng lưới & Công ty → Người dùng → Bảo mật 2 lớp → Cổng 39 Ứng dụng → Bảo mật Phiên → Bản quyền → Giám sát kết nối.')}
-          activeStepId={activeWfStep}
-          steps={[
-            { id: 'sso-b0-org', stepNo: 1, phase: 'input', title: 'Sơ đồ Tổ chức & Đa Mạng lưới', subtitle: 'Dựng cây tổ chức & phân quyền', role: 'Quản trị', countLabel: 'đơn vị', route: '/org-chart' },
-            { id: 'sso-b1-clients', stepNo: 2, phase: 'input', title: 'Mạng lưới & Công ty', subtitle: 'Ứng dụng kết nối', role: 'Quản trị', countLabel: 'ứng dụng', route: '/clients' },
-            { id: 'sso-b2-users', stepNo: 3, phase: 'input', title: 'Người dùng & Đồng thuận NĐ 13/2023', subtitle: 'Quản lý danh bạ & đồng thuận 2 mức v2026.1', role: 'HR/Admin', countLabel: 'NĐ 13', route: '/users', passLabel: 'Xác thực 2 lớp', passRoute: '/identity-hub', failLabel: 'Đồng thuận NĐ 13', failRoute: '/consents' },
-            { id: 'sso-b3-mfa', stepNo: 4, phase: 'process', title: 'Xác thực SSO, Bảo mật 2 lớp & Khóa truy cập', subtitle: 'Bảo vệ tài khoản bằng mã xác thực & khóa truy cập', role: 'Người dùng', countLabel: '2 lớp', route: '/identity-hub', passLabel: 'Mở Cổng 39 App', passRoute: '/portal', failLabel: 'Nhật ký An ninh', failRoute: '/security' },
-            { id: 'sso-b4-portal', stepNo: 5, phase: 'process', title: 'Cổng Truy cập 39 Ứng dụng VinaCore', subtitle: 'Điều hướng một cửa toàn bộ hệ sinh thái', role: 'Tất cả', count: apps.length || 39, countLabel: 'ứng dụng', status: 'ok', route: '/portal' },
-            { id: 'sso-b5-security', stepNo: 6, phase: 'approve', title: 'Giám sát Phiên, Thu hồi quyền & Bảo mật', subtitle: 'Theo dõi phiên sống & thu hồi quyền tức thì', role: 'Bảo mật', countLabel: 'Nhật ký', route: '/security', passLabel: 'Kiểm soát Bản quyền', passRoute: '/licenses', failLabel: 'Phân quyền RBAC', failRoute: '/rbac' },
-            { id: 'sso-b6-licenses', stepNo: 7, phase: 'finance', phaseLabel: '4. Bản quyền sử dụng', title: 'Quản lý Bản quyền sử dụng & Hạn mức người dùng', subtitle: 'Kiểm soát bản quyền & vượt hạn mức người dùng', role: 'Kinh doanh', countLabel: 'bản quyền', route: '/licenses', passLabel: 'Giám sát Kết nối', passRoute: '/oidc', failLabel: 'Cấu hình Hệ thống', failRoute: '/system-config' },
-            { id: 'sso-b7-oidc', stepNo: 8, phase: 'done', title: 'Báo cáo & Giám sát kết nối', subtitle: 'Kiểm tra kết nối ứng dụng & xuất báo cáo kiểm toán', role: 'Quản lý', count: readyCount, countLabel: 'ổn định', status: 'ok', route: '/oidc', passLabel: 'Mở Cổng 39 App', passRoute: '/portal', failLabel: 'Kiểm tra An ninh', failRoute: '/security' }
-          ].map((s) => ({
-            ...s,
-            title: t(`wf.${s.id}.title`, s.title, { n: apps.length }),
-            subtitle: t(`wf.${s.id}.subtitle`, s.subtitle),
-            role: t(`wf.${s.id}.role`, s.role),
-            countLabel: t(`wf.${s.id}.count_label`, s.countLabel),
-            ...(s.phaseLabel ? { phaseLabel: t(`wf.${s.id}.phase`, s.phaseLabel) } : {})
-          }))}
-          onSelectStep={(step) => {
-            setActiveWfStep(step.id)
-            if (step?.route && step.route !== '/portal') navigate(step.route)
-          }}
-        />
+        </section>}
 
         <div className="vp-toolbar">
           <div className="vp-tabs" role="tablist" aria-label={t('portal.groups_aria', 'Nhóm ứng dụng')}>
@@ -657,5 +633,6 @@ export default function PortalPage({ authUser = null }) {
 
       {toast && <div className="vp-toast" role="status" aria-live="polite">{toast}</div>}
     </div>
+    </>
   )
 }

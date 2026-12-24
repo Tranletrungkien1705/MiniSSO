@@ -10,8 +10,13 @@ public class AppUser
     public string? Phone { get; set; }
     public string Roles { get; set; } = "";      // csv, vd "Admin,Sales"
     public string? Tenant { get; set; }           // tổ chức/đại lý (claim cho app downstream)
+    /// <summary>Mã "chưa gán tổ chức": chưa được cấp vé, token hay phiên sang app khác. Khác null (tài khoản cũ để trống tổ chức).</summary>
+    public const string UnassignedTenant = "CHUA-GAN";
+    public bool IsPendingTenant => Tenant == UnassignedTenant;
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>Do quản trị nhập hoặc đã xác minh; tài khoản tự đăng ký và tài khoản có trước khi thêm cột là false.</summary>
+    public bool EmailVerified { get; set; }
     public DateTime? LastLoginAt { get; set; }
     public string? LastLoginIp { get; set; }
     public int FailedLoginCount { get; set; }

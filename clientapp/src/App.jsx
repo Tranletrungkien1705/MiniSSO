@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   Network, ShieldCheck, Compass, Users, ScrollText, LockKeyhole, KeyRound,
@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { api, authApi, consentApi, downloadExportFile } from './api'
 import { TwoTierConsentBox } from './components/ConsentBox'
+import PendingAccess from './components/PendingAccess.jsx'
 import { ExportToolbarButtons, Flash } from './components/Ui'
 import { VinaCopilotDrawer, VinaI18nProvider, VinaLanguageSwitcher, VinaNotifBell, VinaRowDetailHost, VinaSkyTopbar, VinaWorkflowMap, useVinaI18n } from './vinacore-ui/index.js'
 import AdminConsentsPage from './pages/AdminConsentsPage.jsx'
@@ -101,9 +102,18 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
   const isPortal = pathname === '/portal'
   const isUserSelfRoute = pathname === '/privacy-consent' || pathname === '/identity-hub'
   const isAdmin = !!authState.user?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
+  const isPending = !!authState.user?.pendingAccess && !isAdmin // quản trị vẫn cần menu để tự gán công ty
   const isScopedRoute = pathname === '/users' || (pathname.startsWith('/users/') && pathname !== '/users/new') || pathname === '/org-chart' || pathname.startsWith('/org-chart/')
 
-  const navGroups = useMemo(() => [
+  const navGroups = useMemo(() => isPending ? [{
+    id: 'self',
+    label: t('pending.menu', 'Tài khoản của tôi'),
+    items: [
+      { id: 'portal', to: '/portal', label: t('pending.status', 'Tình trạng cấp quyền') },
+      { id: 'identity-hub', to: '/identity-hub', label: t('pending.profile', 'Hồ sơ và xác thực') },
+      { id: 'privacy-consent', to: '/privacy-consent', label: t('pending.privacy', 'Quyền riêng tư') }
+    ]
+  }] : [
     {
       id: 'tier1',
       label: t('menu.tier1', 'Tổ chức & Tài khoản'),
@@ -122,7 +132,7 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
       items: [
         { id: 'portal', to: '/portal', label: t('menu.portal', 'Cổng Ứng dụng') },
         { id: 'customer', to: '/customer', label: t('menu.customer_portal', 'Cổng Khách hàng') },
-        { id: 'identity-hub', to: '/identity-hub', label: t('menu.identity_hub', 'Xác thực SSO, Bảo mật 2 lớp & Khóa đăng nhập') },
+        { id: 'identity-hub', to: '/identity-hub', label: t('menu.identity_hub', 'Xác thực 2 lớp & Khóa truy cập') },
         { id: 'privacy-consent', to: '/privacy-consent', label: t('menu.privacy', 'Quyền riêng tư NĐ 13/2023') }
       ]
     },
@@ -142,7 +152,7 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
         ...(isAdmin ? [{ id: 'system-config', to: '/system-config', label: t('menu.system_config', 'Cấu hình Hệ thống & Đa ngôn ngữ') }] : [])
       ]
     }
-  ], [isAdmin, t])
+  ], [isAdmin, isPending, t])
 
   // Direct full-page login redirect when unauthenticated (NEVER show navigation/menu or login popup)
   if (authState.loading) {
@@ -158,6 +168,8 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
   if (!authState.user) {
     return <Navigate to={`/login?returnUrl=${encodeURIComponent(pathname + search)}`} replace />
   }
+
+  if (isPending && !isPortal && !isUserSelfRoute) return <Navigate to="/portal" replace />
 
   const doLogout = async () => {
     try { sessionStorage.removeItem('vc_edge_synced_sid') } catch (err) { console.warn('sessionStorage clear skipped:', err) }
@@ -182,7 +194,7 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
         groups={navGroups}
         activePath={pathname}
         onNavigate={(item) => item?.to && navigate(item.to)}
-        showAppSwitcher={true}
+        showAppSwitcher={!isPending}
         rightSlot={(
           <>
             <VinaNotifBell />
@@ -204,7 +216,9 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
           <FirstLoginConsentBanner user={authState.user} onConfirmed={onConsentConfirmed} />
         )}
 
-        {!isPortal && !isUserSelfRoute && !isScopedRoute && !isAdmin ? (
+        {isPending && !isUserSelfRoute ? (
+          <PendingAccess user={authState.user} onRecheck={onConsentConfirmed} onLogout={doLogout} />
+        ) : !isPortal && !isUserSelfRoute && !isScopedRoute && !isAdmin ? (
           <AdminGate user={authState.user} onLogout={doLogout} />
         ) : (
           <Outlet />
@@ -290,7 +304,7 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       countLabel: 'bật 2 lớp',
       status: 'ok',
       route: '/identity-hub',
-      passLabel: 'Mở Cổng 39 App',
+      passLabel: 'Mở Cổng Ứng dụng',
       passRoute: '/portal',
       failLabel: 'Nhật ký An ninh',
       failRoute: '/security'
@@ -350,7 +364,7 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       countLabel: 'đồng thuận',
       status: 'ok',
       route: '/oidc',
-      passLabel: 'Mở Cổng 39 App',
+      passLabel: 'Mở Cổng Ứng dụng',
       passRoute: '/portal',
       failLabel: 'Kiểm tra An ninh',
       failRoute: '/security'
@@ -394,10 +408,10 @@ function Dashboard({ authState, onExport, exporting }) {
     return (
       <div className="card" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
         <h2 style={{ marginTop: 0 }}>{t('dash.guest_title', 'VinaCore MiniSSO — Cổng đăng nhập tập trung')}</h2>
-        <p className="muted">{t('dash.guest_desc', 'Vui lòng đăng nhập tài khoản quản trị để xem bảng điều khiển, xuất báo cáo Excel/PDF và quản trị 39 ứng dụng trong hệ sinh thái.')}</p>
+        <p className="muted">{t('dash.guest_desc', 'Vui lòng đăng nhập tài khoản quản trị để xem bảng điều khiển, xuất báo cáo Excel/PDF và quản trị các ứng dụng trong hệ sinh thái.')}</p>
         <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', marginTop: 14 }}>
           <Link className="btn primary" to="/login">{t('dash.login_btn', 'Đăng nhập MiniSSO')}</Link>
-          <Link className="btn" to="/portal">{t('dash.open_portal', 'Mở Cổng 39 Ứng dụng')}</Link>
+          <Link className="btn" to="/portal">{t('dash.open_portal', 'Mở Cổng Ứng dụng')}</Link>
         </div>
       </div>
     )
@@ -410,8 +424,8 @@ function Dashboard({ authState, onExport, exporting }) {
   return (
     <>
       <VinaWorkflowMap
-        title={t('dash.wf_title', 'Luồng Định danh Doanh nghiệp & Cổng 39 Ứng dụng (8 Bước)')}
-        subtitle={t('dash.wf_subtitle', 'Sơ đồ Tổ chức → Mạng lưới & Công ty → Người dùng NĐ 13 → Đăng nhập & Bảo mật 2 lớp → Cổng 39 Ứng dụng → Giám sát Phiên → Bản quyền sử dụng → Báo cáo & Giám sát kết nối.')}
+        title={t('dash.wf_title', 'Luồng Định danh Doanh nghiệp & Cổng Ứng dụng (8 Bước)')}
+        subtitle={t('dash.wf_subtitle', 'Sơ đồ Tổ chức → Mạng lưới & Công ty → Người dùng NĐ 13 → Đăng nhập & Bảo mật 2 lớp → Cổng Ứng dụng → Giám sát Phiên → Bản quyền sử dụng → Báo cáo & Giám sát kết nối.')}
         steps={workflowSteps}
         activeStepId={activeStepId}
         onSelectStep={(step) => {
@@ -456,12 +470,12 @@ function Dashboard({ authState, onExport, exporting }) {
         <div className="kpi">
           <span className="kpi-ico"><ReceiptText {...IC} /></span>
           <div className="v">{d.activeLicenses} / {d.totalLicenses}</div>
-          <div className="l">{t('dash.kpi_licenses', 'Bản quyền sử dụng')} ({d.ecosystemAppsCount || 39} {t('dash.apps_unit', 'App')})</div>
+          <div className="l">{t('dash.kpi_licenses', 'Bản quyền sử dụng')} ({d.ecosystemAppsCount ?? 0} {t('dash.apps_unit', 'App')})</div>
           <div className="s">{d.licenseChecks24h} {t('dash.kpi_licenses_sub', 'lượt check 24h qua')}</div>
         </div>
         <div className="kpi">
           <span className={`kpi-ico ${d.securityAlerts24h > 0 ? 'danger' : ''}`}><ShieldAlert {...IC} /></span>
-          <div className="v" style={{ color: d.securityAlerts24h > 0 ? '#dc2626' : '#00703c' }}>
+          <div className="v" style={{ color: d.securityAlerts24h > 0 ? '#dc2626' : '#04654c' }}>
             {d.securityAlerts24h}
           </div>
           <div className="l">{t('dash.kpi_alerts', 'Cảnh báo an ninh (24h)')}</div>
@@ -473,7 +487,7 @@ function Dashboard({ authState, onExport, exporting }) {
         <h2>{t('dash.system_addr', 'Địa chỉ hệ thống & Bảo mật')}</h2>
         <p className="mono" style={{ fontSize: 13.5, overflowWrap: 'anywhere' }}>{d.issuer}</p>
         <p className="muted" style={{ marginBottom: 0 }}>
-          {t('dash.system_desc', 'Đăng nhập một lần cho toàn hệ sinh thái — chữ ký số bảo vệ phiên, bắt buộc xác minh an toàn, bảo mật 2 lớp, kho khóa truy cập cá nhân, đồng thuận 2 mức NĐ 13/2023/NĐ-CP & Cổng 39 ứng dụng VinaCore.')}
+          {t('dash.system_desc', 'Đăng nhập một lần cho toàn hệ sinh thái — chữ ký số bảo vệ phiên, bắt buộc xác minh an toàn, bảo mật 2 lớp, kho khóa truy cập cá nhân, đồng thuận 2 mức NĐ 13/2023/NĐ-CP & Cổng các ứng dụng VinaCore.')}
         </p>
       </div>
     </>
@@ -543,11 +557,12 @@ export default function App() {
 function AppInner() {
   const { t } = useVinaI18n()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const [authState, setAuthState] = useState({ loading: true, user: null, edgeBrokerUrl: '' })
   const [exporting, setExporting] = useState('')
   const [exportErr, setExportErr] = useState('')
 
-  const refreshMe = () => {
+  const refreshMe = useCallback(() => {
     authApi.me()
       .then((r) => setAuthState({
         loading: false,
@@ -555,7 +570,7 @@ function AppInner() {
         edgeBrokerUrl: r.data?.edgeBrokerUrl || ''
       }))
       .catch(() => setAuthState({ loading: false, user: null, edgeBrokerUrl: '' }))
-  }
+  }, [])
 
   useEffect(() => {
     if (window.location.hash && window.location.hash.startsWith('#/')) {
@@ -570,7 +585,7 @@ function AppInner() {
   // Auto-sync existing MiniSSO browser sessions to Cloudflare Edge SSO Broker once per sessionId
   useEffect(() => {
     const sid = authState.user?.sessionId
-    if (authState.loading || !sid || !authState.edgeBrokerUrl) return
+    if (authState.loading || !sid || !authState.edgeBrokerUrl || authState.user.pendingAccess) return
     try {
       const key = 'vc_edge_synced_sid'
       if (sessionStorage.getItem(key) === String(sid)) return
@@ -585,7 +600,7 @@ function AppInner() {
         }
       })
       .catch(() => {})
-  }, [authState.loading, authState.user?.sessionId, authState.edgeBrokerUrl])
+  }, [authState.loading, authState.user?.sessionId, authState.user?.pendingAccess, authState.edgeBrokerUrl])
 
   const triggerExport = async (type, scope = 'sso', fileBase = 'minisso-report') => {
     if (exporting) return
@@ -633,29 +648,29 @@ function AppInner() {
           <Route path="identity-hub" element={<PrivacyConsentPage authUser={authState.user} initialTab="mfa" onConsentUpdated={refreshMe} />} />
         </Route>
       </Routes>
-      <VinaCopilotDrawer
+      {!['/login', '/register', '/oauth/consent', '/customer'].includes(pathname) && !authState.user?.pendingAccess && <VinaCopilotDrawer
         key={authState.user?.id || authState.user?.email || 'guest'}
         botName="SsoAdminCopilot"
         ssoLoginUrl="/login"
         roleLabel={authState.user?.roles?.join(', ') || t('copilot.guest_role', 'Khách Portal')}
         welcomeMessage={isAdminUser
-          ? t('copilot.welcome_admin', 'Xin chào Quản trị viên! Tôi là SsoAdminCopilot — hỗ trợ tra cứu 39 dịch vụ Portal, rà soát tài khoản/phiên SSO, kiểm tra tuân thủ NĐ 13/2023 và thu hồi phiên (qua Thẻ Xác Nhận).')
-          : t('copilot.welcome_guest', 'Xin chào! Tôi là SsoAdminCopilot — hỗ trợ tra cứu danh mục 39 ứng dụng VinaCore Cloud. Đăng nhập tài khoản Quản trị MiniSSO để sử dụng thêm lệnh giám sát phiên & bảo mật.')}
+          ? t('copilot.welcome_admin', 'Xin chào Quản trị viên! Tôi là SsoAdminCopilot — hỗ trợ tra cứu dịch vụ trên cổng, rà soát tài khoản/phiên SSO, kiểm tra tuân thủ NĐ 13/2023 và thu hồi phiên (qua Thẻ Xác Nhận).')
+          : t('copilot.welcome_guest', 'Xin chào! Tôi là SsoAdminCopilot — hỗ trợ tra cứu danh mục ứng dụng VinaCore Cloud. Đăng nhập tài khoản Quản trị MiniSSO để sử dụng thêm lệnh giám sát phiên & bảo mật.')}
         suggestedPrompts={isAdminUser
           ? [
-              t('copilot.p_list_apps', 'Liệt kê 39 ứng dụng trên Portal VinaCore'),
+              t('copilot.p_list_apps', 'Liệt kê ứng dụng trên Portal VinaCore'),
               t('copilot.p_lookup_sessions', 'Tra cứu tài khoản và phiên đăng nhập SSO hiện tại'),
               t('copilot.p_consent_report', 'Báo cáo tuân thủ đồng thuận NĐ 13/2023 v2026.1'),
               t('copilot.p_revoke', 'Thu hồi toàn bộ phiên của sales@minisso.dev lý do kiểm tra an ninh')
             ]
           : [
-              t('copilot.p_list_apps', 'Liệt kê 39 ứng dụng trên Portal VinaCore'),
+              t('copilot.p_list_apps', 'Liệt kê ứng dụng trên Portal VinaCore'),
               t('copilot.p_auto', 'Các ứng dụng Ô tô & Đại lý trong hệ sinh thái'),
               t('copilot.p_supply', 'Các ứng dụng Kho & Chuỗi cung ứng'),
               t('copilot.p_invoice', 'Các ứng dụng Hóa đơn điện tử & Hợp đồng')
             ]}
         onActionConfirmed={() => refreshMe()}
-      />
+      />}
     </>
   )
 }

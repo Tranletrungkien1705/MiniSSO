@@ -31,6 +31,14 @@ public static class RbacCatalog
 /// <summary>Xác định phạm vi dữ liệu người gọi được xem (ALL / NETWORK / ORG / SELF / NONE) từ ma trận RoleGrants.</summary>
 public class ScopeService(AppDbContext db)
 {
+    /// <summary>Lọc "pending" = đang chờ gán tổ chức; "selfreg" = tự đăng ký trước đây, vẫn ở công ty mẹ VinaCore với vai User (để quản trị rà lại).</summary>
+    public static IQueryable<AppUser> ByAssignment(IQueryable<AppUser> q, AppDbContext db, string? status) => status switch
+    {
+        "pending" => q.Where(u => u.Tenant == AppUser.UnassignedTenant),
+        "selfreg" => q.Where(u => u.Tenant == "VinaCore" && u.Roles == "User" && db.SecurityAuditLogs.Any(a => a.Action == "USER_REGISTERED" && a.ActorUserId == u.Id)),
+        _ => q
+    };
+
     public static bool IsSystemAdmin(ClaimsPrincipal p) => p.IsInRole("Admin") || p.IsInRole("SuperAdmin");
 
     public Task<AppUser?> MeAsync(ClaimsPrincipal p)
@@ -42,7 +50,7 @@ public class ScopeService(AppDbContext db)
     public async Task<string> LevelAsync(ClaimsPrincipal p, string permission)
     {
         if (IsSystemAdmin(p)) return "ALL"; // admin hệ thống luôn toàn quyền, tránh tự khóa mình
-        var roles = p.FindAll(ClaimTypes.Role).Select(c => c.Value).Append("User").Distinct().ToArray();
+        var roles = p.FindAll(c => c.Type is ClaimTypes.Role or "role").Select(c => c.Value).Append("User").Distinct().ToArray();
         var scopes = await db.RoleGrants.AsNoTracking().Where(g => g.Permission == permission && roles.Contains(g.Role)).Select(g => g.Scope).ToListAsync();
         return scopes.OrderByDescending(s => Array.IndexOf(RbacCatalog.Scopes, s)).FirstOrDefault() ?? "NONE";
     }

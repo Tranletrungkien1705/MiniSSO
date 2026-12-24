@@ -9,7 +9,7 @@ import { TwoTierConsentBox } from '../components/ConsentBox'
 import { Badge, Field, Flash, Modal, Pagination, fmtDateTime, RowDetail, dblRow } from '../components/Ui'
 import { useVinaI18n } from '../vinacore-ui/i18n/VinaI18nProvider.jsx'
 
-const BRAND = '#00703c'
+const BRAND = '#04654c'
 
 const alertStyle = (kind) => {
   const map = {
@@ -89,7 +89,7 @@ export default function PrivacyConsentPage({ authUser, initialTab = 'consent', o
         setTier2(Boolean(r.data.hasAcceptedTier2))
       })
       .catch((e) => setMsg({ ok: false, text: e.message }))
-  }, [])
+  }, [authUser?.needsConsentConfirmation]) // eslint-disable-line react-hooks/exhaustive-deps -- confirmed from the banner above: read it again
 
   const loadMfa = useCallback(() => {
     identityApi.mfaStatus()

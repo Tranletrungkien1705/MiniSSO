@@ -9,6 +9,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (/node_modules[\\/]three[\\/]/.test(id)) return 'three';
           if (id.includes('node_modules')) {
             if (id.includes('react-dom') || id.includes('react-router') || /[/\\]react[/\\]/.test(id)) return 'vendor-react';
             if (id.includes('lucide-react')) return 'vendor-icons';

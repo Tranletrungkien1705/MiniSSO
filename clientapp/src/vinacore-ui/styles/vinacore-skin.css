@@ -10,7 +10,7 @@ html:root {
   --vc-muted: #5b6472;
   --vc-line: #e5e8ed;
   --vc-line-strong: #d3d8e0;
-  --vc-tint: #f1f8f4;
+  --vc-tint: var(--vc-brand-soft);
   --vsky-bg: var(--vc-canvas);
   --vsky-border: var(--vc-line);
   --vefx-bg-tint: var(--vc-canvas);
@@ -30,10 +30,11 @@ html body :where(h1) { font-size: 22px; }
 /* ---- Topbar: navigation first, tools as quiet icons ---------------------- */
 html body .vsky-topbar {
   font-family: inherit;
-  background: #fff;
+  background: var(--vc-brand);
+  color: #fff;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  border-bottom: 1px solid var(--vc-line);
+  border-bottom: 0;
   box-shadow: none;
   gap: 16px;
 }
@@ -48,11 +49,16 @@ html body .vsky-brand-mark { box-shadow: none; border-radius: 8px; flex-shrink: 
 }
 html body .vsky-brand-name { font-weight: 700; color: var(--vc-ink); }
 html body .vsky-brand-sub { font-weight: 500; color: var(--vc-muted); }
-html body .vsky-nav-tab { font-size: 13.5px; font-weight: 500; color: #3f4856; border-radius: 8px; }
+/* Thanh trên mang màu của app: chữ luôn trắng đặc để đủ tương phản. */
+html body .vsky-topbar .vsky-brand-mark { background: #fff; color: var(--vc-brand); }
+html body .vsky-topbar :is(.vsky-brand-name, .vsky-brand-sub) { color: #fff; }
+html body .vsky-nav-tab { font-size: 13.5px; font-weight: 500; color: #fff; border-radius: 8px; }
+html body .vsky-nav-tab .vsky-caret { color: inherit; }
 html body .vsky-nav-tab:hover,
-html body .vsky-nav-tab.is-open { background: #f3f4f6; color: var(--vc-ink); }
-html body .vsky-nav-tab.active { background: transparent; color: var(--vc-brand); font-weight: 600; }
-html body .vsky-nav-tab.active::after { height: 2px; border-radius: 2px 2px 0 0; }
+html body .vsky-nav-tab.is-open { background: var(--vc-brand-dk); color: #fff; }
+html body .vsky-nav-tab.active { background: transparent; color: #fff; font-weight: 700; }
+html body .vsky-nav-tab.active::after { height: 3px; border-radius: 3px 3px 0 0; background: #fff; }
+html body .vsky-topbar :is(.vsky-dropdown, .vc-pop) { color: var(--vc-ink); }
 html body .vsky-topbar-right { gap: 4px; }
 @media (min-width: 1025px) {
   html body .vsky-topbar :is(.vefx-trigger-label, .vrbac-btn-label, .vint-trigger-label, .vmh-trigger-label, .vc-tb-btn-label, .vc-kbd) { display: none; }
@@ -69,13 +75,15 @@ html body .vsky-topbar :is(.vefx-trigger-btn, .vrbac-btn, .vint-trigger-btn, .vm
   border-radius: 8px;
   background: transparent;
   box-shadow: none;
-  color: #3f4856;
+  color: #fff;
   font-size: 13px;
   font-weight: 500;
 }
+html body .vsky-topbar .vsky-hamburger { background: transparent; border-color: rgba(255, 255, 255, 0.5); color: #fff; }
+html body .vsky-topbar :is(button, a, select):focus-visible { outline-color: #fff; }
 html body .vsky-topbar :is(.vefx-trigger-btn, .vrbac-btn, .vint-trigger-btn, .vmh-trigger-btn, .vc-tb-btn, .vc-top-btn):hover,
-html body .vsky-topbar .vc-tb-btn.is-open { background: #f3f4f6; color: var(--vc-ink); }
-html body .vsky-topbar .vc-account-btn { border-color: var(--vc-line); }
+html body .vsky-topbar .vc-tb-btn.is-open { background: var(--vc-brand-dk); color: #fff; }
+html body .vsky-topbar .vc-account-btn { border-color: rgba(255, 255, 255, 0.5); }
 html body .vsky-topbar .vc-account-label { max-width: 130px; }
 html body .vsky-dropdown,
 html body .vc-pop {
@@ -180,11 +188,11 @@ html body .vc-wf-toggle-btn { height: 30px; padding: 0 10px; border-color: var(-
 html body .vc-wf-line { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(118px, 1fr); margin: 6px 0 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: thin; }
 html body .vc-wf-line-item { position: relative; min-width: 0; }
 html body .vc-wf-line-item:not(:last-child)::after { content: ''; position: absolute; top: 21px; left: 40px; right: 2px; height: 2px; background: var(--vc-line); }
-html body .vc-wf-line-item.done::after { background: #9fd3b6; }
+html body .vc-wf-line-item.done::after { background: var(--vc-brand-border); }
 html body .vc-wf-chain-node { display: block; position: relative; width: 100%; min-width: 0; max-width: none; padding: 8px 12px 8px 4px; border: 0; border-radius: 8px; background: transparent; color: #3f4856; text-align: left; box-shadow: none; }
 html body .vc-wf-chain-node:hover { background: transparent; color: var(--vc-brand); }
 html body .vc-wf-chain-no { width: 28px; height: 28px; margin-bottom: 8px; border-radius: 50%; background: #eef1f0; color: #3f4856; font-size: 13px; font-weight: 600; }
-html body .vc-wf-line-item.done .vc-wf-chain-no { background: #dff3e8; color: var(--vc-brand); }
+html body .vc-wf-line-item.done .vc-wf-chain-no { background: var(--vc-brand-soft); color: var(--vc-brand); }
 html body .vc-wf-line-item.shown .vc-wf-chain-no { background: var(--vc-brand); color: #fff; }
 html body .vc-wf-chain-title { display: block; font-size: 13px; font-weight: 500; line-height: 1.4; white-space: normal; overflow: visible; }
 html body .vc-wf-line-item.shown .vc-wf-chain-title { color: var(--vc-ink); font-weight: 600; }
@@ -196,6 +204,21 @@ html body :is(.vc-wf-branch-pill, .vc-wf-open) { padding: 6px 0; border: 0; back
 html body :is(.vc-wf-branch-pill, .vc-wf-open):hover { text-decoration: underline; text-underline-offset: 3px; }
 html body .vc-wf-branch-pill.is-pass { background: transparent; color: #3f4856; }
 html body .vc-wf-branch-pill.is-fail { background: transparent; color: #b42318; }
+
+/* Hộp bật từ thanh trên ở điện thoại: ngang hết màn, không cắt mép. */
+/* Chừa chỗ cho nút trợ lý ở góc: cuộn hết trang thì nút không che thao tác cuối. */
+html body .vsky-main:not(.is-flush) { padding-bottom: 84px; }
+@media (max-width: 640px) {
+  html body .vsky-topbar .vc-tb-btn-label { display: none; }
+  /* Không đủ chỗ cho logo: ẩn hẳn thay vì để lộ một vệt; tên màn đã có ngay bên dưới. */
+  html body .vsky-topbar .vsky-brand { display: none; }
+  /* Nút mở menu không bao giờ bị ép; app có nhiều nút thì cụm bên phải tự cuộn ngang. */
+  html body .vsky-topbar .vsky-topbar-left { flex: 0 0 auto; overflow: visible; }
+  html body .vsky-topbar .vsky-topbar-right { flex: 1 1 0; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  html body .vsky-topbar .vsky-topbar-right > * { flex-shrink: 0; }
+  html body .vsky-topbar .vsky-topbar-right > :first-child { margin-left: auto; }
+  html body .vc-pop { position: fixed; top: 62px; left: 12px; right: 12px; width: auto; max-width: none; max-height: calc(100dvh - 80px); overflow-y: auto; }
+}
 html body .vc-wf-open { color: var(--vc-brand); font-weight: 600; }
 
 /* ---- One motion rhythm -------------------------------------------------------- */
@@ -203,3 +226,5 @@ html body :is(button, a, input, select, textarea, tr, .kpi-val) { transition: co
 html body .content-body > * { animation: vc-fade 0.3s ease; }
 @keyframes vc-fade { from { opacity: 0; } }
 
+/* The account label clips with overflow: hidden, so its line must be tall enough for the dot under a Vietnamese vowel (ị, ệ, ạ). */
+html body .vsky-topbar :is([class*="user-label"], [class*="user-text"], [class*="user-name"], [class*="user-top-label"], [class*="user-pill-text"]) { line-height: 1.6; }

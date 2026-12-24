@@ -9,6 +9,7 @@
 
 import crypto from 'node:crypto';
 import { createUpstashClient } from './upstashRedis.mjs';
+import fleetHosts from './fleet-hosts.json' with { type: 'json' };
 
 const SCHEMA = 'minisso';
 const DEFAULT_RENDER_SSO = 'https://minisso-pw2f.onrender.com';
@@ -20,9 +21,15 @@ const LOCKOUT_MINUTES = 15;
 const ACCESS_MINUTES = 4320; // 72h (khớp TokenService.AccessMinutes)
 const DEFAULT_CLIENT_ACCESS_MINUTES = 480;
 const REFRESH_DAYS = 30;
+const MFA_RATE_LIMITED = { error: 'Nhập sai mã MFA quá 5 lần trong 5 phút. Vui lòng thử lại sau.', errorCode: 'MFA_RATE_LIMITED' };
 
-const ALLOWED_VINA_ORIGIN_HOST =
-  /^(vinacore-[a-z0-9-]+|mini[a-z0-9-]+|qinvoicelite|macroflowatlas|dropshipopsvn|personalopshub)(-[a-z0-9-]+)?\.(onrender\.com|vercel\.app)$/i;
+// Cùng danh sách với Services/FleetHosts.cs; khớp đúng tên vì ai cũng đăng ký được tên bắt đầu bằng mini hay vinacore-.
+const LIVE_HOSTS = new Set(fleetHosts.live);
+const RETIRED_HOSTS = new Set(fleetHosts.retired);
+function isFleetUrl(u, env) {
+  if (String(env.CORS_ORIGINS || '').split(',').some((o) => o.trim().replace(/\/$/, '').toLowerCase() === u.origin)) return true;
+  return u.protocol === 'https:' && u.port === '' && LIVE_HOSTS.has(u.hostname);
+}
 
 let cachedPool = null;
 let cachedPoolKey = '';
@@ -51,6 +58,12 @@ export function newOpaque() {
 export function normalizePassword(password) {
   return String(password ?? '').trim().normalize('NFC');
 }
+
+// Mật khẩu mẫu của Data/Seeder.cs nằm công khai trong mã nguồn; cùng danh sách với Services/PasswordHasher.cs.
+const SAMPLE_PASSWORDS = new Set(['Admin@123', 'Sales@123', 'Dealer@123', 'Staff@123']);
+const SAMPLE_CLIENT_SECRET = 'service-secret-demo';
+// Bản xem thử của Vercel có thể dùng chung DB thật nên cũng chặn.
+const blocksSamples = (env) => isProductionEnv(env) || env.VERCEL_ENV === 'preview';
 
 export function verifyPassword(password, storedHash) {
   const parts = String(storedHash ?? '').split('.');
@@ -186,6 +199,29 @@ export function verifyRs256Jwt(token, publicKey) {
   }
 }
 
+/** Mã "chưa gán tổ chức" (khớp AppUser.UnassignedTenant): không được cấp vé, token hay phiên sang app khác. */
+export const UNASSIGNED_TENANT = 'CHUA-GAN';
+const isPending = (user) => user?.Tenant === UNASSIGNED_TENANT;
+const ACCOUNT_PENDING = { error: 'Tài khoản đang chờ quản trị gán tổ chức nên chưa mở được ứng dụng khác.', errorCode: 'ACCOUNT_PENDING' };
+
+// Phiên của tài khoản chưa gán ký bằng khóa riêng của MiniSSO (khớp SigningKeyStore.SelfKey): app khác chỉ có JWKS nên không nhận.
+function signSelfJwt(payload, selfKey) {
+  const input = `${base64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))}.${base64Url(JSON.stringify(payload))}`;
+  return `${input}.${base64Url(crypto.createHmac('sha256', selfKey).update(input).digest())}`;
+}
+
+function verifySessionJwt(token, keyStore) {
+  const claims = verifyRs256Jwt(token, keyStore.publicKey);
+  if (claims) return claims;
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3) return null;
+  const sig = fromBase64Url(parts[2]);
+  const expected = crypto.createHmac('sha256', keyStore.selfKey).update(`${parts[0]}.${parts[1]}`).digest();
+  if (sig.length !== expected.length || !crypto.timingSafeEqual(sig, expected)) return null;
+  const payload = JSON.parse(fromBase64Url(parts[1]).toString('utf8'));
+  return payload.exp > Date.now() / 1000 ? payload : null;
+}
+
 export function parseCookies(cookieHeader) {
   const map = {};
   for (const part of String(cookieHeader || '').split(';')) {
@@ -280,7 +316,7 @@ function resolveRequestOrigin(req, query) {
   if (vcOrigin) {
     try {
       const u = new URL(vcOrigin);
-      if (u.protocol === 'https:' && ALLOWED_VINA_ORIGIN_HOST.test(u.hostname)) return u.origin;
+      if (isFleetUrl(u, process.env)) return u.origin;
     } catch {}
   }
   const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim().toLowerCase() === 'http' ? 'http' : 'https';
@@ -423,6 +459,7 @@ export function createHandler(deps = {}) {
       kid: rec.Kid,
       privateKey,
       publicKey,
+      selfKey: crypto.createHash('sha256').update(`${rec.PrivateKeyPkcs8}|minisso-self`).digest(),
       jwk: { kty: 'RSA', use: 'sig', alg: 'RS256', kid: rec.Kid, n: jwkRaw.n, e: jwkRaw.e },
     };
     cachedSigningKeyAt = now;
@@ -442,6 +479,7 @@ export function createHandler(deps = {}) {
   }
 
   async function issueJwtPair(pool, keyStore, user, issuer, audience, scope, sessionId, ttlMinutes, includeId, nonce) {
+    if (isPending(user)) throw new Error('Tài khoản chưa được gán tổ chức.');
     const roles = splitRoles(user.Roles);
     const appAccess = await resolveAppAccess(pool, user);
     const nowSec = Math.floor(Date.now() / 1000);
@@ -477,7 +515,7 @@ export function createHandler(deps = {}) {
       idToken = signRs256Jwt(
         {
           ...common,
-          email_verified: 'true',
+          email_verified: user.EmailVerified === true ? 'true' : 'false',
           auth_time: nowSec,
           ...(nonce ? { nonce } : {}),
         },
@@ -525,7 +563,7 @@ export function createHandler(deps = {}) {
     }
     if (!verifyPassword(password, user.PasswordHash)) {
       if (trackLockout) {
-        const nextFailed = (Number(user.FailedLoginCount) || 0) + 1;
+        const nextFailed = (user.LockoutEndUtc ? 0 : Number(user.FailedLoginCount) || 0) + 1; // hết hạn khóa thì đếm lại từ đầu
         const lockUntil = nextFailed >= MAX_LOGIN_FAILED ? new Date(Date.now() + LOCKOUT_MINUTES * 60_000) : null;
         await pool.query(
           `UPDATE ${SCHEMA}."Users" SET "FailedLoginCount" = $1, "LockoutEndUtc" = $2 WHERE "Id" = $3`,
@@ -544,11 +582,23 @@ export function createHandler(deps = {}) {
       }
       return { ok: false, errorCode: 'invalid_credentials', status: 401, message: 'Email hoặc mật khẩu không đúng.' };
     }
+    if (blocksSamples(env) && SAMPLE_PASSWORDS.has(normalizePassword(password))) {
+      await writeAudit(pool, { userId: user.Id, email: user.Email, action: 'LOGIN_BLOCKED_SAMPLE_PASSWORD', targetType: 'User', targetId: String(user.Id), ip, severity: 'CRITICAL', detail: 'Mật khẩu đúng nhưng là mật khẩu mẫu công khai. Cần đặt lại mật khẩu.' });
+      return { ok: false, errorCode: 'sample_password', status: 403, message: 'Tài khoản còn dùng mật khẩu mẫu nên đã bị chặn. Nhờ quản trị đặt lại mật khẩu.' };
+    }
     await pool.query(
       `UPDATE ${SCHEMA}."Users" SET "FailedLoginCount" = 0, "LockoutEndUtc" = NULL, "LastLoginAt" = now(), "LastLoginIp" = COALESCE(NULLIF($1, ''), "LastLoginIp") WHERE "Id" = $2`,
       [ip || '', user.Id]
     );
     return { ok: true, errorCode: 'ok', status: 200, user };
+  }
+
+  async function isMfaRateLimited(pool, userId) {
+    const { rows } = await pool.query(
+      `SELECT COUNT(*)::int AS n FROM ${SCHEMA}."SecurityAuditLogs" WHERE "ActorUserId" = $1 AND "Action" = 'MFA_VERIFY_FAILED' AND "CreatedAt" > now() - interval '5 minutes'`,
+      [userId]
+    );
+    return Number(rows[0]?.n || 0) >= MAX_LOGIN_FAILED;
   }
 
   async function verifyMfaOrRecovery(pool, userId, mfa, code) {
@@ -576,13 +626,13 @@ export function createHandler(deps = {}) {
     } catch {
       return false;
     }
+    if (isFleetUrl(parsed, env)) return true;
     const host = parsed.hostname.toLowerCase();
     if (!isProductionEnv(env) && (host === '127.0.0.1' || host === 'localhost') && (parsed.protocol === 'http:' || parsed.protocol === 'https:')) {
       return true;
     }
     if (parsed.protocol !== 'https:') return false;
-    if (host === 'vinacore-edge-gateway.kientlt59.workers.dev' || host === 'vinacore-portal.pages.dev') return true;
-    if (ALLOWED_VINA_ORIGIN_HOST.test(host)) return true;
+    if (RETIRED_HOSTS.has(host)) return false;
     const { rows } = await pool.query(`SELECT "Url" FROM ${SCHEMA}."EcosystemApps" WHERE "IsActive" = true AND "Url" IS NOT NULL AND "Url" <> ''`);
     for (const r of rows) {
       try {
@@ -594,7 +644,7 @@ export function createHandler(deps = {}) {
 
   async function resolveConsentState(pool, user) {
     const { rows: setRows } = await pool.query(
-      `SELECT "SettingValue" FROM ${SCHEMA}."SystemSettings" WHERE "SettingKey" = 'ConsentPolicyVersion' LIMIT 1`
+      `SELECT "SettingValue" FROM ${SCHEMA}."SystemSettings" WHERE "SettingKey" = 'consent.policy_version' LIMIT 1`
     );
     const currentPolicyVersion = (setRows[0]?.SettingValue || '2026.1').trim() || '2026.1';
     const { rows: cRows } = await pool.query(
@@ -668,7 +718,7 @@ export function createHandler(deps = {}) {
     const cookies = parseCookies(req.headers.cookie);
     const prevTok = cookies[SSO_SESSION_COOKIE];
     if (prevTok) {
-      const prevClaims = verifyRs256Jwt(prevTok, keyStore.publicKey);
+      const prevClaims = verifySessionJwt(prevTok, keyStore);
       if (prevClaims?.sid) {
         await revokeSessionAndTokens(pool, prevClaims.sid, 'AccountSwitchedOrRelogin');
       }
@@ -708,22 +758,15 @@ export function createHandler(deps = {}) {
 
     const jwtIssuer = String(env.SSO_JWT_ISSUER || DEFAULT_RENDER_SSO).trim().replace(/\/+$/, '');
     const publicOrigin = resolveRequestOrigin(req, query);
-    const { accessToken } = await issueJwtPair(
-      pool,
-      keyStore,
-      user,
-      jwtIssuer,
-      'vinacore-fleet-sso',
-      'openid profile email roles tenant api',
-      sessionId,
-      ACCESS_MINUTES,
-      false,
-      null
-    );
+    const pending = isPending(user);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const sessionToken = pending
+      ? signSelfJwt({ iss: jwtIssuer, sub: String(user.Id), email: user.Email, name: user.FullName, role: roles, sid: sessionId, iat: nowSec, nbf: nowSec, exp: nowSec + ACCESS_MINUTES * 60 }, keyStore.selfKey)
+      : (await issueJwtPair(pool, keyStore, user, jwtIssuer, 'vinacore-fleet-sso', 'openid profile email roles tenant api', sessionId, ACCESS_MINUTES, false, null)).accessToken;
 
-    const rawRt = newOpaque();
+    const rawRt = pending ? null : newOpaque();
     const rtExpires = expiresAt;
-    await pool.query(
+    if (rawRt) await pool.query(
       `INSERT INTO ${SCHEMA}."RefreshTokens"
        ("Id", "Token", "TokenPrefix", "UserId", "ClientId", "Scope", "FamilyId", "SessionId", "CreatedAt", "ExpiresAt", "Revoked")
        VALUES ($1, $2, $3, $4, 'vinacore-fleet-sso', 'openid profile email roles tenant api', $5, $6, now(), $7, false)`,
@@ -733,19 +776,19 @@ export function createHandler(deps = {}) {
     const { latest, needsConsent } = await resolveConsentState(pool, user);
     const edgeBrokerUrl = resolveEdgeBrokerUrl(env);
     let edgeTicket = null;
-    if (edgeBrokerUrl) {
+    if (edgeBrokerUrl && !pending) {
       edgeTicket = (await mintTicket(pool, 'handoff', user.Id, sessionId, edgeBrokerUrl, 60)).ticket;
     }
 
     const picture = resolvePictureUrl(user.AvatarUrl, publicOrigin);
     const isHttps = publicOrigin.startsWith('https://');
-    res.setHeader('Set-Cookie', buildSsoSessionCookie(accessToken, ttlHours * 3600, isHttps));
+    res.setHeader('Set-Cookie', buildSsoSessionCookie(sessionToken, ttlHours * 3600, isHttps));
 
     return sendJson(res, 200, {
       ok: true,
       mfaRequired: false,
       hotAuthMode: 'vercel-neon',
-      accessToken,
+      accessToken: pending ? null : sessionToken,
       refreshToken: rawRt,
       expiresIn: 7200,
       edgeBrokerUrl,
@@ -759,7 +802,8 @@ export function createHandler(deps = {}) {
         avatarUrl: picture,
         phone: user.Phone,
         roles,
-        tenant: user.Tenant,
+        tenant: pending ? null : user.Tenant,
+        pendingAccess: pending,
         isActive: user.IsActive,
         sessionId,
         mfaEnabled: Boolean(mfaVerified),
@@ -900,8 +944,10 @@ export function createHandler(deps = {}) {
         const mfa = mfaRows[0];
         if (mfa) {
           if (body.mfaCode && String(body.mfaCode).trim()) {
+            if (await isMfaRateLimited(pool, user.Id)) return sendJson(res, 429, MFA_RATE_LIMITED);
             const validMfa = await verifyMfaOrRecovery(pool, user.Id, mfa, body.mfaCode);
             if (!validMfa) {
+              await writeAudit(pool, { userId: user.Id, email: user.Email, action: 'MFA_VERIFY_FAILED', targetType: 'UserMfa', targetId: String(user.Id), ip, severity: 'WARN', detail: 'Nhập sai mã MFA.' });
               return sendJson(res, 401, { error: 'Mã xác thực MFA / mã khôi phục không đúng.', errorCode: 'INVALID_MFA' });
             }
             return issueSessionAndResponse(req, res, pool, user, ip, body.rememberMe ?? true, true, query);
@@ -939,18 +985,23 @@ export function createHandler(deps = {}) {
         if (!payload || payload.typ !== 'mfa_challenge' || !payload.jti || !payload.uid) {
           return sendJson(res, 401, { error: 'Phiên thử thách MFA không hợp lệ hoặc đã hết hạn.', errorCode: 'INVALID_CHALLENGE' });
         }
-        const used = await consumeTicket(pool, 'mfa_chal', payload.jti);
-        if (!used) {
-          return sendJson(res, 401, { error: 'Phiên thử thách MFA đã được sử dụng hoặc đã hết hạn.', errorCode: 'INVALID_CHALLENGE' });
-        }
         const { rows: uRows } = await pool.query(`SELECT * FROM ${SCHEMA}."Users" WHERE "Id" = $1 AND "IsActive" = true LIMIT 1`, [payload.uid]);
         const user = uRows[0];
         if (!user) return sendJson(res, 401, { error: 'Tài khoản không khả dụng.' });
         const { rows: mRows } = await pool.query(`SELECT * FROM ${SCHEMA}."UserMfaSettings" WHERE "UserId" = $1 AND "IsEnabled" = true LIMIT 1`, [user.Id]);
         const mfa = mRows[0];
         if (!mfa) return sendJson(res, 400, { error: 'MFA chưa được kích hoạt trên tài khoản.' });
+        if (await isMfaRateLimited(pool, user.Id)) return sendJson(res, 429, MFA_RATE_LIMITED);
         const ok = await verifyMfaOrRecovery(pool, user.Id, mfa, body.code);
-        if (!ok) return sendJson(res, 401, { error: 'Mã TOTP hoặc mã khôi phục không hợp lệ.', errorCode: 'INVALID_MFA' });
+        if (!ok) {
+          await writeAudit(pool, { userId: user.Id, email: user.Email, action: 'MFA_VERIFY_FAILED', targetType: 'UserMfa', targetId: String(user.Id), ip: extractClientIp(req), severity: 'WARN', detail: 'Nhập sai mã MFA.' });
+          return sendJson(res, 401, { error: 'Mã TOTP hoặc mã khôi phục không hợp lệ.', errorCode: 'INVALID_MFA' });
+        }
+        // Chỉ tiêu thụ thử thách khi mã đúng: gõ nhầm một lần không phải đăng nhập lại từ đầu.
+        const used = await consumeTicket(pool, 'mfa_chal', payload.jti);
+        if (!used) {
+          return sendJson(res, 401, { error: 'Phiên thử thách MFA đã được sử dụng hoặc đã hết hạn.', errorCode: 'INVALID_CHALLENGE' });
+        }
         await pool.query(`UPDATE ${SCHEMA}."UserMfaSettings" SET "LastVerifiedAtUtc" = now() WHERE "UserId" = $1`, [user.Id]);
         return issueSessionAndResponse(req, res, pool, user, extractClientIp(req), Boolean(payload.rm), true, query);
       }
@@ -966,7 +1017,7 @@ export function createHandler(deps = {}) {
           return sendJson(res, 200, { authenticated: false, user: null, edgeBrokerUrl });
         }
         const keyStore = await getActiveSigningKey(pool);
-        const claims = verifyRs256Jwt(token, keyStore.publicKey);
+        const claims = verifySessionJwt(token, keyStore);
         if (!claims?.sub) return sendJson(res, 200, { authenticated: false, user: null, edgeBrokerUrl });
         const { rows: uRows } = await pool.query(`SELECT * FROM ${SCHEMA}."Users" WHERE "Id" = $1 AND "IsActive" = true LIMIT 1`, [claims.sub]);
         const user = uRows[0];
@@ -998,7 +1049,8 @@ export function createHandler(deps = {}) {
             avatarUrl: picture,
             phone: user.Phone,
             roles: splitRoles(user.Roles),
-            tenant: user.Tenant,
+            tenant: isPending(user) ? null : user.Tenant,
+            pendingAccess: isPending(user),
             isActive: user.IsActive,
             sessionId,
             mfaEnabled: mRows.length > 0,
@@ -1015,7 +1067,7 @@ export function createHandler(deps = {}) {
         const tok = cookies[SSO_SESSION_COOKIE];
         if (tok) {
           const ks = await getActiveSigningKey(pool);
-          const claims = verifyRs256Jwt(tok, ks.publicKey);
+          const claims = verifySessionJwt(tok, ks);
           if (claims?.sid) {
             await revokeSessionAndTokens(pool, claims.sid, 'UserLogout');
             await writeAudit(pool, { userId: claims.sub, action: 'LOGOUT', targetType: 'UserSession', targetId: String(claims.sid), detail: 'Người dùng đăng xuất (Vercel Hot Auth).' });
@@ -1110,7 +1162,7 @@ export function createHandler(deps = {}) {
         if (!userId) {
           const cookies = parseCookies(req.headers.cookie);
           const ks = await getActiveSigningKey(pool);
-          const claims = verifyRs256Jwt(cookies[SSO_SESSION_COOKIE], ks.publicKey);
+          const claims = verifySessionJwt(cookies[SSO_SESSION_COOKIE], ks);
           if (claims?.sub) {
             userId = claims.sub;
             sessionId = claims.sid || null;
@@ -1133,8 +1185,9 @@ export function createHandler(deps = {}) {
             return sendJson(res, 401, { error: 'Phiên SSO đã hết hạn hoặc bị thu hồi.', errorCode: 'SESSION_EXPIRED' });
           }
         }
-        const { rows: uRows } = await pool.query(`SELECT "Id" FROM ${SCHEMA}."Users" WHERE "Id" = $1 AND "IsActive" = true LIMIT 1`, [userId]);
+        const { rows: uRows } = await pool.query(`SELECT "Id", "Tenant" FROM ${SCHEMA}."Users" WHERE "Id" = $1 AND "IsActive" = true LIMIT 1`, [userId]);
         if (!uRows[0]) return sendJson(res, 401, { error: 'Tài khoản không còn hoạt động.' });
+        if (isPending(uRows[0])) return sendJson(res, 403, ACCOUNT_PENDING);
         const { ticket, normalizedOrigin } = await mintTicket(pool, 'handoff', userId, sessionId, body.targetOrigin, 60);
         return sendJson(res, 200, { ok: true, ticket, expiresIn: 60, targetOrigin: normalizedOrigin });
       }
@@ -1153,6 +1206,7 @@ export function createHandler(deps = {}) {
         if (entry.target_origin.toLowerCase() !== reqOrigin.toLowerCase()) {
           return sendJson(res, 401, { error: 'TargetOrigin không khớp với ticket đã cấp.' });
         }
+        let refreshExpires = new Date(Date.now() + REFRESH_DAYS * 86400_000);
         if (entry.session_id) {
           const { rows: sRows } = await pool.query(
             `SELECT "IsActive", "RevokedAt", "ExpiresAt" FROM ${SCHEMA}."UserSessions" WHERE "Id" = $1 LIMIT 1`,
@@ -1160,12 +1214,14 @@ export function createHandler(deps = {}) {
           );
           const s = sRows[0];
           if (s && (!s.IsActive || s.RevokedAt != null || new Date(s.ExpiresAt).getTime() <= Date.now())) {
-            return sendRedirect(res, fallback);
+            return sendJson(res, 401, { error: 'Phiên SSO đã hết hạn hoặc bị thu hồi.', errorCode: 'SESSION_EXPIRED' });
           }
+          if (s) refreshExpires = new Date(s.ExpiresAt);
         }
         const { rows: uRows } = await pool.query(`SELECT * FROM ${SCHEMA}."Users" WHERE "Id" = $1 AND "IsActive" = true LIMIT 1`, [entry.user_id]);
         const user = uRows[0];
         if (!user) return sendJson(res, 401, { error: 'Tài khoản không khả dụng.' });
+        if (isPending(user)) return sendJson(res, 403, ACCOUNT_PENDING);
         const ks = await getActiveSigningKey(pool);
         const jwtIssuer = String(env.SSO_JWT_ISSUER || DEFAULT_RENDER_SSO).trim().replace(/\/+$/, '');
         const { accessToken } = await issueJwtPair(
@@ -1185,7 +1241,7 @@ export function createHandler(deps = {}) {
           `INSERT INTO ${SCHEMA}."RefreshTokens"
            ("Id", "Token", "TokenPrefix", "UserId", "ClientId", "Scope", "FamilyId", "SessionId", "CreatedAt", "ExpiresAt", "Revoked")
            VALUES ($1, $2, $3, $4, 'vinacore-fleet-sso', 'openid profile email roles tenant api', $5, $6, now(), $7, false)`,
-          [crypto.randomUUID(), sha256HexLower(rawRt), rawRt.slice(0, 8), user.Id, crypto.randomUUID(), entry.session_id, new Date(Date.now() + REFRESH_DAYS * 86400_000)]
+          [crypto.randomUUID(), sha256HexLower(rawRt), rawRt.slice(0, 8), user.Id, crypto.randomUUID(), entry.session_id, refreshExpires]
         );
         return sendJson(res, 200, {
           ok: true,
@@ -1198,30 +1254,35 @@ export function createHandler(deps = {}) {
 
       if (route === 'handoff-revoke' || pathname === '/api/auth/handoff/revoke') {
         const body = await readJsonBody(req);
-        let sessionId = body.sessionId || null;
-        let userId = body.userId || null;
+        let sessionId = null;
+        let userId = null;
         const reason = String(body.reason || 'GlobalSsoLogout').trim() || 'GlobalSsoLogout';
         if (body.refreshToken && String(body.refreshToken).trim()) {
           const rtHash = sha256HexLower(String(body.refreshToken).trim());
           const { rows } = await pool.query(`SELECT "SessionId", "UserId" FROM ${SCHEMA}."RefreshTokens" WHERE "Token" = $1 LIMIT 1`, [rtHash]);
           if (rows[0]) {
-            sessionId = sessionId || rows[0].SessionId;
-            userId = userId || rows[0].UserId;
+            sessionId = rows[0].SessionId;
+            userId = rows[0].UserId;
           }
           await pool.query(
             `UPDATE ${SCHEMA}."RefreshTokens" SET "Revoked" = true, "RevokedAt" = now(), "RevokedReason" = $2 WHERE "Token" = $1 AND "Revoked" = false`,
             [rtHash, reason]
           );
         }
-        if ((!sessionId || !userId) && body.accessToken) {
-          const parts = String(body.accessToken).trim().split('.');
-          if (parts.length >= 2) {
-            try {
-              const p = JSON.parse(fromBase64Url(parts[1]).toString('utf8'));
-              sessionId = sessionId || p.sid || null;
-              userId = userId || p.sub || null;
-            } catch {}
+        // Chỉ tin danh tính lấy từ token có chữ ký hợp lệ; không nhận userId/sessionId do người gọi tự khai (khớp AuthController.RevokeHandoffRefresh).
+        if (!sessionId || !userId) {
+          const ks = await getActiveSigningKey(pool);
+          for (const tok of [body.accessToken, parseCookies(req.headers.cookie)[SSO_SESSION_COOKIE]]) {
+            const p = tok ? verifySessionJwt(String(tok).trim(), ks) : null;
+            sessionId = sessionId || p?.sid || null;
+            userId = userId || p?.sub || null;
           }
+        }
+        if (!sessionId && !userId) {
+          return sendJson(res, 401, { error: 'Yêu cầu refresh token, access token hợp lệ hoặc phiên đăng nhập để thu hồi phiên.' });
+        }
+        if ((body.userId && userId && String(body.userId) !== String(userId)) || (body.sessionId && sessionId && String(body.sessionId) !== String(sessionId))) {
+          return sendJson(res, 401, { error: 'Không có quyền thu hồi phiên của tài khoản khác.' });
         }
         if (body.revokeAllUserSessions && userId) {
           await revokeAllUserSessions(pool, userId, reason);
@@ -1244,13 +1305,14 @@ export function createHandler(deps = {}) {
       if (route === 'handoff-edge-sync' || pathname === '/api/auth/handoff/edge-sync') {
         const cookies = parseCookies(req.headers.cookie);
         const ks = await getActiveSigningKey(pool);
-        const claims = verifyRs256Jwt(cookies[SSO_SESSION_COOKIE], ks.publicKey);
+        const claims = verifySessionJwt(cookies[SSO_SESSION_COOKIE], ks);
         if (!claims?.sub) {
           if (cookies['minisso.sid']) return proxyFallbackToRender(req, res);
           return sendJson(res, 401, { error: 'Chưa đăng nhập MiniSSO.' });
         }
         const edgeBrokerUrl = resolveEdgeBrokerUrl(env);
-        if (!edgeBrokerUrl) return sendJson(res, 200, { ok: true, edgeBrokerUrl: '', establishUrl: null });
+        const { rows: uRows } = await pool.query(`SELECT "Tenant" FROM ${SCHEMA}."Users" WHERE "Id" = $1 AND "IsActive" = true LIMIT 1`, [claims.sub]);
+        if (!edgeBrokerUrl || !uRows[0] || isPending(uRows[0])) return sendJson(res, 200, { ok: true, edgeBrokerUrl: '', establishUrl: null });
         const body = await readJsonBody(req);
         const publicOrigin = resolveRequestOrigin(req, query);
         let safeReturn = `${publicOrigin}/portal`;
@@ -1294,7 +1356,7 @@ export function createHandler(deps = {}) {
         }
         const { rows: uRows } = await pool.query(`SELECT * FROM ${SCHEMA}."Users" WHERE "Id" = $1 AND "IsActive" = true LIMIT 1`, [entry.user_id]);
         const user = uRows[0];
-        if (!user) return sendRedirect(res, fallback);
+        if (!user || isPending(user)) return sendRedirect(res, fallback);
         const ks = await getActiveSigningKey(pool);
         const jwtIssuer = String(env.SSO_JWT_ISSUER || DEFAULT_RENDER_SSO).trim().replace(/\/+$/, '');
         const { accessToken } = await issueJwtPair(
@@ -1335,6 +1397,11 @@ export function createHandler(deps = {}) {
         const jwtIssuer = String(env.SSO_JWT_ISSUER || DEFAULT_RENDER_SSO).trim().replace(/\/+$/, '');
 
         if (grant === 'client_credentials') {
+          if (!client.ClientSecretHash) return sendJson(res, 400, { error: 'unauthorized_client' });
+          if (blocksSamples(env) && normalizePassword(secret) === SAMPLE_CLIENT_SECRET) {
+            await writeAudit(pool, { action: 'TOKEN_BLOCKED_SAMPLE_SECRET', targetType: 'Client', targetId: client.ClientId, ip: extractClientIp(req), severity: 'CRITICAL', detail: 'Khóa client là khóa mẫu công khai. Cần đổi khóa và SSO_CLIENT_SECRET của các app.' });
+            return sendJson(res, 400, { error: 'invalid_client' });
+          }
           const scope = splitCsv(client.AllowedScopes).join(' ');
           const svcUser = { Id: '00000000-0000-0000-0000-000000000000', Email: client.ClientId, FullName: client.Name, Roles: 'service', Tenant: null, AvatarUrl: null };
           const { accessToken, expiresIn } = await issueJwtPair(pool, ks, svcUser, jwtIssuer, client.ClientId, scope, null, ttlMinutes, false, null);
@@ -1343,7 +1410,9 @@ export function createHandler(deps = {}) {
 
         if (grant === 'password') {
           const check = await validateUser(pool, f.username, f.password, extractClientIp(req), { trackLockout: true });
-          if (!check.ok) return sendJson(res, 400, { error: 'invalid_grant' });
+          if (!check.ok || isPending(check.user)) return sendJson(res, 400, { error: 'invalid_grant' });
+          const { rows: pwMfa } = await pool.query(`SELECT * FROM ${SCHEMA}."UserMfaSettings" WHERE "UserId" = $1 AND "IsEnabled" = true LIMIT 1`, [check.user.Id]);
+          if (pwMfa[0]) return sendJson(res, 400, { error: 'mfa_required' });
           const allowedScopes = new Set(splitCsv(client.AllowedScopes));
           const reqScopes = splitCsv(f.scope);
           const scope = reqScopes.length === 0 ? Array.from(allowedScopes).join(' ') : (reqScopes.every((s) => allowedScopes.has(s)) ? reqScopes.join(' ') : null);
@@ -1393,7 +1462,7 @@ export function createHandler(deps = {}) {
           }
           const { rows: uRows } = await pool.query(`SELECT * FROM ${SCHEMA}."Users" WHERE "Id" = $1 AND "IsActive" = true LIMIT 1`, [row.UserId]);
           const user = uRows[0];
-          if (!user) return sendJson(res, 400, { error: 'invalid_grant' });
+          if (!user || isPending(user)) return sendJson(res, 400, { error: 'invalid_grant' });
           const includeId = String(row.Scope || '').split(' ').includes('openid');
           const { accessToken, idToken, expiresIn } = await issueJwtPair(pool, ks, user, jwtIssuer, client.ClientId, row.Scope, row.SessionId, ttlMinutes, includeId, null);
           let nextRt = null;
@@ -1433,7 +1502,7 @@ export function createHandler(deps = {}) {
           await pool.query(`UPDATE ${SCHEMA}."AuthCodes" SET "Consumed" = true WHERE "Id" = $1`, [ac.Id]);
           const { rows: uRows } = await pool.query(`SELECT * FROM ${SCHEMA}."Users" WHERE "Id" = $1 AND "IsActive" = true LIMIT 1`, [ac.UserId]);
           const user = uRows[0];
-          if (!user) return sendJson(res, 400, { error: 'invalid_grant' });
+          if (!user || isPending(user)) return sendJson(res, 400, { error: 'invalid_grant' });
           if (ac.SessionId) {
             const { rows: sRows } = await pool.query(`SELECT "IsActive" FROM ${SCHEMA}."UserSessions" WHERE "Id" = $1 LIMIT 1`, [ac.SessionId]);
             if (sRows[0] && !sRows[0].IsActive) return sendJson(res, 400, { error: 'invalid_grant' });

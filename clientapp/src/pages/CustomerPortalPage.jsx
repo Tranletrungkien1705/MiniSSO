@@ -72,14 +72,14 @@ const HERO_MODES = {
 
 const CUSTOMER_CSS = `
 .cp-root {
-  --cp-brand: #00703c; --cp-brand-dark: #004e29; --cp-brand-soft: #ecf7f1;
+  --cp-brand: #04654c; --cp-brand-dark: #004e29; --cp-brand-soft: #ecf7f1;
   --cp-bg: #f6f8f7; --cp-surface: #ffffff; --cp-surface-muted: #f8fafc;
   --cp-border: #e2e8f0; --cp-border-strong: #cbd5e1; --cp-text: #0f172a; --cp-muted: #475569;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   background: var(--cp-bg); color: var(--cp-text); line-height: 1.55; min-height: 100vh; display: flex; flex-direction: column;
 }
 .cp-root svg { flex-shrink: 0; }
-.cp-root a:focus-visible, .cp-root button:focus-visible, .cp-root input:focus-visible { outline: 2px solid #00703c; outline-offset: 2px; }
+.cp-root a:focus-visible, .cp-root button:focus-visible, .cp-root input:focus-visible { outline: 2px solid #04654c; outline-offset: 2px; }
 .cp-topbar { position: sticky; top: 0; z-index: 30; background: rgba(0, 92, 49, 0.97); backdrop-filter: blur(8px); color: #fff; border-bottom: 1px solid rgba(255,255,255,0.12); }
 .cp-topbar-inner { max-width: 1220px; margin: 0 auto; padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .cp-brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: #fff; min-width: 0; }
@@ -92,7 +92,7 @@ const CUSTOMER_CSS = `
 .cp-top-btn:disabled { opacity: .6; cursor: not-allowed; }
 .cp-top-btn.solid { background: #fff; color: var(--cp-brand-dark); border-color: #fff; }
 .cp-top-btn.solid:hover { background: #ecf7f1; }
-.cp-hero { background: radial-gradient(circle at 85% 0%, rgba(255,255,255,0.10), transparent 45%), linear-gradient(135deg, #00703c 0%, #03532e 52%, #053e2c 100%); color: #fff; padding: 40px 20px 52px; }
+.cp-hero { background: radial-gradient(circle at 85% 0%, rgba(255,255,255,0.10), transparent 45%), linear-gradient(135deg, #04654c 0%, #03532e 52%, #053e2c 100%); color: #fff; padding: 40px 20px 52px; }
 .cp-hero-inner { max-width: 1220px; margin: 0 auto; }
 .cp-eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 4px 11px; border-radius: 999px; background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.25); margin-bottom: 14px; }
 .cp-hero h1 { margin: 0 0 10px; font-size: clamp(24px, 3.4vw, 36px); font-weight: 800; color: #fff; line-height: 1.2; }
@@ -104,7 +104,7 @@ const CUSTOMER_CSS = `
 .cp-hero-tab.active { background: var(--cp-brand); border-color: var(--cp-brand); color: #fff; }
 .cp-hero-form { display: flex; gap: 10px; flex-wrap: wrap; }
 .cp-hero-form input { flex: 1; min-width: 240px; min-height: 44px; padding: 10px 14px; border-radius: 10px; border: 1.5px solid var(--cp-border-strong); font-family: inherit; }
-.cp-hero-form input:focus { border-color: var(--cp-brand); box-shadow: 0 0 0 3px rgba(0,112,60,0.14); outline: none; }
+.cp-hero-form input:focus { border-color: var(--cp-brand); box-shadow: 0 0 0 3px rgba(4,101,76,0.14); outline: none; }
 .cp-hero-submit { min-height: 44px; border: none; background: var(--cp-brand); color: #fff; padding: 10px 20px; border-radius: 10px; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: background .15s; }
 .cp-hero-submit:hover { background: var(--cp-brand-dark); }
 .cp-hero-hint { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; color: var(--cp-muted); }
@@ -123,7 +123,7 @@ const CUSTOMER_CSS = `
   .cp-inline-form { flex-direction: column; }
 }
 .cp-card { background: var(--cp-surface); border: 1px solid var(--cp-border); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
-.cp-card:hover { transform: translateY(-3px); border-color: var(--cp-brand); box-shadow: 0 14px 30px rgba(0, 112, 60, 0.12); }
+.cp-card:hover { transform: translateY(-3px); border-color: var(--cp-brand); box-shadow: 0 14px 30px rgba(4, 101, 76, 0.12); }
 .cp-card-top { display: flex; align-items: flex-start; gap: 12px; }
 .cp-icon-box { width: 46px; height: 46px; border-radius: 12px; background: var(--cp-brand-soft); color: var(--cp-brand); display: grid; place-items: center; flex-shrink: 0; }
 .cp-card-tag { display: inline-block; font-size: 11px; font-weight: 700; color: var(--cp-brand-dark); background: var(--cp-brand-soft); padding: 2px 8px; border-radius: 999px; margin-bottom: 4px; }
@@ -131,7 +131,7 @@ const CUSTOMER_CSS = `
 .cp-card-desc { margin: 0; font-size: 13.5px; color: var(--cp-muted); }
 .cp-inline-form { display: flex; gap: 8px; }
 .cp-inline-form input { flex: 1; min-width: 0; min-height: 38px; padding: 7px 11px; border-radius: 9px; border: 1.5px solid var(--cp-border-strong); font-family: inherit; font-size: 13px; }
-.cp-inline-form input:focus { border-color: var(--cp-brand); box-shadow: 0 0 0 3px rgba(0,112,60,0.12); outline: none; }
+.cp-inline-form input:focus { border-color: var(--cp-brand); box-shadow: 0 0 0 3px rgba(4,101,76,0.12); outline: none; }
 .cp-card-actions { margin-top: auto; display: flex; flex-wrap: wrap; gap: 8px; }
 .cp-btn { min-height: 38px; border: 1px solid var(--cp-border-strong); background: #fff; color: var(--cp-text); padding: 7px 13px; border-radius: 9px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background .15s, border-color .15s; }
 .cp-btn:hover { border-color: var(--cp-brand); color: var(--cp-brand); }

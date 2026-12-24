@@ -252,6 +252,7 @@ public class NetworkController(AppDbContext db, ScopeService scope, AuditService
         if (string.Equals(status, "active", StringComparison.OrdinalIgnoreCase)) query = query.Where(u => u.IsActive);
         else if (string.Equals(status, "inactive", StringComparison.OrdinalIgnoreCase)) query = query.Where(u => !u.IsActive);
         else if (string.Equals(status, "locked", StringComparison.OrdinalIgnoreCase)) query = query.Where(u => u.LockoutEndUtc != null && u.LockoutEndUtc > DateTime.UtcNow);
+        else query = ScopeService.ByAssignment(query, db, status);
         if (!string.IsNullOrWhiteSpace(tenant)) query = query.Where(u => u.Tenant == tenant.Trim());
         if (networkId.HasValue && networkId.Value != Guid.Empty) query = query.Where(u => u.NetworkId == networkId.Value);
         if (orgUnitId.HasValue && orgUnitId.Value != Guid.Empty) query = query.Where(u => u.OrgUnitId == orgUnitId.Value);
@@ -264,7 +265,7 @@ public class NetworkController(AppDbContext db, ScopeService scope, AuditService
         var orgs = await db.OrgUnits.AsNoTracking().ToDictionaryAsync(o => o.Id, o => o.Name);
         var items = list.Select(u => new
         {
-            u.Id, u.Email, u.FullName, roles = u.RoleList, rolesCsv = u.Roles, u.Tenant, u.AvatarUrl, u.IsActive, u.FailedLoginCount,
+            u.Id, u.Email, u.FullName, roles = u.RoleList, rolesCsv = u.Roles, tenant = u.IsPendingTenant ? null : u.Tenant, pendingAccess = u.IsPendingTenant, u.AvatarUrl, u.IsActive, u.FailedLoginCount,
             isLockedOut = u.LockoutEndUtc != null && u.LockoutEndUtc > DateTime.UtcNow, u.LastLoginAt, u.LastLoginIp, u.CreatedAt,
             u.JobTitle, u.EmployeeCode, u.NetworkId, networkName = u.NetworkId == null ? null : nets.GetValueOrDefault(u.NetworkId.Value),
             u.OrgUnitId, orgUnitName = u.OrgUnitId == null ? null : orgs.GetValueOrDefault(u.OrgUnitId.Value)
@@ -387,7 +388,7 @@ public class NetworkController(AppDbContext db, ScopeService scope, AuditService
                 u.JobTitle,
                 roles = u.RoleList,
                 rolesCsv = u.Roles,
-                u.Tenant,
+                tenant = u.IsPendingTenant ? null : u.Tenant, pendingAccess = u.IsPendingTenant,
                 u.AvatarUrl,
                 u.IsActive,
                 u.FailedLoginCount,

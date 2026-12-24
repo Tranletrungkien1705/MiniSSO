@@ -17,6 +17,8 @@
     <Compile Remove="clientapp/**/*.cs" />
     <Content Remove="clientapp/**/*" />
     <None Remove="clientapp/**/*" />
+    <Content Remove="serverless/fleet-hosts.json" />
+    <EmbeddedResource Include="serverless/fleet-hosts.json" LogicalName="fleet-hosts.json" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="Platform\VinaCore.Core\VinaCore.Core.csproj" />

@@ -15,7 +15,7 @@ public partial class MediaController(AppDbContext db) : ControllerBase
 {
     public record UploadReq(string? OwnerType, string? OwnerId, string? FileName, string? DataUrl);
 
-    private const int MaxBytes = 2 * 1024 * 1024;
+    private const int MaxBytes = 5 * 1024 * 1024;
     private static readonly string[] Allowed = ["image/png", "image/jpeg", "image/webp", "image/svg+xml"];
 
     [GeneratedRegex(@"^data:(?<ct>[\w.+/-]+);base64,(?<b>[A-Za-z0-9+/=\s]+)$")]
@@ -29,7 +29,7 @@ public partial class MediaController(AppDbContext db) : ControllerBase
         if (!m.Success || !Allowed.Contains(m.Groups["ct"].Value.ToLowerInvariant()))
             return BadRequest(new { error = "Chỉ nhận ảnh PNG/JPEG/WebP/SVG dạng data URL." });
         var b64 = Regex.Replace(m.Groups["b"].Value, @"\s+", "");
-        if (b64.Length > MaxBytes * 4 / 3) return BadRequest(new { error = "Ảnh vượt quá 2MB." });
+        if (b64.Length > MaxBytes * 4 / 3) return BadRequest(new { error = "Ảnh vượt quá 5MB." });
         var ct = m.Groups["ct"].Value.ToLowerInvariant();
 
         var isAdmin = User.IsInRole("Admin") || User.IsInRole("SuperAdmin");

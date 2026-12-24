@@ -17,6 +17,8 @@ public sealed class SigningKeyStore
 
     public RSA Rsa { get; private set; } = RSA.Create(2048);
     public string Kid { get; private set; } = "boot";
+    /// <summary>Khóa riêng của MiniSSO cho phiên tài khoản chưa gán tổ chức (sso-hot.mjs ký): app khác chỉ có JWKS nên không nhận được phiên này.</summary>
+    public SymmetricSecurityKey SelfKey { get; private set; } = new(RandomNumberGenerator.GetBytes(32));
 
     public async Task EnsureLoadedAsync(AppDbContext db, CancellationToken ct = default)
     {
@@ -25,7 +27,11 @@ public sealed class SigningKeyStore
         try
         {
             if (_loaded) return;
-            var rec = await db.SigningKeys.FirstOrDefaultAsync(k => k.IsActive, ct);
+            Task<SigningKey?> Current() => db.SigningKeys.Where(k => k.IsActive).OrderBy(k => k.Id).FirstOrDefaultAsync(ct); // cùng thứ tự với sso-hot.mjs
+            var rec = await Current();
+            // Hai tiến trình cùng khởi động trên DB trống phải ra một khóa, nếu không token của bên này bị bên kia từ chối.
+            await using var createLock = rec != null ? null : await VinaCore.Core.Data.VinaSafeMigrator.LockStartupAsync(db.Database.GetConnectionString() ?? "", "minisso-signing-key", ct);
+            if (createLock != null) rec = await Current();
             if (rec == null)
             {
                 using var rsa = RSA.Create(2048);
@@ -38,6 +44,7 @@ public sealed class SigningKeyStore
             loaded.ImportPkcs8PrivateKey(Convert.FromBase64String(rec.PrivateKeyPkcs8), out _);
             Rsa = loaded;
             Kid = rec.Kid;
+            SelfKey = new(SHA256.HashData(Encoding.UTF8.GetBytes(rec.PrivateKeyPkcs8 + "|minisso-self")));
             _loaded = true;
         }
         finally
@@ -104,6 +111,7 @@ public sealed class TokenService(SigningKeyStore keys, AppDbContext db)
 
     public string IssueAccessToken(AppUser u, string issuer, string audience, string scope, Guid? sessionId = null, int? ttlMinutes = null)
     {
+        if (u.IsPendingTenant) throw new InvalidOperationException("Tài khoản chưa được gán tổ chức.");
         var claims = new List<Claim>
         {
             new("sub", u.Id.ToString()),
@@ -138,7 +146,7 @@ public sealed class TokenService(SigningKeyStore keys, AppDbContext db)
             new("sub", u.Id.ToString()),
             new("email", u.Email),
             new("name", u.FullName),
-            new("email_verified", "true"),
+            new("email_verified", u.EmailVerified ? "true" : "false"),
             new("auth_time", now.ToString(), ClaimValueTypes.Integer64)
         };
         var picture = ResolvePictureUrl(u.AvatarUrl, issuer);

@@ -74,7 +74,8 @@ function usePart(ref, part) {
   useEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
-    const run = (now, dt) => latest.current(now, dt);
+    // React clears the ref before this effect is cleaned up: a frame in between would throw and stop the shared loop for good.
+    const run = (now, dt) => (ref.current ? latest.current(now, dt) : false);
     const seen = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting) { parts.add(run); wake(); } else parts.delete(run);
     });

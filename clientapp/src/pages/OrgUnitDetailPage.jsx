@@ -8,7 +8,7 @@ import { api } from '../api'
 import { Badge, Flash } from '../components/Ui'
 import { VinaAvatar, VinaImageUploader, useVinaI18n } from '../vinacore-ui/index.js'
 
-const BRAND = '#00703c'
+const BRAND = '#04654c'
 const REL_FB = { PARENT_SUBSIDIARY: 'Công ty mẹ - con', DISTRIBUTOR: 'Đại lý phân phối', JOINT_VENTURE: 'Liên doanh' }
 const LIFECYCLE_FB = { Dissolved: 'Đã giải thể', Scheduled: 'Sắp hiệu lực', Active: 'Đang hoạt động' }
 const ORG_TYPE_FB = { TapDoan: 'Tập đoàn / Công ty mẹ', CongTyCon: 'Công ty con', ChiNhanh: 'Chi nhánh', DaiLy: 'Đại lý / Đối tác', PhongBan: 'Phòng ban / Khối' }
@@ -303,7 +303,7 @@ export default function OrgUnitDetailPage({ authUser }) {
                   shape="rounded"
                   value={u.logoUrl || ''}
                   removable={true}
-                  uploadEndpoint="/api/v1/media/upload"
+                  uploadEndpoint="/api/v1/media/upload" useEdgeR2={false}
                   ownerType="org"
                   ownerId={u.id}
                   onChange={() => load()}

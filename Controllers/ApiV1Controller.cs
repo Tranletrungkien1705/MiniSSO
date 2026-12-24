@@ -80,6 +80,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             query = query.Where(u => !u.IsActive);
         else if (string.Equals(status, "locked", StringComparison.OrdinalIgnoreCase))
             query = query.Where(u => u.LockoutEndUtc != null && u.LockoutEndUtc > DateTime.UtcNow);
+        else query = ScopeService.ByAssignment(query, db, status);
 
         if (!string.IsNullOrWhiteSpace(tenant))
             query = query.Where(u => u.Tenant == tenant.Trim());
@@ -112,20 +113,25 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
             return BadRequest(new { error = "Cần email và mật khẩu." });
         if (r.Password.Trim().Length < 6)
             return BadRequest(new { error = "Mật khẩu tối thiểu 6 ký tự." });
+        if (PasswordHasher.IsBlockedSample(r.Password))
+            return BadRequest(new { error = PasswordHasher.SampleRejected });
 
         var email = r.Email.Trim().ToLowerInvariant();
         if (await db.Users.AnyAsync(u => u.Email.ToLower() == email))
             return BadRequest(new { error = "Email đã tồn tại." });
 
+        if (await BadPlace(r.NetworkId, r.OrgUnitId) is { } bad) return bad;
+
         var u = new AppUser
         {
             Email = email,
+            EmailVerified = true,
             FullName = (r.FullName ?? "").Trim(),
             Phone = string.IsNullOrWhiteSpace(r.Phone) ? null : r.Phone.Trim(),
             EmployeeCode = string.IsNullOrWhiteSpace(r.EmployeeCode) ? null : r.EmployeeCode.Trim(),
             JobTitle = string.IsNullOrWhiteSpace(r.JobTitle) ? null : r.JobTitle.Trim(),
             Roles = (r.Roles ?? "").Trim(),
-            Tenant = string.IsNullOrWhiteSpace(r.Tenant) ? null : r.Tenant.Trim(),
+            Tenant = string.IsNullOrWhiteSpace(r.Tenant) ? AppUser.UnassignedTenant : r.Tenant.Trim(),
             NetworkId = r.NetworkId.HasValue && r.NetworkId.Value != Guid.Empty ? r.NetworkId : null,
             OrgUnitId = r.OrgUnitId.HasValue && r.OrgUnitId.Value != Guid.Empty ? r.OrgUnitId : null,
             PasswordHash = PasswordHasher.Hash(r.Password),
@@ -140,12 +146,20 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         return Ok(new { id = u.Id });
     }
 
+    private async Task<IActionResult?> BadPlace(Guid? networkId, Guid? orgUnitId)
+    {
+        if (networkId is { } n && n != Guid.Empty && !await db.OrgNetworks.AnyAsync(x => x.Id == n)) return BadRequest(new { error = "Mạng lưới không tồn tại." });
+        if (orgUnitId is { } o && o != Guid.Empty && !await db.OrgUnits.AnyAsync(x => x.Id == o)) return BadRequest(new { error = "Đơn vị không tồn tại." });
+        return null;
+    }
+
     [HttpPut("users/{id:guid}")]
     public async Task<IActionResult> UpdateUser(Guid id, [FromBody] UserUpdateReq r)
     {
         var u = await db.Users.FirstOrDefaultAsync(x => x.Id == id);
         if (u == null) return NotFound(new { error = "Không tìm thấy người dùng." });
 
+        if (await BadPlace(r.NetworkId, r.OrgUnitId) is { } bad) return bad;
         if (!string.IsNullOrWhiteSpace(r.Email))
         {
             var newEmail = r.Email.Trim().ToLowerInvariant();
@@ -156,8 +170,14 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         if (r.FullName != null) u.FullName = r.FullName.Trim();
         if (r.Phone != null) u.Phone = string.IsNullOrWhiteSpace(r.Phone) ? null : r.Phone.Trim();
         if (r.EmployeeCode != null) u.EmployeeCode = string.IsNullOrWhiteSpace(r.EmployeeCode) ? null : r.EmployeeCode.Trim();
+        var (oldRoles, oldTenant) = (u.Roles, u.Tenant);
         if (r.Roles != null) u.Roles = r.Roles.Trim();
-        if (r.Tenant != null) u.Tenant = string.IsNullOrWhiteSpace(r.Tenant) ? null : r.Tenant.Trim();
+        if (IsCurrentUser(u) && !u.RoleList.Any(x => x is "Admin" or "SuperAdmin"))
+            return BadRequest(new { error = "Không thể tự gỡ quyền quản trị của tài khoản đang đăng nhập." });
+        // Để trống là "chờ gán"; tài khoản cũ vốn trống và tài khoản đang đăng nhập thì giữ nguyên.
+        if (r.Tenant != null) u.Tenant = !string.IsNullOrWhiteSpace(r.Tenant) ? r.Tenant.Trim() : string.IsNullOrWhiteSpace(oldTenant) || IsCurrentUser(u) ? oldTenant : AppUser.UnassignedTenant;
+        // Vai trò và công ty nằm trong token đã cấp cho mọi app: đổi là phải thu hồi phiên để token cũ hết hiệu lực.
+        if (!IsCurrentUser(u) && oldTenant != AppUser.UnassignedTenant && (u.Roles != oldRoles || u.Tenant != oldTenant)) await auth.RevokeAllUserSessionsAsync(u.Id, "RolesOrTenantChanged");
         if (r.JobTitle != null) u.JobTitle = string.IsNullOrWhiteSpace(r.JobTitle) ? null : r.JobTitle.Trim();
         if (r.NetworkId.HasValue) u.NetworkId = r.NetworkId == Guid.Empty ? null : r.NetworkId;
         if (r.OrgUnitId.HasValue)
@@ -225,6 +245,8 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
     {
         if (string.IsNullOrWhiteSpace(r.NewPassword) || r.NewPassword.Trim().Length < 6)
             return BadRequest(new { error = "Mật khẩu mới tối thiểu 6 ký tự." });
+        if (PasswordHasher.IsBlockedSample(r.NewPassword))
+            return BadRequest(new { error = PasswordHasher.SampleRejected });
 
         var u = await db.Users.FirstOrDefaultAsync(x => x.Id == id);
         if (u == null) return NotFound(new { error = "Không tìm thấy người dùng." });
@@ -316,6 +338,9 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
 
         var existing = await db.UserAppGrants.Where(g => g.UserId == id).ToListAsync();
         db.UserAppGrants.RemoveRange(existing);
+        // Danh sách app nằm trong token đã cấp: phải đăng nhập lại thì thay đổi mới có hiệu lực.
+        if (!IsCurrentUser(user) && !existing.Where(g => g.IsActive).Select(g => g.AppCode).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(normalized))
+            await auth.RevokeAllUserSessionsAsync(id, "AppAccessChanged");
         var actor = User.FindFirst("email")?.Value ?? User.Identity?.Name ?? "admin";
         var now = DateTime.UtcNow;
         foreach (var code in normalized)
@@ -1070,7 +1095,7 @@ public class ApiV1Controller(AppDbContext db, ICache cache, AuthService auth, Au
         if (string.IsNullOrWhiteSpace(r?.TenantCode) || string.IsNullOrWhiteSpace(r.Name))
             return BadRequest(new { error = "Cần TenantCode và Tên tổ chức." });
         var code = r.TenantCode.Trim().ToUpperInvariant();
-        if (await db.Tenants.AnyAsync(t => t.TenantCode == code))
+        if (code == AppUser.UnassignedTenant || await db.Tenants.AnyAsync(t => t.TenantCode == code))
             return BadRequest(new { error = "Mã Tenant đã tồn tại." });
 
         var t = new TenantRecord

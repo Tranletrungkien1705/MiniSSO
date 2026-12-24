@@ -6,7 +6,7 @@ import { Flash, Modal } from '../components/Ui'
 import { VinaAvatar, VinaImageUploader, useVinaI18n } from '../vinacore-ui/index.js'
 
 const ICON = { size: 18, strokeWidth: 2 }
-const TIER_COLOR = { 0: '#00703c', 1: '#00703c', 2: '#2f9e6b', 3: '#7cc4a0' }
+const TIER_COLOR = { 0: '#04654c', 1: '#04654c', 2: '#2f9e6b', 3: '#7cc4a0' }
 const today = () => new Date().toISOString().slice(0, 10)
 const addDays = (iso, n) => { const d = new Date(iso); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10) }
 const dayDiff = (iso) => Math.round((new Date(iso) - new Date(today())) / 86400000)
@@ -48,7 +48,7 @@ function OrgCard({ node, isAdmin, zoomed, hl, onMenu, menuId, setMenuId }) {
     <div className="oc-node">
       <div id={`oc-${node.id}`} style={{ borderLeft: `4px solid ${borderColor}`, borderRadius: 10, boxShadow: '0 1px 3px rgba(15,23,42,.08)' }} onDoubleClick={() => onMenu('detail', node)} title={tt('org.dblclick_hint', 'Nhấp đúp để xem chi tiết')} className={`oc-card tier-${tier}${isDept ? ' dept' : ''}${dissolved ? ' dissolved' : ''}${node.classification === 'FTE_PLAN' ? ' plan' : ''}${hl === node.id ? ' hl' : ''}`}>
         <div className="oc-card-head">
-          {node.logoUrl ? <VinaAvatar src={node.logoUrl} name={node.name} size={30} shape="rounded" /> : <Building2 {...ICON} aria-hidden="true" style={{ flex: 'none', color: isDept ? '#475469' : '#00703c' }} />}
+          {node.logoUrl ? <VinaAvatar src={node.logoUrl} name={node.name} size={30} shape="rounded" /> : <Building2 {...ICON} aria-hidden="true" style={{ flex: 'none', color: isDept ? '#475469' : '#04654c' }} />}
           <div style={{ minWidth: 0, flex: 1 }}>
             <Link to={`/org-chart/units/${node.id}`} className="oc-name" style={{ display: 'block', color: 'inherit' }} title={node.name}>{node.name}</Link>
             <div className="oc-code">
@@ -267,7 +267,7 @@ export default function OrgChartFlexPage({ authUser }) {
       <div className="row" style={{ marginBottom: 10, alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <div style={{ flex: 1, minWidth: 240 }}>
           <h1 style={{ margin: 0, fontSize: 20, display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Network size={20} strokeWidth={2} aria-hidden="true" style={{ color: '#00703c' }} />{tt('org.title', 'Sơ đồ Tổ chức & Đa Mạng lưới')}
+            <Network size={20} strokeWidth={2} aria-hidden="true" style={{ color: '#04654c' }} />{tt('org.title', 'Sơ đồ Tổ chức & Đa Mạng lưới')}
           </h1>
           <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
             {tt('org.subtitle', 'Quản lý đa mạng lưới tổ chức, phân tách Pháp nhân với Khối / Phòng ban nội bộ & lịch sử cơ cấu.')}
@@ -285,14 +285,14 @@ export default function OrgChartFlexPage({ authUser }) {
 
       {/* Summary Badges */}
       <div className="oc-summary">
-        <span className="oc-stat-pill"><Globe2 size={14} style={{ color: '#00703c' }} />Mạng lưới: <strong>{networks.length || summary.networkCount}</strong></span>
-        <span className="oc-stat-pill"><Building2 size={14} style={{ color: '#00703c' }} />Tổ chức &amp; Pháp nhân: <strong>{summary.legalOrgCount}</strong></span>
+        <span className="oc-stat-pill"><Globe2 size={14} style={{ color: '#04654c' }} />Mạng lưới: <strong>{networks.length || summary.networkCount}</strong></span>
+        <span className="oc-stat-pill"><Building2 size={14} style={{ color: '#04654c' }} />Tổ chức &amp; Pháp nhân: <strong>{summary.legalOrgCount}</strong></span>
         <span className={`oc-stat-pill${showDepartments ? '' : ' muted'}`}>
-          <Layers size={14} style={{ color: showDepartments ? '#00703c' : '#64748b' }} />
+          <Layers size={14} style={{ color: showDepartments ? '#04654c' : '#64748b' }} />
           Khối &amp; Phòng ban nội bộ: <strong>{summary.departmentCount}</strong>
           <span className="muted">({showDepartments ? 'Đang hiện' : 'Đang ẩn'})</span>
         </span>
-        <span className="oc-stat-pill"><Users size={14} style={{ color: '#00703c' }} />Nhân sự đang hiển thị: <strong>{summary.assignedUserCount}</strong></span>
+        <span className="oc-stat-pill"><Users size={14} style={{ color: '#04654c' }} />Nhân sự đang hiển thị: <strong>{summary.assignedUserCount}</strong></span>
       </div>
 
       {/* Multi-Network Selector Tabs + Legal vs Internal Departments Toggle */}
@@ -447,7 +447,7 @@ export default function OrgChartFlexPage({ authUser }) {
           <form onSubmit={submitForm} className="oc-form">
             {form.mode === 'edit' && (
               <div style={{ gridColumn: '1 / -1' }}>
-                <VinaImageUploader label={tt('org.f.logo', 'Logo đơn vị')} shape="rounded" value={form.v.logoUrl || ''} removable={true} uploadEndpoint="/api/v1/media/upload"
+                <VinaImageUploader label={tt('org.f.logo', 'Logo đơn vị')} shape="rounded" value={form.v.logoUrl || ''} removable={true} uploadEndpoint="/api/v1/media/upload" useEdgeR2={false}
                   ownerType="org" ownerId={form.unit.id} onChange={(url) => setForm((f) => ({ ...f, v: { ...f.v, logoUrl: url || '' } }))} onRemove={load} />
               </div>
             )}
