@@ -122,8 +122,8 @@ const CUSTOMER_CSS = `
   .cp-hero-form input, .cp-inline-form input { min-width: 0; font-size: 16px; }
   .cp-inline-form { flex-direction: column; }
 }
-.cp-card { background: var(--cp-surface); border: 1px solid var(--cp-border); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
-.cp-card:hover { transform: translateY(-3px); border-color: var(--cp-brand); box-shadow: 0 14px 30px rgba(4, 101, 76, 0.12); }
+.cp-card { background: var(--cp-surface); border: 1px solid var(--cp-border); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; transition: background-color .18s ease, box-shadow .18s ease, border-color .18s ease; }
+.cp-card:hover { border-color: var(--cp-brand); box-shadow: 0 12px 28px rgba(4, 101, 76, 0.12); }
 .cp-card-top { display: flex; align-items: flex-start; gap: 12px; }
 .cp-icon-box { width: 46px; height: 46px; border-radius: 12px; background: var(--cp-brand-soft); color: var(--cp-brand); display: grid; place-items: center; flex-shrink: 0; }
 .cp-card-tag { display: inline-block; font-size: 11px; font-weight: 700; color: var(--cp-brand-dark); background: var(--cp-brand-soft); padding: 2px 8px; border-radius: 999px; margin-bottom: 4px; }
@@ -143,6 +143,61 @@ const CUSTOMER_CSS = `
 .cp-footer-inner { max-width: 1220px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
 .cp-footer a { color: var(--cp-brand); text-decoration: none; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
 .cp-toast { position: fixed; bottom: 20px; right: 20px; background: #0f172a; color: #fff; padding: 12px 16px; border-radius: 10px; font-size: 13px; z-index: 70; max-width: calc(100vw - 40px); }
+/* Customer controls stay on a stable layout during pointer and keyboard use. */
+.cp-root .cp-top-btn, .cp-root .cp-hero-tab, .cp-root .cp-hero-submit, .cp-root .cp-sample-chip,
+.cp-root .cp-btn, .cp-root .cp-footer a, .cp-root .cp-brand,
+.cp-root .cp-hero-form input, .cp-root .cp-inline-form input {
+  min-height: 45px;
+  min-width: 45px;
+  box-sizing: border-box;
+}
+.cp-root .cp-top-actions, .cp-root .cp-card-top > div:last-child, .cp-root .cp-card-actions { min-width: 0; max-width: 100%; }
+.cp-root .cp-top-btn, .cp-root .cp-btn, .cp-root .cp-hero-tab { white-space: normal; justify-content: center; }
+.cp-root .cp-hero-search { box-sizing: border-box; width: 100%; max-width: 900px; padding: 16px; }
+.cp-root .cp-hero-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 5px;
+  padding: 5px;
+  border: 1px solid #dbe8df;
+  border-radius: 13px;
+  background: #f2f7f3;
+  margin-bottom: 12px;
+}
+.cp-root .cp-hero-tab { border-radius: 9px; padding: 7px 10px; text-align: center; line-height: 1.4; }
+.cp-root .cp-hero-tab.active { box-shadow: 0 1px 3px #123c2b25; }
+.cp-root .cp-hero-panel { min-width: 0; }
+.cp-root .cp-hero-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+.cp-root .cp-hero-form input, .cp-root .cp-inline-form input { min-width: 0; width: 100%; font-size: 16px; }
+.cp-root .cp-hero-submit { justify-content: center; }
+.cp-root .cp-hero-hint { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 8px; min-height: 80px; align-content: start; }
+.cp-root .cp-hero-hint .cp-sample-chip { justify-self: start; text-align: left; white-space: normal; }
+.cp-root .cp-hero-hint > span:last-child { grid-column: 1 / -1; overflow-wrap: anywhere; min-width: 0; }
+.cp-root .cp-card { box-sizing: border-box; min-width: 0; overflow-wrap: anywhere; }
+.cp-root .cp-top-btn, .cp-root .cp-hero-tab, .cp-root .cp-hero-submit, .cp-root .cp-sample-chip,
+.cp-root .cp-btn, .cp-root .cp-hero-form input, .cp-root .cp-inline-form input {
+  transition: background-color .16s ease, color .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+.cp-root .cp-topbar a:focus-visible, .cp-root .cp-topbar button:focus-visible { outline-color: #b9ebd1; }
+.cp-root .cp-hero-form input:focus-visible, .cp-root .cp-inline-form input:focus-visible { outline: 2px solid #04654c; outline-offset: 2px; }
+.cp-root .cp-footer-inner > div:last-child { display: flex; flex-wrap: wrap; }
+@media (max-width: 820px) {
+  .cp-root .cp-hero-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cp-root .cp-hero-form { grid-template-columns: minmax(0, 1fr); }
+  .cp-root .cp-hero-hint { min-height: 116px; }
+}
+@media (max-width: 480px) {
+  .cp-root .cp-hero-search { padding: 12px; border-radius: 13px; }
+  .cp-root .cp-hero-tab { padding: 7px 6px; }
+  .cp-root .cp-hero-hint { min-height: 130px; }
+  .cp-root .cp-top-actions { width: 100%; }
+  .cp-root .cp-card { padding: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cp-root .cp-top-btn, .cp-root .cp-hero-tab, .cp-root .cp-hero-submit, .cp-root .cp-sample-chip,
+  .cp-root .cp-btn, .cp-root .cp-hero-form input, .cp-root .cp-inline-form input, .cp-root .cp-card { transition: none; }
+}
 `
 
 export default function CustomerPortalPage({ authUser = null }) {
@@ -150,7 +205,9 @@ export default function CustomerPortalPage({ authUser = null }) {
   const isAdmin = !!authUser?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
   const [dbUrls, setDbUrls] = useState({})
   const [heroMode, setHeroMode] = useState('warranty')
-  const [heroCode, setHeroCode] = useState('')
+  const [heroDrafts, setHeroDrafts] = useState({ warranty: '', trace: '', invoice: '', faq: '' })
+  const heroCode = heroDrafts[heroMode]
+  const setHeroCode = (value) => setHeroDrafts((prev) => ({ ...prev, [heroMode]: value }))
   const [stampCode, setStampCode] = useState('')
   const [traceCode, setTraceCode] = useState('')
   const [invoiceCode, setInvoiceCode] = useState('')
@@ -158,6 +215,22 @@ export default function CustomerPortalPage({ authUser = null }) {
   const [toast, setToast] = useState('')
   const [exporting, setExporting] = useState('')
   const toastRef = useRef(null)
+  const lookupAttemptRef = useRef(0)
+
+  const handleHeroTabKey = (event, mode) => {
+    const modes = Object.keys(HERO_MODES)
+    const index = modes.indexOf(mode)
+    let next = index
+    if (event.key === 'ArrowRight') next = (index + 1) % modes.length
+    else if (event.key === 'ArrowLeft') next = (index + modes.length - 1) % modes.length
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = modes.length - 1
+    else return
+    event.preventDefault()
+    const nextMode = modes[next]
+    setHeroMode(nextMode)
+    event.currentTarget.parentElement?.querySelector(`[data-cp-mode="${nextMode}"]`)?.focus()
+  }
 
   const showToast = (msg) => {
     setToast(msg)
@@ -177,6 +250,7 @@ export default function CustomerPortalPage({ authUser = null }) {
       })
       .catch(() => {})
     return () => {
+      lookupAttemptRef.current += 1
       if (toastRef.current) clearTimeout(toastRef.current)
     }
   }, [])
@@ -203,6 +277,7 @@ export default function CustomerPortalPage({ authUser = null }) {
 
   const runLookup = (mode, rawCode) => {
     const code = String(rawCode || '').trim()
+    const attempt = ++lookupAttemptRef.current
     if (mode === 'warranty') {
       openTarget(code ? `${urls.ministamp}/Verify?code=${encodeURIComponent(code)}` : `${urls.ministamp}/Verify`)
       return
@@ -212,9 +287,23 @@ export default function CustomerPortalPage({ authUser = null }) {
       return
     }
     if (mode === 'invoice') {
-      if (code && navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(code).catch(() => {})
-        showToast(`${t('cust.toast_copied_a', 'Đã sao chép mã')} "${code}" — ${t('cust.toast_copied_b', 'dán vào ô tra cứu Hóa đơn trên tab mới.')}`)
+      if (code) {
+        if (toastRef.current) clearTimeout(toastRef.current)
+        setToast('')
+        const showCopyResult = (copied) => {
+          if (lookupAttemptRef.current !== attempt) return
+          showToast(copied
+            ? t('cust.toast_invoice_copy_ok', 'Đã sao chép mã hóa đơn. Dán vào ô tra cứu trên tab mới.')
+            : t('cust.toast_invoice_copy_failed', 'Chưa sao chép được mã hóa đơn. Hãy sao chép thủ công từ ô nhập rồi dán vào ô tra cứu.'))
+        }
+        try {
+          const clipboard = navigator.clipboard
+          if (typeof clipboard?.writeText === 'function') {
+            Promise.resolve(clipboard.writeText(code)).then(() => showCopyResult(true), () => showCopyResult(false))
+          } else showCopyResult(false)
+        } catch {
+          showCopyResult(false)
+        }
       }
       openTarget(`${urls.minitvan}/#/lookup`)
       return
@@ -283,12 +372,17 @@ export default function CustomerPortalPage({ authUser = null }) {
           </p>
 
           <div className="cp-hero-search" role="search" aria-label={t('cust.search_aria', 'Tra cứu nhanh dịch vụ')}>
-            <div className="cp-hero-tabs" role="tablist">
+            <div className="cp-hero-tabs" role="tablist" aria-label={t('cust.search_aria', 'Tra cứu nhanh dịch vụ')}>
               {Object.entries(HERO_MODES).map(([mode, info]) => (
                 <button
                   key={mode}
                   type="button"
                   role="tab"
+                  id={`cp-hero-tab-${mode}`}
+                  data-cp-mode={mode}
+                  aria-controls="cp-hero-panel"
+                  tabIndex={heroMode === mode ? 0 : -1}
+                  onKeyDown={(event) => handleHeroTabKey(event, mode)}
                   aria-selected={heroMode === mode}
                   className={`cp-hero-tab ${heroMode === mode ? 'active' : ''}`}
                   onClick={() => setHeroMode(mode)}
@@ -297,6 +391,7 @@ export default function CustomerPortalPage({ authUser = null }) {
                 </button>
               ))}
             </div>
+            <div id="cp-hero-panel" className="cp-hero-panel" role="tabpanel" aria-labelledby={`cp-hero-tab-${heroMode}`}>
             <form className="cp-hero-form" onSubmit={(e) => { e.preventDefault(); runLookup(heroMode, heroCode) }}>
               <input
                 type="text"
@@ -304,6 +399,7 @@ export default function CustomerPortalPage({ authUser = null }) {
                 onChange={(e) => setHeroCode(e.target.value)}
                 placeholder={tt(activeCfg.placeholder)}
                 aria-label={t('cust.code_aria', 'Nhập mã tra cứu')}
+                autoComplete="off"
               />
               <button type="submit" className="cp-hero-submit"><Search {...IC_SM} />{t('cust.lookup_now', 'Tra cứu ngay')}<ArrowRight {...IC_SM} /></button>
             </form>
@@ -313,6 +409,7 @@ export default function CustomerPortalPage({ authUser = null }) {
                 {tt(activeCfg.sampleLabel)}
               </button>
               <span>{tt(activeCfg.hint)}</span>
+            </div>
             </div>
           </div>
 
