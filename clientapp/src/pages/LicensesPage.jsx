@@ -1,3 +1,4 @@
+import { ManagementSurface } from '../components/ManagementSurface'
 import React, { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { BadgeCheck, ScrollText, KeyRound, Plus, Eye, CalendarPlus, Ban, RotateCcw, Trash2, RefreshCw, Users, ShieldAlert } from 'lucide-react'
@@ -115,7 +116,7 @@ export default function LicensesPage({ onExport, exporting }) {
   const deniedCount = logs.filter((x) => !x.result).length
 
   return (
-    <>
+    <ManagementSurface family="licenses"><>
       <div className="toolbar" style={{ alignItems: 'center', gap: 12 }}>
         <span style={BADGE_BOX}><BadgeCheck size={22} strokeWidth={2} aria-hidden="true" /></span>
         <div style={{ flex: 1 }}>
@@ -175,38 +176,38 @@ export default function LicensesPage({ onExport, exporting }) {
 
           <div className="card" style={{ padding: 0 }} data-no-row-detail="true">
             <div className="table-wrap">
-              <table data-no-row-detail="true">
-                <thead>
-                  <tr>
-                    <th>{t('lic.col_key', 'License (Đã che)')}</th>
-                    <th>{t('lic.col_owner', 'Chủ sở hữu / Tổ chức')}</th>
-                    <th>{t('lic.col_plan', 'Gói cước')}</th>
-                    <th>{t('lic.col_seats', 'Seats')}</th>
-                    <th>{t('lic.col_app_host', 'App / Host')}</th>
-                    <th>{t('lic.col_expires', 'Hết hạn')}</th>
-                    <th>{t('lic.col_status', 'Trạng thái')}</th>
-                    <th className="right">{t('lic.col_actions', 'Thao tác')}</th>
+              <table data-no-row-detail="true" data-ssm-table="cards" role="table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th scope="col" role="columnheader">{t('lic.col_key', 'License (Đã che)')}</th>
+                    <th scope="col" role="columnheader">{t('lic.col_owner', 'Chủ sở hữu / Tổ chức')}</th>
+                    <th scope="col" role="columnheader">{t('lic.col_plan', 'Gói cước')}</th>
+                    <th scope="col" role="columnheader">{t('lic.col_seats', 'Seats')}</th>
+                    <th scope="col" role="columnheader">{t('lic.col_app_host', 'App / Host')}</th>
+                    <th scope="col" role="columnheader">{t('lic.col_expires', 'Hết hạn')}</th>
+                    <th scope="col" role="columnheader">{t('lic.col_status', 'Trạng thái')}</th>
+                    <th className="right" scope="col" role="columnheader">{t('lic.col_actions', 'Thao tác')}</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {licenses.map((l) => (
-                    <tr key={l.id} className="dbl" title={t('lic.dbl_hint', 'Nhấp đúp để xem chi tiết')} onDoubleClick={() => navigate(`/licenses/${l.id}`)}>
-                      <td className="mono"><Link to={`/licenses/${l.id}`} style={{ fontWeight: 700 }}>{l.licenseKeyMasked}</Link></td>
-                      <td><Link to={`/licenses/${l.id}`} style={{ color: 'inherit', fontWeight: 700 }}>{l.ownerName}</Link></td>
-                      <td><span className="pill">{l.planName}</span></td>
-                      <td>{l.maxSeats}</td>
-                      <td className="muted" style={{ fontSize: 12 }}>
+                    <tr key={l.id} className="dbl" title={t('lic.dbl_hint', 'Nhấp đúp để xem chi tiết')} onDoubleClick={() => navigate(`/licenses/${l.id}`)} role="row">
+                      <td className="mono" role="cell" data-label={t('lic.col_key', 'License (Đã che)')}><Link to={`/licenses/${l.id}`} style={{ fontWeight: 700 }}>{l.licenseKeyMasked}</Link></td>
+                      <td role="cell" data-label={t('lic.col_owner', 'Chủ sở hữu / Tổ chức')}><Link to={`/licenses/${l.id}`} style={{ color: 'inherit', fontWeight: 700 }}>{l.ownerName}</Link></td>
+                      <td role="cell" data-label={t('lic.col_plan', 'Gói cước')}><span className="pill">{l.planName}</span></td>
+                      <td role="cell" data-label={t('lic.col_seats', 'Seats')}>{l.maxSeats}</td>
+                      <td className="muted" style={{ fontSize: 12 }} role="cell" data-label={t('lic.col_app_host', 'App / Host')}>
                         <div>{t('lic.app', 'App')}: {l.allowedAppSlugs || t('lic.all_apps', 'Tất cả')}</div>
                         <div>{t('lic.host', 'Host')}: {l.allowedHosts || t('lic.no_host_lock', 'Không khóa')}</div>
                       </td>
-                      <td className="muted" style={{ fontSize: 12.5 }}>{l.expiresAt ? fmtDateTime(l.expiresAt) : t('lic.perpetual', 'Vĩnh viễn')}</td>
-                      <td>
+                      <td className="muted" style={{ fontSize: 12.5 }} role="cell" data-label={t('lic.col_expires', 'Hết hạn')}>{l.expiresAt ? fmtDateTime(l.expiresAt) : t('lic.perpetual', 'Vĩnh viễn')}</td>
+                      <td role="cell" data-label={t('lic.col_status', 'Trạng thái')}>
                         <Badge
                           text={statusText(l)}
                           css={!l.isActive ? 'dark' : l.isExpired ? 'danger' : 'success'}
                         />
                       </td>
-                      <td className="right">
+                      <td className="right" role="cell" data-label={t('lic.col_actions', 'Thao tác')} data-ssm-actions="true">
                         <div className="actions-cell">
                           <Link to={`/licenses/${l.id}`} className="btn gray sm" style={BTN_ICON}>
                             <Eye size={14} aria-hidden="true" />{t('lic.detail', 'Xem chi tiết')}
@@ -266,35 +267,35 @@ export default function LicensesPage({ onExport, exporting }) {
 
           <div className="card" style={{ padding: 0 }} data-no-row-detail="true">
             <div className="table-wrap">
-              <table data-no-row-detail="true">
-                <thead>
-                  <tr>
-                    <th>{t('lic.col_time', 'Thời gian')}</th>
-                    <th>{t('lic.col_slug', 'App Slug')}</th>
-                    <th>{t('lic.col_key', 'License (Đã che)')}</th>
-                    <th>{t('lic.col_instance', 'Instance Host')}</th>
-                    <th>{t('lic.col_remote_ip', 'Remote IP')}</th>
-                    <th>{t('lic.col_seats', 'Seats')}</th>
-                    <th>{t('lic.col_result', 'Kết quả')}</th>
-                    <th>{t('lic.col_message', 'Thông điệp')}</th>
+              <table data-no-row-detail="true" data-ssm-table="cards" role="table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th scope="col" role="columnheader">{t('lic.col_time', 'Thời gian')}</th>
+                    <th scope="col" role="columnheader">{t('lic.col_slug', 'App Slug')}</th>
+                    <th scope="col" role="columnheader">{t('lic.col_key', 'License (Đã che)')}</th>
+                    <th scope="col" role="columnheader">{t('lic.col_instance', 'Instance Host')}</th>
+                    <th scope="col" role="columnheader">{t('lic.col_remote_ip', 'Remote IP')}</th>
+                    <th scope="col" role="columnheader">{t('lic.col_seats', 'Seats')}</th>
+                    <th scope="col" role="columnheader">{t('lic.col_result', 'Kết quả')}</th>
+                    <th scope="col" role="columnheader">{t('lic.col_message', 'Thông điệp')}</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {logs.map((log) => (
-                    <tr key={log.id} {...dblRow(setDetail, log)}>
-                      <td className="muted" style={{ fontSize: 12.5 }}>{fmtDateTime(log.checkedAt)}</td>
-                      <td className="mono">{log.appSlug || '—'}</td>
-                      <td className="mono">{log.licenseKeyMasked}</td>
-                      <td className="mono">{log.instanceHost || '—'}</td>
-                      <td className="mono">{log.remoteIp || '—'}</td>
-                      <td>{log.reportedSeats ?? '—'}</td>
-                      <td>
+                    <tr key={log.id} {...dblRow(setDetail, log)} role="row">
+                      <td className="muted" style={{ fontSize: 12.5 }} role="cell" data-label={t('lic.col_time', 'Thời gian')}>{fmtDateTime(log.checkedAt)}</td>
+                      <td className="mono" role="cell" data-label={t('lic.col_slug', 'App Slug')}>{log.appSlug || '—'}</td>
+                      <td className="mono" role="cell" data-label={t('lic.col_key', 'License (Đã che)')}>{log.licenseKeyMasked}</td>
+                      <td className="mono" role="cell" data-label={t('lic.col_instance', 'Instance Host')}>{log.instanceHost || '—'}</td>
+                      <td className="mono" role="cell" data-label={t('lic.col_remote_ip', 'Remote IP')}>{log.remoteIp || '—'}</td>
+                      <td role="cell" data-label={t('lic.col_seats', 'Seats')}>{log.reportedSeats ?? '—'}</td>
+                      <td role="cell" data-label={t('lic.col_result', 'Kết quả')}>
                         <Badge text={log.result ? t('lic.result_valid', 'Hợp lệ') : t('lic.result_denied', 'Từ chối')} css={log.result ? 'success' : 'danger'} />
                         {log.alertFlag && log.alertFlag !== 'Normal' && (
                           <span className="pill" style={{ marginLeft: 4 }}>{log.alertFlag}</span>
                         )}
                       </td>
-                      <td style={{ fontSize: 12.5 }}>{log.message || '—'}</td>
+                      <td style={{ fontSize: 12.5 }} role="cell" data-label={t('lic.col_message', 'Thông điệp')}>{log.message || '—'}</td>
                     </tr>
                   ))}
                   {logs.length === 0 && (
@@ -315,6 +316,6 @@ export default function LicensesPage({ onExport, exporting }) {
       )}
 
       <RowDetail title={t('lic.detail', 'Chi tiết')} item={detail} onClose={() => setDetail(null)} />
-    </>
+    </></ManagementSurface>
   )
 }
