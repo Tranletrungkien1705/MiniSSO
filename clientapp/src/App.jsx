@@ -248,8 +248,8 @@ function AdminGate({ user, onLogout }) {
   )
 }
 
-function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
-  const alerts = Number(d.securityAlerts24h || 0)
+function buildSsoWorkflowSteps(d, t = (_k, f) => f) {
+  const alerts = d.securityAlerts24h
   const raw = [
     {
       id: 'sso-b0-org',
@@ -258,7 +258,7 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       title: 'Sơ đồ Tổ chức & Đa Mạng lưới',
       subtitle: 'Dựng cây pháp nhân, đa mạng lưới tổ chức và phân quyền truy cập',
       role: 'Quản trị',
-      count: d.legalOrgsCount || d.orgUnitsCount || d.tenantsCount || 0,
+      count: d.legalOrgsCount,
       countLabel: d.orgNetworksCount ? `tổ chức · ${d.orgNetworksCount} mạng lưới` : 'tổ chức',
       status: 'ok',
       route: '/org-chart'
@@ -270,7 +270,7 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       title: 'Ứng dụng kết nối & Tenant OIDC',
       subtitle: 'Khai báo ứng dụng OAuth/OIDC, phạm vi quyền & Tenant đăng nhập',
       role: 'Quản trị',
-      count: d.clients ?? 0,
+      count: d.clients,
       countLabel: 'ứng dụng',
       status: 'ok',
       route: '/clients'
@@ -282,7 +282,7 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       title: 'Người dùng & Đồng thuận NĐ 13/2023',
       subtitle: 'Quản lý danh bạ nhân sự & đồng thuận 2 mức v2026.1',
       role: 'HR/Admin',
-      count: d.users ?? 0,
+      count: d.users,
       countLabel: 'tài khoản',
       status: 'ok',
       route: '/users',
@@ -298,7 +298,7 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       title: 'Xác thực SSO, Bảo mật 2 lớp & Khóa đăng nhập',
       subtitle: 'Đăng nhập một lần cho mọi ứng dụng, bảo mật 2 lớp & khóa truy cập cá nhân',
       role: 'Người dùng',
-      count: d.mfaUsersCount ?? 0,
+      count: d.mfaUsersCount,
       countLabel: 'bật 2 lớp',
       status: 'ok',
       route: '/identity-hub',
@@ -311,9 +311,9 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       id: 'sso-b4-portal',
       stepNo: 5,
       phase: 'process',
-      title: `Cổng Truy cập ${d.ecosystemAppsCount ?? ''} Ứng dụng VinaCore`.replace('  ', ' '),      subtitle: 'Điều hướng 1 cửa tới toàn bộ ứng dụng nghiệp vụ Cloud',
+      title: `Cổng Truy cập ${d.ecosystemAppsCount} Ứng dụng VinaCore`.replace('  ', ' '),      subtitle: 'Điều hướng 1 cửa tới toàn bộ ứng dụng nghiệp vụ Cloud',
       role: 'Tất cả',
-      count: d.ecosystemAppsCount ?? 0,
+      count: d.ecosystemAppsCount,
       countLabel: 'ứng dụng',
       status: 'ok',
       route: '/portal'
@@ -325,7 +325,7 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       title: 'Giám sát Phiên, Thu hồi Token & Bảo mật',
       subtitle: 'Theo dõi phiên đăng nhập sống, cảnh báo an ninh & thu hồi quyền truy cập',
       role: 'Bảo mật',
-      count: alerts > 0 ? alerts : (d.activeSessions ?? 0),
+      count: alerts > 0 ? alerts : (d.activeSessions),
       countLabel: alerts > 0 ? 'cảnh báo' : 'phiên',
       status: alerts > 0 ? 'danger' : 'ok',
       route: '/security',
@@ -342,7 +342,7 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       title: 'Quản lý Bản quyền sử dụng & Hạn mức người dùng',
       subtitle: 'Cấp bản quyền theo gói công ty & kiểm soát vượt hạn mức người dùng',
       role: 'Kinh doanh',
-      count: d.activeLicenses ?? 0,
+      count: d.activeLicenses,
       countLabel: 'bản quyền',
       status: 'ok',
       route: '/licenses',
@@ -358,7 +358,7 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
       title: 'Báo cáo kết nối',
       subtitle: 'Kiểm tra kết nối ứng dụng & nhật ký đồng thuận',
       role: 'Quản lý',
-      count: d.consentsCount ?? 0,
+      count: d.consentsCount,
       countLabel: 'đồng thuận',
       status: 'ok',
       route: '/oidc',
@@ -370,7 +370,7 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
   ]
   return raw.map((s) => {
     const rawTitle = s.id === 'sso-b4-portal'
-      ? t('wf.sso-b4-portal.title', s.title).replace('{n}', d.ecosystemAppsCount ?? '')
+      ? t('wf.sso-b4-portal.title', s.title).replace('{n}', d.ecosystemAppsCount)
       : t(`wf.${s.id}.title`, s.title)
     return {
       ...s,
@@ -385,21 +385,57 @@ function buildSsoWorkflowSteps(d = {}, t = (_k, f) => f) {
   })
 }
 
+
+const DASH_COUNT_FIELDS = [
+  'users', 'activeUsers', 'clients', 'activeClients', 'activeTokens', 'activeSessions',
+  'totalLicenses', 'activeLicenses', 'licenseChecks24h', 'securityAlerts24h',
+  'consentsCount', 'mfaUsersCount', 'tenantsCount', 'scopesCount', 'ecosystemAppsCount',
+  'orgUnitsCount', 'orgNetworksCount', 'legalOrgsCount'
+]
+function validDashboardDto(data) {
+  return !!data && DASH_COUNT_FIELDS.every((name) => Number.isSafeInteger(data[name]) && data[name] >= 0) &&
+    typeof data.issuer === 'string' && data.issuer.trim().length > 0
+}
+
+// Native AuthController.Me returns a Guid identity/session, tenant and role list. No scope from previous actors is reused.
+function dashboardScopeKey(user) {
+  const guid = (v) => typeof v === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v)
+  if (!guid(user?.id) || (user.sessionId != null && !guid(user.sessionId))) return null
+  const roles = Array.isArray(user.roles) ? [...new Set(user.roles.filter((r) => typeof r === 'string').map((r) => r.trim()).filter(Boolean))].sort() : []
+  return JSON.stringify([user.id.toLowerCase(), user.tenant ?? null, user.sessionId?.toLowerCase() ?? null, roles])
+}
+
+function dashboardViewFor(request, scope, attempt) {
+  return !scope ? { phase: 'unknown-actor' } : request.scope === scope && request.attempt === attempt ? request : { phase: 'loading' }
+}
+
 function Dashboard({ authState, onExport, exporting }) {
   const { t } = useVinaI18n()
   const navigate = useNavigate()
-  const [d, setD] = useState(null)
-  const [cache, setCache] = useState('')
-  const [err, setErr] = useState('')
+  const scope = dashboardScopeKey(authState?.user)
+  const [attempt, setAttempt] = useState(0)
+  const [request, setRequest] = useState({ scope: null, attempt: -1, phase: 'loading' })
   const [activeStepId, setActiveStepId] = useState('sso-b4-portal')
 
+  useEffect(() => { document.title = t('dash.doc_title', 'MiniSSO · Bảng điều khiển') }, [t])
   useEffect(() => {
-    document.title = t('dash.doc_title', 'MiniSSO — Bảng điều khiển')
-    if (authState?.loading || !authState?.user) return
-    api.dashboard()
-      .then((r) => { setD(r.data); setCache(r.cache) })
-      .catch((e) => setErr(e.message))
-  }, [authState?.loading, authState?.user])
+    if (authState?.loading || !scope) return
+    let current = true
+    const controller = new AbortController()
+    setRequest({ scope, attempt, phase: 'loading' })
+    // Native read only: a denial stays explicit; do not refresh/replay a different actor.
+    api.dashboard({ method: 'GET', cache: 'no-store', redirect: 'error', signal: controller.signal, _vcRefreshRetried: true })
+      .then((r) => {
+        if (!current) return
+        if (!validDashboardDto(r?.data)) {
+          setRequest({ scope, attempt, phase: 'error', malformed: true })
+          return
+        }
+        setRequest({ scope, attempt, phase: 'ready', data: r.data, cache: ['HIT', 'MISS'].includes(r.cache) ? r.cache : '' })
+      })
+      .catch((e) => { if (current) setRequest({ scope, attempt, phase: 'error', status: Number.isInteger(e?.status) ? e.status : null }) })
+    return () => { current = false; controller.abort() }
+  }, [authState?.loading, scope, attempt])
 
   if (authState?.loading) return <SsoLoadingStage scene="session" label={t('common.checking_session_short', 'Đang kiểm tra phiên đăng nhập…')} />
   if (!authState?.user) {
@@ -414,81 +450,109 @@ function Dashboard({ authState, onExport, exporting }) {
       </div>
     )
   }
-  if (err) return <Flash msg={{ ok: false, text: err }} />
-  if (!d) return <SsoLoadingStage scene="workspace" label={t('dash.loading', 'Đang tải dữ liệu điều hành…')} />
 
-  const workflowSteps = buildSsoWorkflowSteps(d, t)
+  // A changed actor or manual retry renders pending immediately, even before its effect starts.
+  const view = dashboardViewFor(request, scope, attempt)
+  const d = view.phase === 'ready' ? view.data : null
+  const cache = d ? view.cache : ''
+  const workflowSteps = d ? buildSsoWorkflowSteps(d, t) : []
 
   return (
-    <>
-      <VinaWorkflowMap
-        title={t('dash.wf_title', 'Luồng Định danh Doanh nghiệp & Cổng Ứng dụng (8 Bước)')}
-        subtitle={t('dash.wf_subtitle', 'Sơ đồ Tổ chức → Mạng lưới & Công ty → Người dùng NĐ 13 → Đăng nhập & Bảo mật 2 lớp → Cổng Ứng dụng → Giám sát Phiên → Bản quyền sử dụng → Báo cáo & Giám sát kết nối.')}
-        steps={workflowSteps}
-        activeStepId={activeStepId}
-        onSelectStep={(step) => {
-          setActiveStepId(step.id)
-          if (step?.route) navigate(step.route)
-        }}
-      />
-
-      <div className="toolbar">
-        <h1 style={{ margin: 0, flex: 1 }}>
-          {t('menu.overview', 'Tổng quan')} {cache && <span className="pill">{t('dash.cache', 'bộ nhớ đệm')}: {cache}</span>}
-        </h1>
-        <Link className="btn primary" to="/org-chart"><Network size={18} strokeWidth={1.85} aria-hidden="true" />{t('dash.org_chart_btn', 'Sơ đồ Tổ chức')}</Link>
-        <ExportToolbarButtons exporting={exporting} onExport={onExport} />
-      </div>
-
-      <div className="grid kpis" style={{ marginBottom: 16 }}>
-        <div className="kpi">
-          <span className="kpi-ico"><Users {...IC} /></span>
-          <div className="v">{d.activeUsers} / {d.users}</div>
-          <div className="l">{t('dash.kpi_users', 'Người dùng hoạt động')}</div>
-          <div className="s">{d.mfaUsersCount || 0} {t('dash.kpi_users_sub', 'tài khoản đã bật bảo mật 2 lớp')}</div>
-        </div>
-        <div className="kpi">
-          <span className="kpi-ico"><Puzzle {...IC} /></span>
-          <div className="v">{d.activeClients} / {d.clients}</div>
-          <div className="l">{t('dash.kpi_clients', 'Ứng dụng kết nối')}</div>
-          <div className="s">{d.tenantsCount || 3} {t('dash.companies', 'công ty')} · {d.scopesCount || 7} {t('dash.scopes', 'phạm vi quyền')}</div>
-        </div>
-        <div className="kpi">
-          <span className="kpi-ico"><KeyRound {...IC} /></span>
-          <div className="v">{d.activeSessions}</div>
-          <div className="l">{t('dash.kpi_sessions', 'Phiên SSO đang sống')}</div>
-          <div className="s">{d.activeTokens} {t('dash.kpi_sessions_sub', 'refresh token hiệu lực')}</div>
-        </div>
-        <div className="kpi">
-          <span className="kpi-ico"><ScrollText {...IC} /></span>
-          <div className="v">{d.consentsCount || 0}</div>
-          <div className="l">{t('dash.kpi_consents', 'Đồng thuận NĐ 13/2023')}</div>
-          <div className="s">{t('dash.kpi_consents_sub', 'Chính sách v2026.1 hiệu lực')}</div>
-        </div>
-        <div className="kpi">
-          <span className="kpi-ico"><ReceiptText {...IC} /></span>
-          <div className="v">{d.activeLicenses} / {d.totalLicenses}</div>
-          <div className="l">{t('dash.kpi_licenses', 'Bản quyền sử dụng')} ({d.ecosystemAppsCount ?? 0} {t('dash.apps_unit', 'App')})</div>
-          <div className="s">{d.licenseChecks24h} {t('dash.kpi_licenses_sub', 'lượt check 24h qua')}</div>
-        </div>
-        <div className="kpi">
-          <span className={`kpi-ico ${d.securityAlerts24h > 0 ? 'danger' : ''}`}><ShieldAlert {...IC} /></span>
-          <div className="v" style={{ color: d.securityAlerts24h > 0 ? '#dc2626' : '#04654c' }}>
-            {d.securityAlerts24h}
+    <section className="sso-dashboard" data-dashboard-state={view.phase}>
+      <header className="sso-dashboard-head">
+        <div className="sso-dashboard-heading">
+          <div className="sso-dashboard-mark" aria-hidden="true"><ShieldCheck size={25} strokeWidth={1.7} /></div>
+          <div>
+            <p className="sso-dashboard-kicker">MiniSSO / {t('dash.admin_workspace', 'Điều hành')}</p>
+            <h1>{t('menu.overview', 'Tổng quan')}</h1>
+            {d ? <p className="sso-dashboard-meta">{d.legalOrgsCount} {t('dash.legal_orgs', 'pháp nhân')} · {d.orgNetworksCount} {t('dash.networks', 'mạng lưới')} · {d.ecosystemAppsCount} {t('dash.apps_unit', 'ứng dụng')}</p> : <p className="sso-dashboard-meta">{t('dash.workspace_desc', 'Tài khoản, ứng dụng và bảo mật tập trung')}</p>}
           </div>
-          <div className="l">{t('dash.kpi_alerts', 'Cảnh báo an ninh (24h)')}</div>
-          <div className="s">{t('dash.kpi_alerts_sub', 'Dò mật khẩu / Dùng lại phiên')}</div>
         </div>
-      </div>
+        <div className="sso-dashboard-actions">
+          {cache && <span className="sso-dashboard-cache">{t('dash.cache', 'Bộ nhớ đệm')}: {cache}</span>}
+          <Link className="btn primary" to="/org-chart"><Network size={18} strokeWidth={1.85} aria-hidden="true" />{t('dash.org_chart_btn', 'Sơ đồ Tổ chức')}</Link>
+          {d && <ExportToolbarButtons exporting={exporting} onExport={onExport} />}
+        </div>
+      </header>
 
-      <div className="card">
-        <h2>{t('dash.system_addr', 'Địa chỉ hệ thống & Bảo mật')}</h2>
-        <p className="mono" style={{ fontSize: 13.5, overflowWrap: 'anywhere' }}>{d.issuer}</p>
-        <p className="muted" style={{ marginBottom: 0 }}>
-          {t('dash.system_desc', 'Đăng nhập một lần cho toàn hệ sinh thái — chữ ký số bảo vệ phiên, bắt buộc xác minh an toàn, bảo mật 2 lớp, kho khóa truy cập cá nhân, đồng thuận 2 mức NĐ 13/2023/NĐ-CP & Cổng các ứng dụng VinaCore.')}
-        </p>
+      <div className="sso-dashboard-content" aria-busy={view.phase === 'loading'}>
+        {view.phase === 'loading' ? (
+          <SsoLoadingStage scene="workspace" label={t('dash.loading', 'Đang tải dữ liệu điều hành…')} />
+        ) : view.phase === 'unknown-actor' ? (
+          <div className="sso-dashboard-error" role="alert"><ShieldAlert {...IC} /><div><strong>{t('dash.unknown_actor', 'Không xác định được phiên quản trị.')}</strong><p>{t('dash.unknown_actor_hint', 'Chưa tải dữ liệu điều hành cho phiên này.')}</p></div></div>
+        ) : view.phase === 'error' ? (
+          <div className="sso-dashboard-error" role="alert">
+            <ShieldAlert {...IC} />
+            <div><strong>{view.malformed ? t('dash.invalid_data', 'Dữ liệu tổng quan không hợp lệ.') : t('dash.load_failed', 'Không tải được dữ liệu điều hành.')}</strong><p>{view.status ? 'HTTP ' + view.status + ' · ' : ''}{t('dash.no_stale', 'Chưa hiển thị chỉ số; thử lại để tải dữ liệu mới.')}</p></div>
+            <button type="button" className="btn sso-dashboard-retry" onClick={() => setAttempt((n) => n + 1)}>{t('portal.catalog_retry', 'Thử lại')}</button>
+          </div>
+        ) : (
+          <>
+            <section className="sso-dashboard-metrics" aria-label={t('dash.metrics_label', 'Chỉ số điều hành')}>
+              <div className="kpi" data-metric="users">
+                <span className="kpi-ico"><Users {...IC} /></span>
+                <div className="v">{d.activeUsers} / {d.users}</div>
+                <div className="l">{t('dash.kpi_users', 'Người dùng hoạt động')}</div>
+                <div className="s">{d.mfaUsersCount} {t('dash.kpi_users_sub', 'tài khoản đã bật bảo mật 2 lớp')}</div>
+              </div>
+              <div className="kpi" data-metric="clients">
+                <span className="kpi-ico"><Puzzle {...IC} /></span>
+                <div className="v">{d.activeClients} / {d.clients}</div>
+                <div className="l">{t('dash.kpi_clients', 'Ứng dụng kết nối')}</div>
+                <div className="s">{d.tenantsCount} {t('dash.companies', 'công ty')} · {d.scopesCount} {t('dash.scopes', 'phạm vi quyền')}</div>
+              </div>
+              <div className="kpi" data-metric="sessions">
+                <span className="kpi-ico"><KeyRound {...IC} /></span>
+                <div className="v">{d.activeSessions}</div>
+                <div className="l">{t('dash.kpi_sessions', 'Phiên SSO đang sống')}</div>
+                <div className="s">{d.activeTokens} {t('dash.kpi_sessions_sub', 'refresh token hiệu lực')}</div>
+              </div>
+              <div className="kpi" data-metric="consents">
+                <span className="kpi-ico"><ScrollText {...IC} /></span>
+                <div className="v">{d.consentsCount}</div>
+                <div className="l">{t('dash.kpi_consents', 'Đồng thuận NĐ 13/2023')}</div>
+                <div className="s">{t('dash.kpi_consents_sub', 'Chính sách v2026.1 hiệu lực')}</div>
+              </div>
+              <div className="kpi" data-metric="licenses">
+                <span className="kpi-ico"><ReceiptText {...IC} /></span>
+                <div className="v">{d.activeLicenses} / {d.totalLicenses}</div>
+                <div className="l">{t('dash.kpi_licenses', 'Bản quyền sử dụng')} ({d.ecosystemAppsCount} {t('dash.apps_unit', 'App')})</div>
+                <div className="s">{d.licenseChecks24h} {t('dash.kpi_licenses_sub', 'lượt check 24h qua')}</div>
+              </div>
+              <div className="kpi" data-metric="alerts">
+                <span className={'kpi-ico' + (d.securityAlerts24h > 0 ? ' danger' : '')}><ShieldAlert {...IC} /></span>
+                <div className={'v' + (d.securityAlerts24h > 0 ? ' is-alert' : '')}>{d.securityAlerts24h}</div>
+                <div className="l">{t('dash.kpi_alerts', 'Cảnh báo an ninh (24h)')}</div>
+                <div className="s">{t('dash.kpi_alerts_sub', 'Dò mật khẩu / Dùng lại phiên')}</div>
+              </div>
+            </section>
+
+            <section className="sso-dashboard-workflow" aria-label={t('dash.wf_navigation', 'Điều hướng nghiệp vụ')}>
+              <p className="sso-dashboard-guide">{t('dash.wf_guide', 'Chọn bước để xem chi tiết và mở màn hình; đây là điều hướng, không phải tiến độ hoàn tất.')}</p>
+              <VinaWorkflowMap
+                title={t('dash.wf_title', 'Luồng Định danh Doanh nghiệp & Cổng Ứng dụng (8 Bước)')}
+                subtitle={t('dash.wf_subtitle', 'Sơ đồ Tổ chức → Mạng lưới & Công ty → Người dùng NĐ 13 → Đăng nhập & Bảo mật 2 lớp → Cổng Ứng dụng → Giám sát Phiên → Bản quyền sử dụng → Báo cáo & Giám sát kết nối.')}
+                steps={workflowSteps}
+                activeStepId={activeStepId}
+                onSelectStep={(step) => {
+                  setActiveStepId(step.id)
+                  if (step?.route) navigate(step.route)
+                }}
+              />
+            </section>
+
+            <section className="sso-dashboard-system" aria-label={t('dash.system_addr', 'Địa chỉ hệ thống & Bảo mật')}>
+              <Globe2 {...IC} />
+              <div>
+                <h2>{t('dash.system_addr', 'Địa chỉ hệ thống & Bảo mật')}</h2>
+                <p className="mono">{d.issuer}</p>
+                <p className="sso-dashboard-meta">{t('dash.system_desc', 'Đăng nhập một lần cho toàn hệ sinh thái · chữ ký số bảo vệ phiên, bắt buộc xác minh an toàn, bảo mật 2 lớp, kho khóa truy cập cá nhân, đồng thuận 2 mức NĐ 13/2023/NĐ-CP & Cổng các ứng dụng VinaCore.')}</p>
+              </div>
+            </section>
+          </>
+        )}
       </div>
-    </>
+    </section>
   )
 }
 

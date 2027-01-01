@@ -75,3 +75,82 @@ html:is([data-vm="off"],[data-vc-micro="off"],[data-vm-lite]) .cg-week i { anima
 
 /* The shared top bar and buttons take the colour of this app */
 html:root { --vc-brand: #04654c; --vc-brand-dk: #034a38; --vc-brand-soft: #e9f5f0; --vc-tint: #e9f5f0; --vsky-brand: #04654c; --vsky-brand-hover: #034a38; --vsky-brand-soft: #e9f5f0; --vsky-brand-border: #b3d8cb; }
+
+/* MiniSSO admin dashboard only: connected data, then native navigation. */
+.sso-dashboard { --sd-ink:#142d29; --sd-muted:#4a605a; --sd-line:#ccd8d2; --sd-accent:#165649; min-width:0; max-width:100%; color:var(--sd-ink); background:#fcfcf9; }
+.sso-dashboard *, .sso-dashboard *::before { box-sizing:border-box; }
+.sso-dashboard-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 24px; padding:18px clamp(12px,2.8vw,34px); border-block:1px solid var(--sd-line); background:#f0f4f0; }
+.sso-dashboard-heading { min-width:0; display:flex; align-items:center; gap:12px; flex:1 1 250px; }
+.sso-dashboard-mark { width:46px; height:46px; border:1px solid #a5bcb0; border-radius:50%; color:var(--sd-accent); display:grid; place-items:center; flex:none; }
+.sso-dashboard-kicker { margin:0; color:var(--sd-muted); font-size:.78rem; font-weight:650; }
+.sso-dashboard-heading h1 { margin:2px 0; font:inherit; font-size:clamp(1.45rem,3vw,2rem); font-weight:750; line-height:1.12; letter-spacing:-.035em; color:var(--sd-ink); }
+.sso-dashboard-meta { margin:5px 0 0; color:var(--sd-muted); font-size:.85rem; line-height:1.5; overflow-wrap:anywhere; }
+.sso-dashboard-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.sso-dashboard-actions .btn,.sso-dashboard-retry { min-width:44px; min-height:44px; font-size:.84rem; }
+.sso-dashboard-cache { color:var(--sd-muted); font-size:.78rem; padding:6px 7px; }
+.sso-dashboard-content { min-width:0; }
+.sso-dashboard-content > .sso-wait--inline { min-height:clamp(150px,28vh,240px); }
+.sso-dashboard-error { display:flex; align-items:center; flex-wrap:wrap; gap:10px 12px; padding:16px clamp(12px,2.8vw,34px); background:#f8f2ef; border-bottom:1px solid #d9c5ba; color:#80372f; }
+.sso-dashboard-error>svg { flex:none; }
+.sso-dashboard-error>div { min-width:0; flex:1 1 190px; }
+.sso-dashboard-error strong { font-weight:700; }
+.sso-dashboard-error p { margin:4px 0 0; font-size:.86rem; overflow-wrap:anywhere; }
+.sso-dashboard-retry { background:white; color:#71342d; border-color:#bba399; }
+.sso-dashboard-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; margin:0 clamp(12px,2.8vw,34px); border-bottom:1px solid var(--sd-line); }
+.sso-dashboard .sso-dashboard-metrics .kpi { min-width:0; min-height:125px; border:0; border-bottom:1px solid var(--sd-line); border-inline-end:1px solid var(--sd-line); border-radius:0; box-shadow:none; background:transparent; padding:14px clamp(8px,1.5vw,18px); transition:none; overflow:visible; }
+.sso-dashboard .sso-dashboard-metrics .kpi:nth-child(3n) { border-inline-end:0; }
+.sso-dashboard .sso-dashboard-metrics .kpi:nth-last-child(-n+3) { border-bottom:0; }
+.sso-dashboard .sso-dashboard-metrics .kpi-ico { background:#e7efe9; color:#2b6550; border-radius:50%; width:32px; height:32px; margin:0 0 5px; }
+.sso-dashboard .sso-dashboard-metrics [data-metric="clients"] .kpi-ico { background:#e4edf3; color:#345a74; }
+.sso-dashboard .sso-dashboard-metrics [data-metric="sessions"] .kpi-ico { background:#e4efee; color:#315c65; }
+.sso-dashboard .sso-dashboard-metrics [data-metric="consents"] .kpi-ico { background:#f1eae4; color:#76533e; }
+.sso-dashboard .sso-dashboard-metrics [data-metric="licenses"] .kpi-ico { background:#f0ebdf; color:#725725; }
+.sso-dashboard .sso-dashboard-metrics .kpi-ico.danger { background:#f5e2de; color:#913b34; }
+.sso-dashboard .sso-dashboard-metrics .v { font-size:clamp(1.2rem,2.4vw,1.85rem); color:var(--sd-ink); font-weight:750; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.sso-dashboard .sso-dashboard-metrics .v.is-alert { color:#9a3e36; }
+.sso-dashboard .sso-dashboard-metrics .l { color:var(--sd-ink); font-weight:650; line-height:1.35; }
+.sso-dashboard .sso-dashboard-metrics .s { color:var(--sd-muted); line-height:1.4; }
+.sso-dashboard-workflow { padding:18px clamp(12px,2.8vw,34px) 14px; border-bottom:1px solid var(--sd-line); min-width:0; }
+.sso-dashboard-guide { margin:0 0 9px; color:var(--sd-muted); font-size:.8rem; }
+html body .sso-dashboard .vc-wf-card { margin:0; padding:0; }
+html body .sso-dashboard .vc-wf-header { flex-wrap:wrap; gap:10px; }
+html body .sso-dashboard .vc-wf-header-actions { flex-wrap:wrap; gap:6px; max-width:100%; }
+html body .sso-dashboard .vc-wf-role-select,html body .sso-dashboard .vc-wf-toggle-btn { min-width:44px; min-height:44px; max-width:100%; }
+html body .sso-dashboard .vc-wf-line { grid-auto-columns:minmax(136px,1fr); gap:3px; padding:4px 2px 6px; }
+html body .sso-dashboard .vc-wf-line-item:not(:last-child)::after { top:21px; background:var(--sd-line); pointer-events:none; }
+html body .sso-dashboard .vc-wf-chain-node { min-height:82px; border:1px solid transparent; border-radius:7px; padding:7px; color:var(--sd-ink); transition:background-color 160ms ease,border-color 160ms ease; }
+html body .sso-dashboard .vc-wf-chain-node[aria-pressed="true"] { background:#e7efe9; border-color:#a6bfb2; }
+html body .sso-dashboard .vc-wf-line-item.done:not(.shown) .vc-wf-chain-no { background:#eef1f0; color:#3f4856; }
+html body .sso-dashboard .vc-wf-chain-title { color:var(--sd-ink); overflow-wrap:anywhere; }
+html body .sso-dashboard .vc-wf-chain-badge { left:29px; font-variant-numeric:tabular-nums; }
+html body .sso-dashboard .vc-wf-detail { min-width:0; border-top:1px solid var(--sd-line); margin-top:4px; padding:10px 2px 0; animation:sd-detail-in 180ms ease-out; }
+@keyframes sd-detail-in { from { opacity:.68; } to { opacity:1; } }
+html body .sso-dashboard .vc-wf-branch-row { gap:6px 12px; }
+html body .sso-dashboard :is(.vc-wf-branch-pill,.vc-wf-open) { min-height:44px; min-width:44px; border:1px solid #cad8ce; border-radius:6px; padding:6px 9px; text-decoration:none; display:inline-flex; align-items:center; }
+html body .sso-dashboard .vc-wf-open { background:#1d5348; color:white; border-color:#1d5348; }
+html body .sso-dashboard :is(button,a,input,select):focus-visible { outline:2px solid #236e9b; outline-offset:2px; }
+.sso-dashboard-system { display:flex; align-items:flex-start; gap:12px; padding:16px clamp(12px,2.8vw,34px); color:var(--sd-accent); }
+.sso-dashboard-system>svg { flex:none; margin-top:2px; }
+.sso-dashboard-system>div { min-width:0; }
+.sso-dashboard-system h2 { margin:0; color:var(--sd-ink); font-size:1rem; font-weight:700; }
+.sso-dashboard-system .mono { margin:5px 0; color:var(--sd-ink); overflow-wrap:anywhere; font-size:.86rem; }
+@media(max-width:760px) {
+  .sso-dashboard-head { gap:9px; padding:12px; }
+  .sso-dashboard-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); margin-inline:12px; }
+  .sso-dashboard .sso-dashboard-metrics .kpi { border-bottom:1px solid var(--sd-line); border-inline-end:1px solid var(--sd-line); min-height:120px; }
+  .sso-dashboard .sso-dashboard-metrics .kpi:nth-child(3n) { border-inline-end:1px solid var(--sd-line); }
+  .sso-dashboard .sso-dashboard-metrics .kpi:nth-child(2n) { border-inline-end:0; }
+  .sso-dashboard .sso-dashboard-metrics .kpi:nth-last-child(-n+3) { border-bottom:1px solid var(--sd-line); }
+  .sso-dashboard .sso-dashboard-metrics .kpi:nth-last-child(-n+2) { border-bottom:0; }
+  html body .sso-dashboard .vc-wf-line { grid-auto-columns:minmax(130px,45%); }
+  .sso-dashboard-actions .btn { white-space:normal; }
+}
+@media(hover:hover) and (pointer:fine) {
+  html body .sso-dashboard .vc-wf-chain-node:hover { background:#e7efe9; border-color:#a6bfb2; }
+}
+@media(prefers-reduced-motion:reduce) {
+  html body .sso-dashboard .vc-wf-detail { animation:none; }
+  html body .sso-dashboard .vc-wf-chain-node { transition:none; }
+}
+html:is([data-vm="off"],[data-vc-micro="off"],[data-vm-lite]) body .sso-dashboard :is(.sso-wait__arc,.vc-wf-detail) { animation:none!important; }
+html:is([data-vm="off"],[data-vc-micro="off"],[data-vm-lite]) body .sso-dashboard .vc-wf-chain-node { transition:none!important; }

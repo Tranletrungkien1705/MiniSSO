@@ -72,7 +72,7 @@ export const identityApi = {
 }
 
 export const api = {
-  dashboard: () => req(`${base}/dashboard`),
+  dashboard: (opts = {}) => req(`${base}/dashboard`, { ...opts, method: 'GET', cache: 'no-store', redirect: 'error' }),
 
   users: (params) => req(`${base}/users${qs(params)}`),
   userDetail: (id) => req(`/api/rbac/users/${id}/detail`),
