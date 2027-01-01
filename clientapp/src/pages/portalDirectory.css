@@ -2,7 +2,8 @@
 .vp-overview { position:relative; }
 .vp-overview .vp-skip { position:relative; display:inline-flex; align-items:center; min-height:44px; padding-inline:14px; color:#134f46; font-weight:650; }
 .vp-overview .vp-skip:focus-visible { outline:2px solid currentColor; outline-offset:-3px; }
-.vp-overview .vp-wait { min-height:clamp(500px,calc(100vh - 128px),760px); }
+.vp-overview > .vp-wait { min-height:64px; padding:12px 16px; justify-content:flex-start; }
+.vp-overview-unavailable { margin:0; padding:12px 16px; color:#983d37; background:#f8f2ef; border-block:1px solid #d9c5ba; }
 .vp-wait { display:flex; align-items:center; justify-content:center; gap:12px; padding:28px; color:#214942; background:#f2f6f3; }
 .vp-wait::before { content:""; flex:none; height:21px; width:21px; border-radius:50%; border:2px solid #adcac1; border-top-color:#1f6557; animation:vp-turn 850ms linear infinite; }
 @keyframes vp-turn { to { transform:rotate(360deg) } }
@@ -57,7 +58,7 @@
 .vp-cat-tag.warn { margin-left:6px; color:#824008; }
 .vp-status { display:inline-flex; align-items:center; gap:5px; font-size:.75rem; font-weight:650; color:var(--vp-muted); }
 .vp-status .dot { background:currentColor; border-radius:50%; width:7px; height:7px; flex:none; }
-.vp-status.ready { color:#276a49; } .vp-status.waking { color:#865411; } .vp-status.fail { color:#98433c; }
+.vp-status.ready { color:#276a49; } .vp-status.waking,.vp-status.partial { color:#865411; } .vp-status.fail { color:#98433c; }
 .vp-status.waking .dot { animation:vp-beat 1.15s ease-in-out infinite alternate; }
 @keyframes vp-beat { to { opacity:.45 } }
 .vp-desc { flex:1; font-size:.89rem; color:#384e46; line-height:1.52; overflow-wrap:anywhere; }
@@ -95,7 +96,7 @@
 }
 /* Only MiniSSO passes an app glyph into the native, access-filtered switcher. */
 .vp-switcher { --vp-pigment:#315c4e; --vp-paper:#e6ede5; }
-.vp-switcher > .vc-tb-apps { min-width:44px; min-height:44px; }
+html body .minisso-shell .vsky-topbar .vp-switcher > .vc-tb-apps { min-width:44px; min-height:44px; }
 .vp-switcher > .vc-tb-apps .vp-card-ico { width:24px; height:24px; color:currentColor; }
 .vp-switcher > .vc-tb-apps .vp-card-ico::before { display:none; }
 .vp-switcher .vc-pop.vc-pop-left { width:min(460px,calc(100vw - 88px)); max-height:min(68vh,540px); max-height:min(68dvh,540px); overflow:auto; overscroll-behavior:contain; background:#fbfcf9; }

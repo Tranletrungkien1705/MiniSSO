@@ -32,6 +32,30 @@ const CATEGORY_DEFS = [
 ]
 const CAT_ICON = Object.fromEntries(CATEGORY_DEFS.map((c) => [c.id, c.Icon]))
 
+// Native persisted health labels from PingPortalApp. Unknown/HTTP 0 and transients are not failures.
+function nativeHealthStatus(status) {
+  if (typeof status !== 'string') return 'unknown'
+  const value = status.trim().toLowerCase()
+  if (value === 'healthy (vercel edge)') return 'healthy'
+  if (value === 'healthy (vercel edge · render waking)') return 'edge-only'
+  if (value === 'fallbackrender') return 'fallback'
+  if (value === 'đang ngủ (render free)') return 'sleeping'
+  if (value === 'chờ deploy render') return 'pending'
+  return /^http [45][0-9]{2}$/.test(value) ? 'failed' : 'unknown'
+}
+function classifyRecordedHealth(app) {
+  return typeof app?.lastCheckedAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(app.lastCheckedAt) && Number.isFinite(Date.parse(app.lastCheckedAt)) ? nativeHealthStatus(app.lastHealthStatus) : 'unknown'
+}
+
+
+// Native AuthController.Me identity scope. A changed actor/tenant/session/role set must not reuse an earlier overview's local state.
+function overviewScopeKey(user) {
+  const guid = (v) => typeof v === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v)
+  if (!guid(user?.id) || (user.sessionId != null && !guid(user.sessionId))) return null
+  const roles = Array.isArray(user.roles) ? [...new Set(user.roles.filter((v) => typeof v === 'string').map((v) => v.trim()).filter(Boolean))].sort() : []
+  return JSON.stringify([user.id.toLowerCase(), user.tenant ?? null, user.sessionId?.toLowerCase() ?? null, roles, Array.isArray(user.roles) && user.roles.some((r) => r === 'Admin' || r === 'SuperAdmin')])
+}
+
 // Loaded after sign-in only: the login screen never waits for the 3D code.
 const GateOverview = lazy(() => import('../components/GateOverview.jsx'))
 
@@ -62,6 +86,7 @@ export default function PortalPage({ authUser = null }) {
   const [exporting, setExporting] = useState('')
   const toastTimerRef = useRef(null)
   const listRef = useRef(null)
+  const overviewKey = overviewScopeKey(authUser)
 
   // The authenticated toolbar wraps on tablets/phones; hash and programmatic jumps share the real height.
   useEffect(() => {
@@ -108,14 +133,13 @@ export default function PortalPage({ authUser = null }) {
             renderUrl: a.renderUrl || fallbackUrl
           }
           if (a.lastHealthStatus) {
-            const norm = String(a.lastHealthStatus).trim().toLowerCase()
-            const isHealthy = norm.startsWith('healthy') || norm === 'fallbackrender' || norm === 'ok' || norm === 'ổn định'
-            const isPending = a.lastHealthStatus === 'Chờ deploy Render'
+            const key = classifyRecordedHealth(a)
             initial[a.id] = {
-              status: isHealthy ? 'ready' : (isPending ? 'pending' : 'fail'),
-              ms: a.lastLatencyMs,
-              note: isPending ? t('portal.st_pending', 'Chờ deploy Render') : a.lastHealthStatus,
-              activeTarget: target
+              status: key === 'healthy' || key === 'fallback' ? 'ready' : key === 'failed' ? 'fail' : key,
+              ms: (key === 'healthy' || key === 'fallback' || key === 'edge-only' || key === 'failed') ? a.lastLatencyMs : undefined,
+              note: a.lastHealthStatus,
+              activeTarget: target,
+              recorded: true
             }
           }
         })
@@ -135,9 +159,10 @@ export default function PortalPage({ authUser = null }) {
     () =>
       CATEGORY_DEFS.map((c) => {
         const count = c.id === 'all' ? apps.length : apps.filter((a) => a.cat === c.id).length
-        return { ...c, label: `${t('portal.cat.' + c.id, c.title)} (${count})` }
+        const title = t('portal.cat.' + c.id, c.title)
+        return { ...c, label: catalogState === 'ready' ? title + ' (' + count + ')' : title }
       }),
-    [apps, t]
+    [apps, catalogState, t]
   )
 
   const filteredApps = useMemo(() => {
@@ -325,9 +350,9 @@ export default function PortalPage({ authUser = null }) {
     {authUser && (
       <div className="vp-overview">
       <a href="#vp-directory" className="vp-skip">{t('portal.skip_directory', 'Đến danh mục ứng dụng')}</a>
-      <Suspense fallback={<div className="vp-wait" role="status">{t('portal.overview_loading', 'Đang tải tổng quan phiên đăng nhập…')}</div>}>
-        <GateOverview apps={apps} isAdmin={authUser.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')} onPickFamily={showFamily} />
-      </Suspense>
+      {overviewKey ? <Suspense fallback={<div className="vp-wait" role="status">{t('portal.overview_loading', 'Đang tải tổng quan phiên đăng nhập…')}</div>}>
+        <GateOverview key={overviewKey} apps={apps} catalogState={catalogState} classifyRecordedHealth={classifyRecordedHealth} isAdmin={authUser.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')} onPickFamily={showFamily} />
+      </Suspense> : <p className="vp-overview-unavailable" role="alert">{t('portal.overview_identity_unknown', 'Không xác định được tài khoản để tải tổng quan phiên đăng nhập.')}</p>}
       </div>
     )}
     <div className="vp-shell" id="vp-directory" tabIndex={-1} ref={listRef}>
@@ -477,12 +502,18 @@ export default function PortalPage({ authUser = null }) {
                     </div>
                     {st.status === 'waking' ? (
                       <span className="vp-status waking"><span className="dot" />{t('portal.st_checking', 'Đang kiểm tra...')}</span>
+                    ) : st.status === 'edge-only' || (st.status === 'ready' && nativeHealthStatus(st.note) === 'edge-only') ? (
+                      <span className="vp-status partial"><span className="dot" />{st.recorded ? t('portal.st_edge_partial_last', 'Lần trước: Vercel phản hồi · Render đang khởi động') : t('portal.st_edge_partial', 'Vercel phản hồi · Render đang khởi động')}</span>
                     ) : st.status === 'ready' ? (
-                      <span className="vp-status ready"><span className="dot" />{t('portal.st_ready', 'Sẵn sàng')} {Number.isFinite(st.ms) && st.ms >= 0 ? '(' + st.ms + 'ms)' : ''}</span>
+                      <span className="vp-status ready"><span className="dot" />{st.recorded ? (nativeHealthStatus(st.note) === 'fallback' ? t('portal.st_render_last', 'Lần trước: Render phản hồi') : t('portal.st_vercel_last', 'Lần trước: Vercel phản hồi')) : t('portal.st_ready', 'Sẵn sàng')} {Number.isFinite(st.ms) && st.ms >= 0 ? '(' + st.ms + 'ms)' : ''}</span>
+                    ) : st.status === 'sleeping' ? (
+                      <span className="vp-status partial"><span className="dot" />{t('portal.st_sleeping_last', 'Lần trước: Render đang ngủ')}</span>
                     ) : st.status === 'pending' ? (
-                      <span className="vp-status waking"><span className="dot" />{t('portal.st_pending', 'Chờ deploy Render')}</span>
+                      <span className={st.recorded ? 'vp-status partial' : 'vp-status waking'}><span className="dot" />{t('portal.st_pending', 'Chờ deploy Render')}</span>
                     ) : st.status === 'fail' ? (
-                      <span className="vp-status fail"><span className="dot" />{t('portal.st_offline', 'Offline')}</span>
+                      <span className="vp-status fail"><span className="dot" />{st.recorded ? t('portal.st_http_last', 'Lần trước: lỗi') + ' ' + st.note : t('portal.st_offline', 'Offline')}</span>
+                    ) : st.status === 'unknown' ? (
+                      <span className="vp-status idle"><span className="dot" />{t('portal.st_unknown_last', 'Chưa rõ kết quả kiểm tra')}</span>
                     ) : (
                       <span className="vp-status idle"><span className="dot" />{t('portal.st_idle', 'Chưa kiểm tra')}</span>
                     )}
