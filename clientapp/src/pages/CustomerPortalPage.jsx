@@ -1,36 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   QrCode, ScanBarcode, ReceiptText, FileSignature, CarFront, Headset, TrendingUp, ShieldCheck, ArrowUpRight, ArrowRight,
   Search, FileSpreadsheet, FileText, LifeBuoy, Video, Award, Layers, LogIn, Sparkles, BadgeCheck, HelpCircle
 } from 'lucide-react'
-import { api, downloadExportFile } from '../api'
-import {
-  VinaLanguageSwitcher,
-  useVinaI18n,
-  resolveSmartAppUrl,
-  probeAndCacheVercelFirst,
-  lazyPrewarmRenderApp
-} from '../vinacore-ui'
-
-const DEFAULT_RENDER_URLS = {
-  ministamp: 'https://ministamp-adcz.onrender.com',
-  minitrace: 'https://minitrace-pfb4.onrender.com',
-  minitvan: 'https://minitvan-tk.onrender.com',
-  qinvoicelite: 'https://qinvoicelite.onrender.com',
-  minicontract: 'https://minicontract-512u.onrender.com',
-  minimobile: 'https://minimobile-tk.onrender.com',
-  miniloyalty: 'https://miniloyalty-28im.onrender.com',
-  minicskh: 'https://minicskh-2afa.onrender.com',
-  macroflowatlas: 'https://macroflowatlas.onrender.com'
-}
-
-const DEFAULT_URLS = Object.fromEntries(
-  Object.entries(DEFAULT_RENDER_URLS).map(([slug, renderUrl]) => [
-    slug,
-    resolveSmartAppUrl(slug, renderUrl)
-  ])
-)
+import { downloadExportFile } from '../api'
+import { VinaLanguageSwitcher, useVinaI18n } from '../vinacore-ui'
+import { customerCatalogueLoading, readCustomerCatalogue, customerDestination, customerLookup } from './customerPortalTargets.mjs'
 
 const IC = { size: 20, strokeWidth: 1.85, 'aria-hidden': true }
 const IC_SM = { size: 16, strokeWidth: 1.85, 'aria-hidden': true }
@@ -182,6 +158,11 @@ const CUSTOMER_CSS = `
 .cp-root .cp-topbar a:focus-visible, .cp-root .cp-topbar button:focus-visible { outline-color: #b9ebd1; }
 .cp-root .cp-hero-form input:focus-visible, .cp-root .cp-inline-form input:focus-visible { outline: 2px solid #04654c; outline-offset: 2px; }
 .cp-root .cp-footer-inner > div:last-child { display: flex; flex-wrap: wrap; }
+.cp-root .cp-catalog-state { display:flex; align-items:center; gap:8px 14px; flex-wrap:wrap; margin:0 0 16px; padding:10px 12px; border:1px solid var(--cp-border); border-radius:10px; background:var(--cp-surface); color:var(--cp-muted); min-height:45px; font-size:13px; }
+.cp-root .cp-target-held, .cp-root .cp-lookup-action:disabled { cursor:not-allowed; background:var(--cp-surface-muted); color:var(--cp-muted); border:1px solid var(--cp-border-strong); }
+.cp-root .cp-target-held:hover, .cp-root .cp-lookup-action:disabled:hover { background:var(--cp-surface-muted); color:var(--cp-muted); border-color:var(--cp-border-strong); }
+.cp-root .cp-topbar .cp-target-held { background:rgba(255,255,255,.12); color:#fff; border-color:rgba(255,255,255,.3); opacity:1; }
+.cp-root .cp-held-suffix { font-size:11px; font-weight:600; }
 @media (max-width: 820px) {
   .cp-root .cp-hero-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cp-root .cp-hero-form { grid-template-columns: minmax(0, 1fr); }
@@ -200,10 +181,23 @@ const CUSTOMER_CSS = `
 }
 `
 
+// External links belong to the exact immutable catalogue shown. No hover probe, cache
+// override, or implicit navigation. Static fallbacks are labelled and root-only.
+function CustomerLink({ catalogue, catalogueRef, action, className, children, heldLabel, fallbackLabel }) {
+  const target = customerDestination(catalogue, action)
+  if (!target) return <button type="button" disabled className={className + ' cp-target-held'}>{children}<span className="cp-held-suffix">· {heldLabel}</span></button>
+  const check = event => { if (catalogueRef.current !== catalogue) event.preventDefault() }
+  return <a className={className} href={target.href} target="_blank" rel="noopener noreferrer" onClick={check} onAuxClick={check}>
+    {target.kind === 'fallback' ? fallbackLabel : children}
+  </a>
+}
+
 export default function CustomerPortalPage({ authUser = null }) {
   const { t } = useVinaI18n()
   const isAdmin = !!authUser?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
-  const [dbUrls, setDbUrls] = useState({})
+  const [catalogue, setCatalogue] = useState(customerCatalogueLoading)
+  const catalogueRef = useRef(catalogue)
+  const catalogueRequest = useRef({ n: 0, abort: null })
   const [heroMode, setHeroMode] = useState('warranty')
   const [heroDrafts, setHeroDrafts] = useState({ warranty: '', trace: '', invoice: '', faq: '' })
   const heroCode = heroDrafts[heroMode]
@@ -238,79 +232,74 @@ export default function CustomerPortalPage({ authUser = null }) {
     toastRef.current = setTimeout(() => setToast(''), 3600)
   }
 
+  const loadCatalogue = useCallback(async () => {
+    catalogueRequest.current.abort?.abort()
+    const n = ++catalogueRequest.current.n
+    const abort = new AbortController()
+    catalogueRequest.current.abort = abort
+    lookupAttemptRef.current += 1
+    const loading = customerCatalogueLoading()
+    catalogueRef.current = loading
+    setCatalogue(loading)
+    const result = await readCustomerCatalogue({ signal: abort.signal })
+    if (abort.signal.aborted || n !== catalogueRequest.current.n) return
+    catalogueRef.current = result
+    setCatalogue(result)
+  }, [])
+
   useEffect(() => {
     document.title = t('cust.doc_title', 'Trung tâm Dịch vụ Khách hàng · VinaCore')
-    api.portalApps('customer')
-      .then((r) => {
-        const map = {}
-        ;(r.data || []).forEach((a) => {
-          map[a.slug] = resolveSmartAppUrl(a, a.renderUrl || a.url)
-        })
-        setDbUrls(map)
-      })
-      .catch(() => {})
+    loadCatalogue()
     return () => {
+      catalogueRequest.current.n += 1
+      catalogueRequest.current.abort?.abort()
       lookupAttemptRef.current += 1
       if (toastRef.current) clearTimeout(toastRef.current)
     }
-  }, [])
+  }, [loadCatalogue])
 
-  const probedSlugsRef = useRef(new Set())
-  const probeCustomerSlug = (slug) => {
-    if (!slug || probedSlugsRef.current.has(slug)) return
-    probedSlugsRef.current.add(slug)
-    lazyPrewarmRenderApp({ slug, renderUrl: DEFAULT_RENDER_URLS[slug] })
-    probeAndCacheVercelFirst({ slug, renderUrl: DEFAULT_RENDER_URLS[slug] })
-      .then((probe) => {
-        if (probe?.url) {
-          setDbUrls((prev) => ({ ...prev, [slug]: probe.url }))
-        }
-      })
-      .catch(() => {})
-  }
-
-  const urls = useMemo(() => ({ ...DEFAULT_URLS, ...dbUrls }), [dbUrls])
+  const lookupReady = mode => customerLookup(catalogue, mode, '') !== null
+  const linkProps = { catalogue, catalogueRef,
+    heldLabel: t('cust.catalog_target_held', 'Tạm giữ'),
+    fallbackLabel: t('cust.catalog_fallback_link', 'Mở cổng mặc định (chưa xác minh)') }
+  const catalogueStatus = catalogue.kind === 'loading'
+    ? t('cust.catalog_loading', 'Đang đọc danh mục dịch vụ. Chưa chuyển mã tra cứu.')
+    : catalogue.kind === 'network-error'
+      ? t('cust.catalog_network', 'Không kết nối được danh mục. Chỉ mở cổng mặc định chưa xác minh cấu hình hiện tại hoặc tình trạng hoạt động; không chuyển mã tra cứu.')
+      : catalogue.kind !== 'ready'
+        ? t('cust.catalog_held', 'Chưa xác minh được danh mục dịch vụ. Tạm giữ các đường dẫn, không chuyển mã tra cứu.')
+        : t('cust.catalog_ready', 'Chỉ dùng đường dẫn khớp danh mục hiện tại. Dịch vụ thiếu, trùng hoặc sai cấu hình được tạm giữ. Chưa xác minh tình trạng hoạt động.')
 
   const openTarget = (url) => {
     window.open(url, '_blank', 'noopener,noreferrer')
   }
 
   const runLookup = (mode, rawCode) => {
-    const code = String(rawCode || '').trim()
     const attempt = ++lookupAttemptRef.current
-    if (mode === 'warranty') {
-      openTarget(code ? `${urls.ministamp}/Verify?code=${encodeURIComponent(code)}` : `${urls.ministamp}/Verify`)
+    const plan = catalogueRef.current === catalogue ? customerLookup(catalogue, mode, rawCode) : null
+    if (!plan) {
+      showToast(t('cust.catalog_lookup_hold', 'Chưa xác minh được đường dẫn. Mã tra cứu chưa được chuyển.'))
       return
     }
-    if (mode === 'trace') {
-      openTarget(code ? `${urls.minitrace}/Trace?code=${encodeURIComponent(code)}` : `${urls.minitrace}/Trace`)
-      return
-    }
-    if (mode === 'invoice') {
-      if (code) {
-        if (toastRef.current) clearTimeout(toastRef.current)
-        setToast('')
-        const showCopyResult = (copied) => {
-          if (lookupAttemptRef.current !== attempt) return
-          showToast(copied
-            ? t('cust.toast_invoice_copy_ok', 'Đã sao chép mã hóa đơn. Dán vào ô tra cứu trên tab mới.')
-            : t('cust.toast_invoice_copy_failed', 'Chưa sao chép được mã hóa đơn. Hãy sao chép thủ công từ ô nhập rồi dán vào ô tra cứu.'))
-        }
-        try {
-          const clipboard = navigator.clipboard
-          if (typeof clipboard?.writeText === 'function') {
-            Promise.resolve(clipboard.writeText(code)).then(() => showCopyResult(true), () => showCopyResult(false))
-          } else showCopyResult(false)
-        } catch {
-          showCopyResult(false)
-        }
+    if (mode === 'invoice' && plan.clipboardText) {
+      if (toastRef.current) clearTimeout(toastRef.current)
+      setToast('')
+      const showCopyResult = (copied) => {
+        if (lookupAttemptRef.current !== attempt || catalogueRef.current !== catalogue) return
+        showToast(copied
+          ? t('cust.toast_invoice_copy_ok', 'Đã sao chép mã hóa đơn. Dán vào ô tra cứu trên tab mới.')
+          : t('cust.toast_invoice_copy_failed', 'Chưa sao chép được mã hóa đơn. Hãy sao chép thủ công từ ô nhập rồi dán vào ô tra cứu.'))
       }
-      openTarget(`${urls.minitvan}/#/lookup`)
-      return
+      try {
+        const clipboard = navigator.clipboard
+        if (typeof clipboard?.writeText === 'function') {
+          Promise.resolve(clipboard.writeText(plan.clipboardText)).then(() => showCopyResult(true), () => showCopyResult(false))
+        } else showCopyResult(false)
+      } catch {
+        showCopyResult(false)
+      }
     }
-    if (mode === 'faq') {
-      openTarget(code ? `${urls.minicskh}/Portal?q=${encodeURIComponent(code)}` : `${urls.minicskh}/Portal`)
-    }
+    openTarget(plan.href)
   }
 
   const handleExport = async (type) => {
@@ -355,9 +344,9 @@ export default function CustomerPortalPage({ authUser = null }) {
                 </button>
               </>
             )}
-            <a className="cp-top-btn solid" href={`${urls.minicskh}/Portal`} target="_blank" rel="noopener noreferrer">
+            <CustomerLink {...linkProps} action="support" className="cp-top-btn solid">
               <LifeBuoy {...IC_SM} />{t('cust.nav_support', 'Hỏi đáp & Hỗ trợ')}
-            </a>
+            </CustomerLink>
             <VinaLanguageSwitcher />
           </nav>
         </div>
@@ -401,14 +390,14 @@ export default function CustomerPortalPage({ authUser = null }) {
                 aria-label={t('cust.code_aria', 'Nhập mã tra cứu')}
                 autoComplete="off"
               />
-              <button type="submit" className="cp-hero-submit"><Search {...IC_SM} />{t('cust.lookup_now', 'Tra cứu ngay')}<ArrowRight {...IC_SM} /></button>
+              <button type="submit" className="cp-hero-submit cp-lookup-action" disabled={!lookupReady(heroMode)}><Search {...IC_SM} />{t('cust.lookup_now', 'Tra cứu ngay')}<ArrowRight {...IC_SM} /></button>
             </form>
             <div className="cp-hero-hint">
               <span>{t('cust.hint_label', 'Gợi ý tra cứu:')}</span>
               <button type="button" className="cp-sample-chip" onClick={() => setHeroCode(activeCfg.sample)}>
                 {tt(activeCfg.sampleLabel)}
               </button>
-              <span>{tt(activeCfg.hint)}</span>
+              <span>{lookupReady(heroMode) ? tt(activeCfg.hint) : t('cust.catalog_lookup_hold', 'Chưa xác minh được đường dẫn. Mã tra cứu chưa được chuyển.')}</span>
             </div>
             </div>
           </div>
@@ -424,8 +413,12 @@ export default function CustomerPortalPage({ authUser = null }) {
       <main className="cp-main" id="services">
         <h2 className="cp-section-title">{t('cust.services_title', 'Dịch vụ trực tuyến')}</h2>
         <p className="cp-section-sub">{t('cust.services_sub', 'Chọn dịch vụ bạn cần — mọi tra cứu mở trong tab mới, an toàn và nhanh chóng.')}</p>
+        <div className="cp-catalog-state" role="status" aria-busy={catalogue.kind === 'loading'}>
+          <span>{catalogueStatus}</span>
+          <button type="button" className="cp-btn" onClick={loadCatalogue} disabled={catalogue.kind === 'loading'}>{t('cust.catalog_reload', 'Đọc lại danh mục')}</button>
+        </div>
         <section className="cp-grid">
-          <article className="cp-card" onMouseEnter={() => probeCustomerSlug('ministamp')}>
+          <article className="cp-card">
             <div className="cp-card-top">
               <div className="cp-icon-box"><QrCode {...IC} /></div>
               <div>
@@ -436,14 +429,14 @@ export default function CustomerPortalPage({ authUser = null }) {
             <p className="cp-card-desc">{t('cust.c1.desc', 'Xác thực hàng chính hãng bằng mã QR, kích hoạt và kiểm tra thời hạn bảo hành điện tử.')}</p>
             <form className="cp-inline-form" onSubmit={(e) => { e.preventDefault(); runLookup('warranty', stampCode) }}>
               <input value={stampCode} onChange={(e) => setStampCode(e.target.value)} placeholder={t('cust.c1.ph', 'Nhập mã tem QR...')} aria-label={t('cust.c1.ph', 'Nhập mã tem QR...')} />
-              <button type="submit" className="cp-btn primary">{t('cust.c1.btn', 'Kiểm tra')}</button>
+              <button type="submit" className="cp-btn primary cp-lookup-action" disabled={!lookupReady('warranty')}>{t('cust.c1.btn', 'Kiểm tra')}</button>
             </form>
             <div className="cp-card-actions">
-              <a className="cp-btn soft grow" href={`${urls.ministamp}/Verify`} target="_blank" rel="noopener noreferrer">{t('cust.c1.open', 'Mở trang Quét Tem')}{ext}</a>
+              <CustomerLink {...linkProps} action="stamp" className="cp-btn soft grow">{t('cust.c1.open', 'Mở trang Quét Tem')}{ext}</CustomerLink>
             </div>
           </article>
 
-          <article className="cp-card" onMouseEnter={() => probeCustomerSlug('minitrace')}>
+          <article className="cp-card">
             <div className="cp-card-top">
               <div className="cp-icon-box"><ScanBarcode {...IC} /></div>
               <div>
@@ -454,14 +447,14 @@ export default function CustomerPortalPage({ authUser = null }) {
             <p className="cp-card-desc">{t('cust.c2.desc', 'Theo dõi hành trình sản phẩm qua từng công đoạn sản xuất đến điểm bán.')}</p>
             <form className="cp-inline-form" onSubmit={(e) => { e.preventDefault(); runLookup('trace', traceCode) }}>
               <input value={traceCode} onChange={(e) => setTraceCode(e.target.value)} placeholder={t('cust.c2.ph', 'Nhập mã lô GS1...')} aria-label={t('cust.c2.ph', 'Nhập mã lô GS1...')} />
-              <button type="submit" className="cp-btn primary">{t('cust.c2.btn', 'Truy xuất')}</button>
+              <button type="submit" className="cp-btn primary cp-lookup-action" disabled={!lookupReady('trace')}>{t('cust.c2.btn', 'Truy xuất')}</button>
             </form>
             <div className="cp-card-actions">
-              <a className="cp-btn soft grow" href={`${urls.minitrace}/Trace`} target="_blank" rel="noopener noreferrer">{t('cust.c2.open', 'Mở Cổng GS1')}{ext}</a>
+              <CustomerLink {...linkProps} action="trace" className="cp-btn soft grow">{t('cust.c2.open', 'Mở Cổng GS1')}{ext}</CustomerLink>
             </div>
           </article>
 
-          <article className="cp-card" onMouseEnter={() => { probeCustomerSlug('minitvan'); probeCustomerSlug('qinvoicelite') }}>
+          <article className="cp-card">
             <div className="cp-card-top">
               <div className="cp-icon-box"><ReceiptText {...IC} /></div>
               <div>
@@ -472,15 +465,15 @@ export default function CustomerPortalPage({ authUser = null }) {
             <p className="cp-card-desc">{t('cust.c3.desc', 'Tra cứu hóa đơn GTGT theo mã Cơ quan Thuế (CQT), tải PDF & XML gốc.')}</p>
             <form className="cp-inline-form" onSubmit={(e) => { e.preventDefault(); runLookup('invoice', invoiceCode) }}>
               <input value={invoiceCode} onChange={(e) => setInvoiceCode(e.target.value)} placeholder={t('cust.c3.ph', 'Nhập mã CQT...')} aria-label={t('cust.c3.ph', 'Nhập mã CQT...')} />
-              <button type="submit" className="cp-btn primary">{t('cust.c3.btn', 'Tra cứu')}</button>
+              <button type="submit" className="cp-btn primary cp-lookup-action" disabled={!lookupReady('invoice')}>{t('cust.c3.btn', 'Tra cứu')}</button>
             </form>
             <div className="cp-card-actions">
-              <a className="cp-btn soft grow" href={`${urls.minitvan}/#/lookup`} target="_blank" rel="noopener noreferrer">{t('cust.c3.open_tvan', 'Cổng TVAN')}{ext}</a>
-              <a className="cp-btn" href={urls.qinvoicelite} target="_blank" rel="noopener noreferrer">{t('cust.c3.open_einv', 'HĐĐT DN')}{ext}</a>
+              <CustomerLink {...linkProps} action="invoice" className="cp-btn soft grow">{t('cust.c3.open_tvan', 'Cổng TVAN')}{ext}</CustomerLink>
+              <CustomerLink {...linkProps} action="invoiceBusiness" className="cp-btn">{t('cust.c3.open_einv', 'HĐĐT DN')}{ext}</CustomerLink>
             </div>
           </article>
 
-          <article className="cp-card" onMouseEnter={() => probeCustomerSlug('minicontract')}>
+          <article className="cp-card">
             <div className="cp-card-top">
               <div className="cp-icon-box"><FileSignature {...IC} /></div>
               <div>
@@ -490,11 +483,11 @@ export default function CustomerPortalPage({ authUser = null }) {
             </div>
             <p className="cp-card-desc">{t('cust.c4.desc', 'Xem trước nội dung và thực hiện ký kết hợp đồng từ xa qua OTP hoặc chữ ký số USB.')}</p>
             <div className="cp-card-actions">
-              <a className="cp-btn primary grow" href={`${urls.minicontract}/#/esign-portal`} target="_blank" rel="noopener noreferrer">{t('cust.c4.open', 'Mở Cổng Ký Hợp đồng')}{ext}</a>
+              <CustomerLink {...linkProps} action="contract" className="cp-btn primary grow">{t('cust.c4.open', 'Mở Cổng Ký Hợp đồng')}{ext}</CustomerLink>
             </div>
           </article>
 
-          <article className="cp-card" onMouseEnter={() => { probeCustomerSlug('minimobile'); probeCustomerSlug('miniloyalty') }}>
+          <article className="cp-card">
             <div className="cp-card-top">
               <div className="cp-icon-box"><CarFront {...IC} /></div>
               <div>
@@ -504,12 +497,12 @@ export default function CustomerPortalPage({ authUser = null }) {
             </div>
             <p className="cp-card-desc">{t('cust.c5.desc', 'Đặt hẹn bảo dưỡng tại đại lý gần nhất và kiểm tra điểm tích lũy thẻ hội viên.')}</p>
             <div className="cp-card-actions">
-              <a className="cp-btn primary grow" href={urls.minimobile} target="_blank" rel="noopener noreferrer">{t('cust.c5.book', 'Đặt lịch bảo dưỡng')}{ext}</a>
-              <a className="cp-btn soft grow" href={urls.miniloyalty} target="_blank" rel="noopener noreferrer"><Award {...IC_SM} />{t('cust.c5.points', 'Điểm Hội viên')}{ext}</a>
+              <CustomerLink {...linkProps} action="mobile" className="cp-btn primary grow">{t('cust.c5.book', 'Đặt lịch bảo dưỡng')}{ext}</CustomerLink>
+              <CustomerLink {...linkProps} action="loyalty" className="cp-btn soft grow"><Award {...IC_SM} />{t('cust.c5.points', 'Điểm Hội viên')}{ext}</CustomerLink>
             </div>
           </article>
 
-          <article className="cp-card" onMouseEnter={() => probeCustomerSlug('minicskh')}>
+          <article className="cp-card">
             <div className="cp-card-top">
               <div className="cp-icon-box"><Headset {...IC} /></div>
               <div>
@@ -520,15 +513,15 @@ export default function CustomerPortalPage({ authUser = null }) {
             <p className="cp-card-desc">{t('cust.c6.desc', 'Tìm câu hỏi thường gặp, gửi phiếu hỗ trợ hoặc kết nối video với tư vấn viên.')}</p>
             <form className="cp-inline-form" onSubmit={(e) => { e.preventDefault(); runLookup('faq', faqCode) }}>
               <input value={faqCode} onChange={(e) => setFaqCode(e.target.value)} placeholder={t('cust.c6.ph', 'Tìm FAQ...')} aria-label={t('cust.c6.ph', 'Tìm FAQ...')} />
-              <button type="submit" className="cp-btn primary">{t('cust.c6.btn', 'Tìm kiếm')}</button>
+              <button type="submit" className="cp-btn primary cp-lookup-action" disabled={!lookupReady('faq')}>{t('cust.c6.btn', 'Tìm kiếm')}</button>
             </form>
             <div className="cp-card-actions">
-              <a className="cp-btn soft grow" href={`${urls.minicskh}/Portal`} target="_blank" rel="noopener noreferrer">{t('cust.c6.portal', 'Cổng Hỗ trợ')}{ext}</a>
-              <a className="cp-btn" href={`${urls.minicskh}/#/meeting`} target="_blank" rel="noopener noreferrer"><Video {...IC_SM} />{t('cust.c6.video', 'Phòng Video')}</a>
+              <CustomerLink {...linkProps} action="support" className="cp-btn soft grow">{t('cust.c6.portal', 'Cổng Hỗ trợ')}{ext}</CustomerLink>
+              <CustomerLink {...linkProps} action="video" className="cp-btn"><Video {...IC_SM} />{t('cust.c6.video', 'Phòng Video')}</CustomerLink>
             </div>
           </article>
 
-          <article className="cp-card" onMouseEnter={() => probeCustomerSlug('macroflowatlas')}>
+          <article className="cp-card">
             <div className="cp-card-top">
               <div className="cp-icon-box"><TrendingUp {...IC} /></div>
               <div>
@@ -538,7 +531,7 @@ export default function CustomerPortalPage({ authUser = null }) {
             </div>
             <p className="cp-card-desc">{t('cust.c7.desc', 'Khám phá dòng chảy thương mại và kịch bản dự báo xu hướng kinh tế 10 năm.')}</p>
             <div className="cp-card-actions">
-              <a className="cp-btn primary grow" href={urls.macroflowatlas} target="_blank" rel="noopener noreferrer">{t('cust.c7.open', 'Khám phá Bản đồ')}{ext}</a>
+              <CustomerLink {...linkProps} action="atlas" className="cp-btn primary grow">{t('cust.c7.open', 'Khám phá Bản đồ')}{ext}</CustomerLink>
             </div>
           </article>
         </section>

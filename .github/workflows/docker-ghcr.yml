@@ -26,6 +26,116 @@ jobs:
           cache: npm
           cache-dependency-path: clientapp/package-lock.json
 
+      - name: Diagnose prior Render deployment (read only)
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          // Read-only diagnosis of a prior accepted deploy; no deployment or secret change.
+          const report = {
+            serviceHttp: null, expectedHost: null, serviceMode: 'unknown',
+            deployListHttp: null, exactTimestampMatch: null, deployHttp: null,
+            deployStatus: 'unknown', expectedDigest: null
+          };
+          const expectedHost = 'minisso-pw2f.onrender.com';
+          const targetCreatedAt = '2027-01-01T03:48:22.595476Z';
+          const expectedImage = 'sha256:04b58df0badd87b2878a18c42a2bfb8d5cadeadc0fc50b1d40375623dbfac463';
+          const serviceId = process.env.RENDER_SERVICE_ID || '';
+          const apiKey = process.env.RENDER_API_KEY || '';
+          const root = 'https://api.render.com/v1/services/';
+          const limit = 20;
+          const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+          const safeStatuses = new Set(['created','queued','build_in_progress','update_in_progress','live','deactivated','build_failed','update_failed','canceled','pre_deploy_in_progress','pre_deploy_failed']);
+
+          // Compare complete UTC fractional timestamps, without Date rounding away microseconds.
+          function preciseUtc(x) {
+            if (typeof x !== 'string') return null;
+            const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(?:Z|\+00:00)$/.exec(x);
+            if (!m) return null;
+            return m[1] + '.' + (m[2] || '').padEnd(9, '0') + 'Z';
+          }
+          function digest(x) {
+            if (typeof x !== 'string') return null;
+            const m = /^(?:sha256:)?([a-f0-9]{64})$/i.exec(x);
+            return m ? 'sha256:' + m[1].toLowerCase() : null;
+          }
+          function hostname(x) {
+            if (typeof x !== 'string') return null;
+            try {
+              const u = new URL(x);
+              return u.protocol === 'https:' && !u.username && !u.password && !u.port ? u.hostname : null;
+            } catch { return null; }
+          }
+          async function read(url, field) {
+            try {
+              if (new URL(url).origin !== 'https://api.render.com') return null;
+              const response = await fetch(url, {
+                method: 'GET', redirect: 'manual',
+                headers: { Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
+                signal: AbortSignal.timeout(8000)
+              });
+              report[field] = Number.isInteger(response.status) ? response.status : null;
+              if (response.status !== 200 || !response.headers.get('content-type')?.toLowerCase().includes('application/json')) {
+                await response.body?.cancel().catch(() => {});
+                return null;
+              }
+              const reader = response.body?.getReader();
+              if (!reader) return null;
+              const chunks = []; let length = 0;
+              try {
+                while (true) {
+                  const {done,value} = await reader.read();
+                  if (done) break;
+                  length += value.byteLength;
+                  if (length > 262144) { await reader.cancel().catch(() => {}); return null; }
+                  chunks.push(Buffer.from(value));
+                }
+                return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+              } finally { reader.releaseLock(); }
+            } catch { return null; } // Never log exception text: it may include a URL or credential.
+          }
+
+          async function inspect() {
+            // Secret values are only used in request path/header. No logging, redirects or writes.
+            if (!apiKey || !/^[A-Za-z0-9_-]{1,128}$/.test(serviceId)) return;
+            const serviceUrl = root + encodeURIComponent(serviceId);
+            const service = await read(serviceUrl, 'serviceHttp');
+            if (!object(service) || service.id !== serviceId) return;
+            const actualHost = hostname(service.serviceDetails?.url);
+            report.expectedHost = actualHost === null ? null : actualHost === expectedHost;
+            const runtime = service.serviceDetails?.runtime ?? service.serviceDetails?.env;
+            if (runtime === 'image') report.serviceMode = 'image';
+            else if (typeof service.repo === 'string' && service.repo.length > 0 && ['docker','node','python','go','ruby','rust','elixir'].includes(runtime)) report.serviceMode = 'git';
+            else if ((runtime === null || runtime === undefined) && typeof service.imagePath === 'string' && service.imagePath.length > 0 && !service.repo) report.serviceMode = 'image';
+            // Do not inspect deployments if the configured credential points at a different/unknown service.
+            if (report.expectedHost !== true) return;
+            const listUrl = new URL(serviceUrl + '/deploys');
+            listUrl.searchParams.set('createdAfter', '2027-01-01T03:48:21Z');
+            listUrl.searchParams.set('createdBefore', '2027-01-01T03:48:24Z');
+            listUrl.searchParams.set('limit', String(limit));
+            const rows = await read(listUrl, 'deployListHttp');
+            // Render returns [{deploy:{...},cursor:...}]; fail closed if malformed/truncated/ambiguous.
+            if (!Array.isArray(rows) || rows.length >= limit || !rows.every(x => object(x) && object(x.deploy) && typeof x.deploy.id === 'string' && preciseUtc(x.deploy.createdAt) !== null)) return;
+            const matches = rows.filter(x => preciseUtc(x.deploy.createdAt) === preciseUtc(targetCreatedAt));
+            report.exactTimestampMatch = matches.length === 0 ? false : matches.length === 1 ? true : null;
+            if (matches.length !== 1) return;
+            const found = matches[0].deploy;
+            if (!/^[A-Za-z0-9_-]{1,128}$/.test(found.id)) return;
+            const detail = await read(serviceUrl + '/deploys/' + encodeURIComponent(found.id), 'deployHttp');
+            if (!object(detail) || detail.id !== found.id || preciseUtc(detail.createdAt) !== preciseUtc(targetCreatedAt)) return;
+            report.deployStatus = safeStatuses.has(detail.status) ? detail.status : 'unknown';
+            const actualDigest = digest(detail.image?.sha);
+            report.expectedDigest = actualDigest === null ? null : actualDigest === expectedImage;
+          }
+          try { await inspect(); } catch { /* diagnostics are non-blocking */ }
+          console.log('Render prior deployment diagnostic:', JSON.stringify(report));
+          JS
+
       - name: Build and verify the frontend included in the image
         working-directory: clientapp
         shell: bash
