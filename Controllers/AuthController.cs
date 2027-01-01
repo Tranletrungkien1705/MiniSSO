@@ -260,12 +260,13 @@ public class AuthController(
     [AllowAnonymous]
     public async Task<IActionResult> Me()
     {
+        Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
         var edgeBrokerUrl = ResolveEdgeBrokerUrl();
         if (User.Identity?.IsAuthenticated != true)
             return Ok(new { authenticated = false, user = (object?)null, edgeBrokerUrl });
 
         var idStr = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
-        if (!Guid.TryParse(idStr, out var uid))
+        if (!Guid.TryParse(idStr, out var uid) || uid == Guid.Empty)
             return Ok(new { authenticated = false, user = (object?)null, edgeBrokerUrl });
 
         var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid && u.IsActive);
@@ -275,15 +276,30 @@ public class AuthController(
             return Ok(new { authenticated = false, user = (object?)null, edgeBrokerUrl });
         }
 
+        // An absent SID remains the existing identity-only OAuth/PAT/legacy
+        // handoff profile. An explicitly supplied SID must never become absent.
         Guid? sessionId = null;
-        if (Guid.TryParse(User.FindFirstValue("sid"), out var sid))
+        var sidClaims = User.FindAll("sid").ToArray();
+        if (sidClaims.Length != 0)
         {
-            var session = await db.UserSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sid);
-            if (session != null && (!session.IsActive || session.ExpiresAt < DateTime.UtcNow))
+            if (sidClaims.Length != 1 || sidClaims[0].Value.Length != 36 || !Guid.TryParseExact(sidClaims[0].Value, "D", out var sid) || sid == Guid.Empty)
+                return Ok(new { authenticated = false, user = (object?)null, edgeBrokerUrl });
+
+            var session = await db.UserSessions.AsNoTracking()
+                .Where(s => s.Id == sid && s.UserId == uid)
+                .Select(s => new { s.IsActive, s.RevokedAt, s.ExpiresAt })
+                .SingleOrDefaultAsync();
+            if (session == null)
+                return Ok(new { authenticated = false, user = (object?)null, edgeBrokerUrl });
+            if (!session.IsActive || session.ExpiresAt <= DateTime.UtcNow)
             {
+                // Retain native cookie sign-out only for a known owned session.
                 await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
                 return Ok(new { authenticated = false, user = (object?)null, edgeBrokerUrl });
             }
+            if (session.RevokedAt != null)
+                return Ok(new { authenticated = false, user = (object?)null, edgeBrokerUrl });
+
             sessionId = sid;
         }
 

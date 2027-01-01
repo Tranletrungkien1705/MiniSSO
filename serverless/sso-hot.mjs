@@ -15,6 +15,45 @@ const SCHEMA = 'minisso';
 const DEFAULT_RENDER_SSO = 'https://minisso-pw2f.onrender.com';
 const DEFAULT_VERCEL_SSO = 'https://vinacore-minisso.vercel.app';
 const DEFAULT_EDGE_BROKER = 'https://vinacore-edge-gateway.kientlt59.workers.dev';
+// Exact native Vercel rewrite keys. The two session-status rewrites share the
+// actual Render AuthController session-status endpoint. Direct request paths
+// are never selected from user-provided route values.
+const HOT_REWRITE_PATHS = Object.freeze({
+  discovery: '/.well-known/openid-configuration',
+  jwks: '/.well-known/jwks.json',
+  'oauth-token': '/oauth/token',
+  'sso-signin': '/sso-signin',
+  'sso-handoff': '/sso-handoff',
+  'auth-login': '/api/auth/login',
+  'auth-mfa': '/api/auth/mfa-verify',
+  'auth-me': '/api/auth/me',
+  'auth-logout': '/api/auth/logout',
+  'handoff-mint': '/api/auth/handoff/mint',
+  'handoff-exchange': '/api/auth/handoff/exchange',
+  'handoff-revoke': '/api/auth/handoff/revoke',
+  'handoff-edge-sync': '/api/auth/handoff/edge-sync',
+  'session-status': '/api/auth/session-status',
+  'portal-apps': '/api/v1/portal/apps',
+  'notifications-feed': '/api/v1/notifications/feed',
+  health: '/healthz',
+});
+// Path-derived routing: aliases are native handler paths, not arbitrary
+// route overrides. Native C# HttpGet/HttpPost and SPA callers use these methods.
+const HOT_DIRECT_ROUTES = Object.freeze({
+  ...Object.fromEntries(Object.entries(HOT_REWRITE_PATHS).map(([route, pathname]) => [pathname, route])),
+  '/api/auth/session': 'auth-me',
+  '/api/auth/handoff/session-status': 'session-status',
+  '/api/v1/health': 'health',
+});
+const HOT_POST_ROUTES = new Set(['oauth-token', 'auth-login', 'auth-mfa', 'auth-logout', 'handoff-mint', 'handoff-exchange', 'handoff-revoke', 'handoff-edge-sync']);
+function nativeHotRoute(url) {
+  const values = url.searchParams.getAll('route');
+  if (url.pathname === '/api/sso-hot') return values.length === 1 && Object.hasOwn(HOT_REWRITE_PATHS, values[0]) ? values[0] : null;
+  if (!Object.hasOwn(HOT_DIRECT_ROUTES, url.pathname)) return null;
+  const expected = HOT_DIRECT_ROUTES[url.pathname];
+  return values.length === 0 || (values.length === 1 && values[0] === expected) ? expected : null;
+}
+function nativeHotMethod(route) { return HOT_POST_ROUTES.has(route) ? 'POST' : 'GET'; }
 const SSO_SESSION_COOKIE = 'vc_sso_session';
 const MAX_LOGIN_FAILED = 5;
 const LOCKOUT_MINUTES = 15;
@@ -235,6 +274,68 @@ export function parseCookies(cookieHeader) {
     }
   }
   return map;
+}
+
+// Structural carrier check only. Signature/expiry/authorization remain
+// native verification. A native PAT bearer has its own Render-only shape.
+function nativeJwtShape(token) {
+  if (typeof token !== 'string' || !token) return false;
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts.some((p) => !/^[A-Za-z0-9_-]+$/.test(p))) return false;
+  try {
+    const head = JSON.parse(fromBase64Url(parts[0]).toString('utf8'));
+    const payload = JSON.parse(fromBase64Url(parts[1]).toString('utf8'));
+    return head && typeof head === 'object' && !Array.isArray(head) && ['RS256', 'HS256'].includes(head.alg) &&
+      payload && typeof payload === 'object' && !Array.isArray(payload) && typeof payload.sub === 'string' && Boolean(payload.sub) &&
+      Number.isFinite(payload.exp) && fromBase64Url(parts[2]).length > 0;
+  } catch { return false; }
+}
+function selectAuthMeCredential(req) {
+  const cookies = parseCookies(req.headers.cookie);
+  const authPresent = Object.hasOwn(req.headers, 'authorization');
+  const authHdr = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+  const bearer = authPresent && authHdr.toLowerCase().startsWith('bearer ');
+  const hotParts = typeof req.headers.cookie === 'string' ? req.headers.cookie.split(';').filter((part) => {
+    const i = part.indexOf('=');
+    return (i < 0 ? part : part.slice(0, i)).trim() === SSO_SESSION_COOKIE;
+  }) : [];
+  const hotPresent = hotParts.length > 0 || Object.hasOwn(cookies, SSO_SESSION_COOKIE);
+  if (authPresent) {
+    const token = bearer ? authHdr.slice(7).trim() : '';
+    const valid = bearer && (nativeJwtShape(token) || /^pat_[0-9a-f]{32}$/i.test(token));
+    return { cookies, bearer, token, selected: true, valid };
+  }
+  if (hotPresent) {
+    const token = cookies[SSO_SESSION_COOKIE];
+    const valid = hotParts.length === 1 && hotParts[0].indexOf('=') > 0 && nativeJwtShape(token);
+    return { cookies, bearer: false, token, selected: true, valid };
+  }
+  return { cookies, bearer: false, token: null, selected: false, valid: true };
+}
+
+// Render SmartAuth/JWT may prefer vc_sso_session over Authorization
+// (Program.cs); the legacy ASP.NET cookie and shared access/refresh
+// cookies can also affect actor/refresh selection in its startup middleware.
+// Strip only these native auth carriers on a selected auth-me bearer.
+// Reject ambiguous Cookie syntax instead of allowing an alternate identity.
+function cookieWithoutNativeAuth(raw) {
+  if (typeof raw !== 'string') return null;
+  if (raw === '') return '';
+  const kept = [];
+  let removed = false;
+  for (const part of raw.split(';')) {
+    const field = part.replace(/^[ \t]+|[ \t]+$/g, '');
+    const match = /^([-!#$&'*+.^_|~0-9A-Za-z]+)=([\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*|"[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*")$/.exec(field);
+    if (!match || match[0] !== field) return null;
+    const name = match[1].toLowerCase();
+    if (name === SSO_SESSION_COOKIE || name === 'minisso.sid' || /^minisso\.sidc[0-9]+$/.test(name) ||
+        name === 'vc_access_token' || name === 'vc_refresh_token') {
+      removed = true;
+    } else {
+      kept.push(field);
+    }
+  }
+  return removed ? kept.join('; ') : raw;
 }
 
 function splitCsv(raw) {
@@ -844,11 +945,22 @@ export function createHandler(deps = {}) {
   async function proxyFallbackToRender(req, res) {
     const renderBase = resolveRenderOrigin(env);
     const reqUrl = new URL(req.url || '/', 'https://vinacore-minisso.vercel.app');
+    const route = nativeHotRoute(reqUrl);
+    if (route === null) return sendJson(res, 400, { error: 'invalid_route' });
+    const allowedMethod = nativeHotMethod(route);
+    if (req.method !== allowedMethod) return sendJson(res, 405, { error: 'Method Not Allowed' }, { Allow: allowedMethod });
+    const upstreamPath = reqUrl.pathname === '/api/sso-hot' ? HOT_REWRITE_PATHS[route] : reqUrl.pathname;
     reqUrl.searchParams.delete('route');
-    const targetUrl = `${renderBase}${reqUrl.pathname}${reqUrl.search}`;
+    const targetUrl = renderBase + upstreamPath + reqUrl.search;
     const headers = {};
     for (const h of ['authorization', 'cookie', 'content-type', 'accept', 'user-agent', 'origin', 'referer']) {
       if (req.headers[h]) headers[h] = req.headers[h];
+    }
+    if (route === 'auth-me' && Object.hasOwn(headers, 'authorization') && Object.hasOwn(req.headers, 'cookie')) {
+      const remaining = cookieWithoutNativeAuth(req.headers.cookie);
+      if (remaining === null) return sendJson(res, 200, { authenticated: false, user: null, edgeBrokerUrl: resolveEdgeBrokerUrl(env) });
+      if (remaining) headers.cookie = remaining;
+      else delete headers.cookie;
     }
     const rawBody = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readRawBody(req);
     const upstream = await fetch(targetUrl, {
@@ -874,9 +986,16 @@ export function createHandler(deps = {}) {
 
   return async function handleRequest(req, res) {
     const reqUrl = new URL(req.url || '/', 'https://vinacore-minisso.vercel.app');
-    const route = reqUrl.searchParams.get('route') || '';
-    const query = Object.fromEntries(reqUrl.searchParams.entries());
     const pathname = reqUrl.pathname;
+    const route = nativeHotRoute(reqUrl);
+    if (route === null) return sendJson(res, 400, { error: 'invalid_route' });
+    const allowedMethod = nativeHotMethod(route);
+    if (req.method !== allowedMethod) return sendJson(res, 405, { error: 'Method Not Allowed' }, { Allow: allowedMethod });
+    const query = Object.fromEntries(reqUrl.searchParams.entries());
+    const authMeCredential = route === 'auth-me' ? selectAuthMeCredential(req) : null;
+    // Reject explicit malformed/empty selected credentials before a DB lookup
+    // or no-DB Render fallback. Only the legacy-only path may fall back by absence.
+    if (authMeCredential && !authMeCredential.valid) return sendJson(res, 200, { authenticated: false, user: null, edgeBrokerUrl: resolveEdgeBrokerUrl(env) });
 
     const pool = await getPool();
     if (!pool) {
@@ -1009,26 +1128,44 @@ export function createHandler(deps = {}) {
       // 3. /api/auth/me, /api/auth/session & /api/auth/logout
       if (route === 'auth-me' || pathname === '/api/auth/me' || pathname === '/api/auth/session') {
         const edgeBrokerUrl = resolveEdgeBrokerUrl(env);
-        const cookies = parseCookies(req.headers.cookie);
-        const authHdr = String(req.headers.authorization || '');
-        const token = authHdr.toLowerCase().startsWith('bearer ') ? authHdr.slice(7).trim() : cookies[SSO_SESSION_COOKIE];
-        if (!token) {
+        const { cookies, bearer, token, selected } = authMeCredential;
+        if (!selected) {
           if (cookies['minisso.sid']) return proxyFallbackToRender(req, res);
           return sendJson(res, 200, { authenticated: false, user: null, edgeBrokerUrl });
         }
         const keyStore = await getActiveSigningKey(pool);
         const claims = verifySessionJwt(token, keyStore);
         if (!claims?.sub) return sendJson(res, 200, { authenticated: false, user: null, edgeBrokerUrl });
+        if (String(claims.sub).toLowerCase() === '00000000-0000-0000-0000-000000000000') return sendJson(res, 200, { authenticated: false, user: null, edgeBrokerUrl });
+        // Native login/MFA/pending cookies always carry a SID. OAuth password
+        // and nullable refresh/code grants can issue sid-less RS256 access
+        // bearers: preserve their legacy identity-only profile (sessionId:null),
+        // never treat them as a current session or fall back to another token.
+        const hasSid = Object.hasOwn(claims, 'sid');
+        const legacyOAuthBearer = !hasSid && bearer &&
+          typeof claims.client_id === 'string' && claims.client_id.trim().length > 0 &&
+          typeof claims.scope === 'string' &&
+          (claims.aud === claims.client_id || (Array.isArray(claims.aud) && claims.aud.includes(claims.client_id))) &&
+          Boolean(verifyRs256Jwt(token, keyStore.publicKey));
+        const denySession = (clearCookie) => {
+          if (clearCookie) res.setHeader('Set-Cookie', buildClearSessionCookies(resolveRequestOrigin(req, query).startsWith('https://')));
+          return sendJson(res, 200, { authenticated: false, user: null, edgeBrokerUrl });
+        };
+        if (!hasSid && !legacyOAuthBearer) return denySession(!bearer);
+        const sessionId = hasSid && typeof claims.sid === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(claims.sid) &&
+          claims.sid.toLowerCase() !== '00000000-0000-0000-0000-000000000000' ? claims.sid.toLowerCase() : null;
+        if (hasSid && sessionId === null) return denySession(true);
         const { rows: uRows } = await pool.query(`SELECT * FROM ${SCHEMA}."Users" WHERE "Id" = $1 AND "IsActive" = true LIMIT 1`, [claims.sub]);
         const user = uRows[0];
         if (!user) return sendJson(res, 200, { authenticated: false, user: null, edgeBrokerUrl });
-        let sessionId = claims.sid || null;
         if (sessionId) {
-          const { rows: sRows } = await pool.query(`SELECT "IsActive", "ExpiresAt" FROM ${SCHEMA}."UserSessions" WHERE "Id" = $1 LIMIT 1`, [sessionId]);
-          const s = sRows[0];
-          if (s && (!s.IsActive || new Date(s.ExpiresAt).getTime() < Date.now())) {
-            res.setHeader('Set-Cookie', buildClearSessionCookies(resolveRequestOrigin(req, query).startsWith('https://')));
-            return sendJson(res, 200, { authenticated: false, user: null, edgeBrokerUrl });
+          const { rows: sRows } = await pool.query(`SELECT "Id", "UserId", "IsActive", "RevokedAt", "ExpiresAt" FROM ${SCHEMA}."UserSessions" WHERE "Id" = $1 AND "UserId" = $2 LIMIT 1`, [sessionId, user.Id]);
+          const s = Array.isArray(sRows) && sRows.length === 1 ? sRows[0] : null;
+          const expiresAt = s?.ExpiresAt instanceof Date || typeof s?.ExpiresAt === 'string' ? new Date(s.ExpiresAt).getTime() : NaN;
+          if (!s || typeof s.Id !== 'string' || s.Id.toLowerCase() !== sessionId ||
+              typeof s.UserId !== 'string' || typeof user.Id !== 'string' || s.UserId.toLowerCase() !== user.Id.toLowerCase() ||
+              s.IsActive !== true || s.RevokedAt !== null || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+            return denySession(true);
           }
         }
         const { latest, currentPolicyVersion, needsConsent } = await resolveConsentState(pool, user);

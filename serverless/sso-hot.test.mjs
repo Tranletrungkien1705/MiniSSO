@@ -153,7 +153,7 @@ test('End-to-end Serverless Hot Auth flow: JWKS, Login, Me, Mint/Exchange, Sessi
         return { rows: [] };
       }
       if (s.includes('FROM minisso."UserSessions" WHERE "Id"')) {
-        return { rows: state.sessions.filter((x) => x.Id === params[0]) };
+        return { rows: state.sessions.filter((x) => x.Id === params[0] && (!s.includes('"UserId" = $2') || x.UserId === params[1])) };
       }
       if (s.includes('INSERT INTO minisso."RefreshTokens"')) {
         state.refreshTokens.push({
@@ -329,7 +329,7 @@ test('Expired UserSession breaks handoff-mint and sso-handoff loops cleanly', as
       const s = sql.replace(/\s+/g, ' ').trim();
       if (s.includes('FROM minisso."SigningKeys"')) return { rows: state.signingKeys };
       if (s.includes('FROM minisso."RefreshTokens" WHERE "Token"')) return { rows: state.refreshTokens.filter((r) => r.Token === params[0] && !r.Revoked) };
-      if (s.includes('FROM minisso."UserSessions" WHERE "Id"')) return { rows: state.sessions.filter((x) => x.Id === params[0]) };
+      if (s.includes('FROM minisso."UserSessions" WHERE "Id"')) return { rows: state.sessions.filter((x) => x.Id === params[0] && (!s.includes('"UserId" = $2') || x.UserId === params[1])) };
       if (s.includes('UPDATE minisso."RefreshTokens" SET "Revoked" = true') && s.includes('WHERE "Token"')) {
         for (const r of state.refreshTokens) if (r.Token === params[0]) r.Revoked = true;
         return { rows: [] };
@@ -386,10 +386,10 @@ test('Tài khoản chưa gán tổ chức: vào được MiniSSO nhưng mọi đ
     async query(sql, params = []) {
       const s = sql.replace(/\s+/g, ' ').trim();
       if (s.startsWith('INSERT') && /"RefreshTokens"|"EdgeHandoffTickets"/.test(s)) { writes.push(s); return { rows: [] }; }
-      if (s.includes('INSERT INTO minisso."UserSessions"')) { sessions.push({ Id: params[0], IsActive: true, RevokedAt: null, ExpiresAt: params[8] }); return { rows: [] }; }
+      if (s.includes('INSERT INTO minisso."UserSessions"')) { sessions.push({ Id: params[0], UserId: params[1], IsActive: true, RevokedAt: null, ExpiresAt: params[8] }); return { rows: [] }; }
       if (s.includes('FROM minisso."SigningKeys"')) return { rows: [{ Kid: 'kp', PrivateKeyPkcs8: pk8 }] };
       if (s.startsWith('SELECT') && s.includes('FROM minisso."Users"')) return { rows: [user] };
-      if (s.includes('FROM minisso."UserSessions" WHERE "Id"')) return { rows: sessions.filter((x) => x.Id === params[0]) };
+      if (s.includes('FROM minisso."UserSessions" WHERE "Id"')) return { rows: sessions.filter((x) => x.Id === params[0] && (!s.includes('"UserId" = $2') || x.UserId === params[1])) };
       if (s.startsWith('SELECT') && s.includes('FROM minisso."RefreshTokens" WHERE "Token"')) return { rows: [{ Id: 'r', UserId: user.Id, ClientId: 'c', Scope: 'openid', Revoked: false, ExpiresAt: future() }] };
       if (s.includes('FROM minisso."AuthCodes"')) return { rows: [{ Id: 'a', UserId: user.Id, ClientId: 'c', Scope: 'openid', RedirectUri: 'r', ExpiresAt: future(), CodeChallengeMethod: 'S256', CodeChallenge: crypto.createHash('sha256').update(verifier).digest('base64url') }] };
       if (s.includes('FROM minisso."Clients"')) return { rows: [{ ClientId: 'c', ClientSecretHash: null, AllowedGrants: 'authorization_code,refresh_token,password', AllowedScopes: 'openid', RequirePkce: true, IsActive: true }] };
