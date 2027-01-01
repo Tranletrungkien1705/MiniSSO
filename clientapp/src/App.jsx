@@ -701,7 +701,7 @@ function AppInner() {
           <Route path="licenses" element={<LicensesPage onExport={(t) => triggerExport(t, 'licenses', 'minisso-ban-quyen-saas')} exporting={exporting} />} />
           <Route path="licenses/new" element={<LicenseDetailPage key="license-create" mode="create" />} />
           <Route path="licenses/:id" element={<LicenseDetailPage key="license-detail" />} />
-          <Route path="security" element={<SecurityPage onExport={(t) => triggerExport(t, 'security', 'minisso-nhat-ky-an-ninh')} exporting={exporting} />} />
+          <Route path="security" element={<SecurityPage key={dashboardScopeKey(authState.user) || 'unknown-actor'} actorScope={dashboardScopeKey(authState.user)} onExport={(t) => triggerExport(t, 'security', 'minisso-nhat-ky-an-ninh')} exporting={exporting} />} />
           <Route path="consents" element={<AdminConsentsPage onExport={(t) => triggerExport(t, 'consents', 'minisso-dong-thuan-nd13')} exporting={exporting} />} />
           <Route path="oidc" element={<OidcPage />} />
           <Route path="system-config" element={<SystemConfigPage />} />

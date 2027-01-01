@@ -112,10 +112,10 @@ export const api = {
   deleteLicense: (id) => req(`${base}/licenses/${id}`, { method: 'DELETE' }),
   licenseLogs: (params) => req(`${base}/license/logs${qs(params)}`),
 
-  sessions: (params) => req(`${base}/sessions${qs(params)}`),
+  sessions: (params, opts = {}) => req(`${base}/sessions${qs(params)}`, { ...opts, method: 'GET', cache: 'no-store', redirect: 'error' }),
   revokeSession: (id) => req(`${base}/sessions/${id}/revoke`, { method: 'POST' }),
   revokeAllUserSessions: (userId) => req(`${base}/sessions/user/${userId}/revoke-all`, { method: 'POST' }),
-  auditLogs: (params) => req(`${base}/audit-logs${qs(params)}`),
+  auditLogs: (params, opts = {}) => req(`${base}/audit-logs${qs(params)}`, { ...opts, method: 'GET', cache: 'no-store', redirect: 'error' }),
 
   orgChart: (params) => req(`${base}/org-units/chart${qs(params)}`),
   orgUnits: (params) => req(`${base}/org-units${qs(params)}`),

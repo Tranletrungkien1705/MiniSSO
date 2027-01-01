@@ -1,71 +1,95 @@
-import React, { useCallback, useEffect, useState } from 'react'
-import { ShieldCheck, Activity, KeyRound, ScrollText, RefreshCw, Search, LogOut, Ban, Smartphone, ShieldAlert } from 'lucide-react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { ShieldCheck, Activity, KeyRound, ScrollText, RefreshCw, Search, LogOut, Ban, Smartphone, ShieldAlert, AlertTriangle, Eye } from 'lucide-react'
 import { api } from '../api'
 import { Badge, ExportToolbarButtons, Flash, Pagination, fmtDateTime, RowDetail, dblRow } from '../components/Ui'
+import SsoLoadingStage from '../components/SsoLoadingStage.jsx'
 import { useVinaI18n } from '../vinacore-ui/index.js'
+import './securityWorkspace.css'
 
-const ICON = { size: 16, strokeWidth: 2, 'aria-hidden': true }
-const BADGE_BOX = { width: 40, height: 40, borderRadius: 10, background: '#e6f4ec', color: '#04654c', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }
-const KPI_GRID = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, margin: '4px 0 16px' }
-const KPI_CARD = { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '14px 16px', display: 'flex', gap: 12, alignItems: 'center' }
+const ICON = { size: 17, strokeWidth: 1.9, 'aria-hidden': true }
 const BTN_ICON = { display: 'inline-flex', alignItems: 'center', gap: 6 }
+const count = (n) => Number.isSafeInteger(n) && n >= 0
+const guid = (v) => typeof v === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v)
+const text = (v) => typeof v === 'string'
+const optionalText = (v) => v === null || text(v)
+const date = (v) => text(v) && v.length > 0 && Number.isFinite(Date.parse(v))
 
-function Kpi({ icon, label, value, tone = '#04654c' }) {
+// Exact native ApiV1Controller paginated projections. No inferred zero or stale actions on malformed data.
+function validSecurityPage(data, kind, page, pageSize) {
+  if (!data || !Array.isArray(data.items) || !count(data.total) || data.page !== page || data.pageSize !== pageSize ||
+      data.items.length > pageSize || data.items.length > data.total || !['sessions', 'audit'].includes(kind)) return false
+  for (const row of data.items) {
+    if (!row || typeof row !== 'object') return false
+    if (kind === 'sessions') {
+      if (!guid(row.id) || !guid(row.userId) || ![row.userEmail, row.ipAddress, row.userAgent].every(text) ||
+          ![row.deviceOsBrowser, row.geoLocation, row.revokedReason].every(optionalText) ||
+          ![row.mfaVerified, row.isActive, row.isExpired].every((v) => typeof v === 'boolean') ||
+          ![row.createdAt, row.lastActivityAt, row.expiresAt].every(date) ||
+          !(row.revokedAt === null || date(row.revokedAt)) || !count(row.activeRefreshTokens)) return false
+    } else if (!Number.isSafeInteger(row.id) || row.id <= 0 || ![row.correlationId, row.actorEmail, row.action, row.targetType, row.targetId, row.ipAddress, row.severity, row.detail].every(text) ||
+        !(row.actorUserId === null || guid(row.actorUserId)) || !date(row.createdAt)) return false
+  }
+  return new Set(data.items.map((row) => String(row.id).toLowerCase())).size === data.items.length
+}
+
+function securityViewFor(request, key, attempt) {
+  return !key ? { phase: 'unknown-actor' } : request.key === key && request.attempt === attempt ? request : { phase: 'loading' }
+}
+
+function Kpi({ icon, label, value, tone = 'normal' }) {
   return (
-    <div style={KPI_CARD}>
-      <span style={{ ...BADGE_BOX, width: 36, height: 36, background: `${tone}14`, color: tone }}>{icon}</span>
-      <div>
-        <div className="muted" style={{ fontSize: 12 }}>{label}</div>
-        <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.2 }}>{value}</div>
-      </div>
+    <div className="sec-metric" data-tone={tone}>
+      <span className="sec-metric-icon">{icon}</span>
+      <div><span className="sec-metric-label">{label}</span><strong>{value}</strong></div>
     </div>
   )
 }
 
-export default function SecurityPage({ onExport, exporting }) {
+export default function SecurityPage({ onExport, exporting, actorScope }) {
   const { t } = useVinaI18n()
   const [detail, setDetail] = useState(null)
   const [tab, setTab] = useState('sessions')
   const [msg, setMsg] = useState(null)
-
-  // Sessions state
-  const [sessions, setSessions] = useState([])
-  const [sesTotal, setSesTotal] = useState(0)
   const [sesPage, setSesPage] = useState(1)
   const [sesPageSize, setSesPageSize] = useState(15)
   const [sesQ, setSesQ] = useState('')
   const [activeOnly, setActiveOnly] = useState(true)
-
-  // Audit logs state
-  const [logs, setLogs] = useState([])
-  const [logTotal, setLogTotal] = useState(0)
   const [logPage, setLogPage] = useState(1)
   const [logPageSize, setLogPageSize] = useState(15)
   const [logQ, setLogQ] = useState('')
   const [severity, setSeverity] = useState('')
+  const [sesAttempt, setSesAttempt] = useState(0)
+  const [logAttempt, setLogAttempt] = useState(0)
+  const [request, setRequest] = useState({ key: null, attempt: -1, phase: 'loading' })
 
-  const loadSessions = useCallback(() => {
-    api.sessions({ q: sesQ, activeOnly, page: sesPage, pageSize: sesPageSize })
-      .then((r) => {
-        setSessions(r.data.items || [])
-        setSesTotal(r.data.total || 0)
-      })
-      .catch((e) => setMsg({ ok: false, text: e.message }))
-  }, [sesQ, activeOnly, sesPage, sesPageSize])
-
-  const loadAudit = useCallback(() => {
-    api.auditLogs({ q: logQ, severity, page: logPage, pageSize: logPageSize })
-      .then((r) => {
-        setLogs(r.data.items || [])
-        setLogTotal(r.data.total || 0)
-      })
-      .catch((e) => setMsg({ ok: false, text: e.message }))
-  }, [logQ, severity, logPage, logPageSize])
+  const params = useMemo(() => tab === 'sessions'
+    ? { q: sesQ, activeOnly, page: sesPage, pageSize: sesPageSize }
+    : { q: logQ, severity, page: logPage, pageSize: logPageSize },
+    [tab, sesQ, activeOnly, sesPage, sesPageSize, logQ, severity, logPage, logPageSize])
+  const requestKey = actorScope ? JSON.stringify([actorScope, tab, params]) : null
+  const attempt = tab === 'sessions' ? sesAttempt : logAttempt
+  const loadSessions = useCallback(() => setSesAttempt((n) => n + 1), [])
+  const loadAudit = useCallback(() => setLogAttempt((n) => n + 1), [])
 
   useEffect(() => {
-    if (tab === 'sessions') loadSessions()
-    else loadAudit()
-  }, [tab, loadSessions, loadAudit])
+    if (!requestKey) return
+    const controller = new AbortController()
+    let current = true
+    setDetail(null)
+    setRequest({ key: requestKey, attempt, phase: 'loading' })
+    const read = tab === 'sessions' ? api.sessions : api.auditLogs
+    read(params, { method: 'GET', cache: 'no-store', redirect: 'error', signal: controller.signal, _vcRefreshRetried: true })
+      .then((r) => {
+        if (!current) return
+        if (!validSecurityPage(r?.data, tab, params.page, params.pageSize)) {
+          setRequest({ key: requestKey, attempt, phase: 'error', malformed: true })
+          return
+        }
+        setRequest({ key: requestKey, attempt, phase: 'ready', data: r.data })
+      })
+      .catch((e) => { if (current) setRequest({ key: requestKey, attempt, phase: 'error', status: Number.isInteger(e?.status) ? e.status : null }) })
+    return () => { current = false; controller.abort() }
+  }, [requestKey, attempt])
 
   const revokeSession = async (s) => {
     try {
@@ -88,107 +112,87 @@ export default function SecurityPage({ onExport, exporting }) {
     }
   }
 
-  const activeCount = sessions.filter((s) => s.isActive && !s.isExpired).length
-  const mfaCount = sessions.filter((s) => s.mfaVerified).length
-  const criticalCount = logs.filter((a) => a.severity === 'CRITICAL').length
-  const warnCount = logs.filter((a) => a.severity === 'WARN').length
+  const view = securityViewFor(request, requestKey, attempt)
+  const data = view.phase === 'ready' ? view.data : null
+  const items = data?.items || []
+  const sessions = tab === 'sessions' ? items : []
+  const logs = tab === 'audit' ? items : []
+  const openDetail = (row) => setDetail({ data, row })
+  const currentDetail = data && detail?.data === data ? detail.row : null
+  const retry = tab === 'sessions' ? loadSessions : loadAudit
+  const labels = tab === 'sessions' ? [
+    t('sec.col_account', 'Tài khoản'), t('sec.col_device', 'Thiết bị / Trình duyệt'),
+    t('sec.col_ip_geo', 'IP / Vị trí địa lý'), t('sec.col_last_activity', 'Hoạt động cuối'),
+    t('sec.col_refresh', 'Quyền gia hạn phiên'), t('sec.col_status', 'Trạng thái'), t('sec.col_revoke', 'Thu hồi')
+  ] : [
+    t('sec.col_time', 'Thời gian'), t('sec.col_severity', 'Mức độ'), t('sec.col_action', 'Hành động'),
+    t('sec.col_actor', 'Tác nhân'), t('sec.col_target', 'Đối tượng'), t('sec.col_ip', 'IP'), t('sec.col_detail', 'Chi tiết')
+  ]
+  const detailLabel = t('sec.detail_open', 'Xem chi tiết')
 
   return (
-    <>
-      <div className="toolbar" style={{ alignItems: 'center', gap: 12 }}>
-        <span style={BADGE_BOX}><ShieldCheck size={22} strokeWidth={2} aria-hidden="true" /></span>
-        <div style={{ flex: 1 }}>
-          <h1 style={{ margin: 0 }}>{t('sec.title', 'Phiên Đăng nhập & Nhật ký An ninh')}</h1>
-          <div className="muted" style={{ fontSize: 13 }}>{t('sec.subtitle', 'Giám sát phiên SSO, thu hồi quyền truy cập và truy vết sự kiện bảo mật')}</div>
+    <section className="sec-workspace" data-security-tab={tab} data-security-state={view.phase}>
+      <header className="sec-head">
+        <span className="sec-mark"><ShieldCheck size={25} strokeWidth={1.7} aria-hidden="true" /></span>
+        <div className="sec-heading">
+          <p>MiniSSO / {t('sec.workspace', 'An ninh')}</p>
+          <h1>{t('sec.title', 'Phiên đăng nhập & Nhật ký An ninh')}</h1>
+          <small>{t('sec.subtitle', 'Giám sát phiên SSO, thu hồi quyền truy cập và truy vết sự kiện bảo mật')}</small>
         </div>
-        <ExportToolbarButtons exporting={exporting} onExport={onExport} />
-      </div>
-
+        <div className="sec-exports"><ExportToolbarButtons exporting={exporting || !requestKey} onExport={onExport} /></div>
+      </header>
       <Flash msg={msg} />
-
-      <div style={KPI_GRID}>
-        {tab === 'sessions' ? (
-          <>
-            <Kpi icon={<Activity {...ICON} />} label={t('sec.kpi_total_sessions', 'Tổng số phiên')} value={sesTotal} />
-            <Kpi icon={<ShieldCheck {...ICON} />} label={t('sec.kpi_active_page', 'Đang hoạt động (trang này)')} value={activeCount} />
-            <Kpi icon={<Smartphone {...ICON} />} label={t('sec.kpi_mfa_page', 'Xác thực 2 lớp (trang này)')} value={mfaCount} tone="#0369a1" />
-          </>
-        ) : (
-          <>
-            <Kpi icon={<ScrollText {...ICON} />} label={t('sec.kpi_total_events', 'Tổng sự kiện')} value={logTotal} />
-            <Kpi icon={<ShieldAlert {...ICON} />} label={t('sec.kpi_critical_page', 'Nghiêm trọng (trang này)')} value={criticalCount} tone="#dc2626" />
-            <Kpi icon={<ShieldAlert {...ICON} />} label={t('sec.kpi_warn_page', 'Cảnh báo (trang này)')} value={warnCount} tone="#d97706" />
-          </>
-        )}
-      </div>
-
-      <div className="tabs">
-        <button type="button" className={`tab-btn ${tab === 'sessions' ? 'active' : ''}`} style={BTN_ICON} onClick={() => setTab('sessions')}>
-          <KeyRound {...ICON} />{t('sec.tab_sessions', 'Phiên SSO')} ({sesTotal})
+      <div className="sec-tabs" role="group" aria-label={t('sec.workspace', 'An ninh')}>
+        <button type="button" className="sec-tab" aria-pressed={tab === 'sessions'} onClick={() => setTab('sessions')}>
+          <KeyRound {...ICON} />{t('sec.tab_sessions', 'Phiên SSO')}
         </button>
-        <button type="button" className={`tab-btn ${tab === 'audit' ? 'active' : ''}`} style={BTN_ICON} onClick={() => setTab('audit')}>
+        <button type="button" className="sec-tab" aria-pressed={tab === 'audit'} onClick={() => setTab('audit')}>
           <ScrollText {...ICON} />{t('sec.tab_audit', 'Nhật ký Kiểm toán Bảo mật')}
         </button>
       </div>
-
-      {tab === 'sessions' ? (
-        <>
-          <div className="filter-bar">
-            <input
-              placeholder={t('sec.search_sessions', 'Tìm theo email, IP, thiết bị...')}
-              value={sesQ}
-              onChange={(e) => { setSesQ(e.target.value); setSesPage(1) }}
-            />
-            <label style={{ display: 'flex', gap: 6, alignItems: 'center', margin: 0, width: 'auto' }}>
-              <input
-                type="checkbox"
-                style={{ width: 'auto' }}
-                checked={activeOnly}
-                onChange={(e) => { setActiveOnly(e.target.checked); setSesPage(1) }}
-              />
-              {t('sec.active_only', 'Chỉ phiên đang hoạt động')}
-            </label>
-            <button type="button" className="btn gray sm" style={BTN_ICON} onClick={loadSessions}>
-              <RefreshCw size={14} aria-hidden="true" />{t('sec.refresh', 'Làm mới')}
-            </button>
+      <div className="sec-filters">
+        <label className="sec-search">
+          <Search {...ICON} />
+          {tab === 'sessions' ? <input aria-label={t('sec.search_sessions', 'Tìm theo email, IP, thiết bị...')} placeholder={t('sec.search_sessions', 'Tìm theo email, IP, thiết bị...')} value={sesQ} onChange={(e) => { setSesQ(e.target.value); setSesPage(1) }} />
+          : <input aria-label={t('sec.search_audit', 'Tìm theo email, hành động, đối tượng, chi tiết...')} placeholder={t('sec.search_audit', 'Tìm theo email, hành động, đối tượng, chi tiết...')} value={logQ} onChange={(e) => { setLogQ(e.target.value); setLogPage(1) }} />}
+        </label>
+        {tab === 'sessions' ? <label className="sec-active"><input type="checkbox" checked={activeOnly} onChange={(e) => { setActiveOnly(e.target.checked); setSesPage(1) }} />{t('sec.active_only', 'Chỉ phiên đang hoạt động')}</label>
+        : <select aria-label={t('sec.all_severity', 'Tất cả mức độ')} value={severity} onChange={(e) => { setSeverity(e.target.value); setLogPage(1) }}>
+          <option value="">{t('sec.all_severity', 'Tất cả mức độ')}</option><option value="INFO">INFO</option><option value="WARN">WARN</option><option value="CRITICAL">CRITICAL</option>
+        </select>}
+        <button type="button" className="btn gray sec-refresh" onClick={retry} disabled={!requestKey}><RefreshCw {...ICON} />{t('sec.refresh', 'Làm mới')}</button>
+      </div>
+      <div className="sec-content" aria-busy={view.phase === 'loading'}>
+        {view.phase === 'loading' ? <SsoLoadingStage scene="workspace" label={tab === 'sessions' ? t('sec.loading_sessions', 'Đang tải phiên đăng nhập…') : t('sec.loading_audit', 'Đang tải nhật ký bảo mật…')} />
+        : view.phase === 'unknown-actor' ? <div className="sec-state sec-state-error" role="alert"><ShieldAlert {...ICON} /><div><strong>{t('sec.unknown_actor', 'Không xác định được phiên quản trị.')}</strong><p>{t('sec.no_stale', 'Chưa hiển thị dữ liệu của phiên này.')}</p></div></div>
+        : view.phase === 'error' ? <div className="sec-state sec-state-error" role="alert"><AlertTriangle {...ICON} /><div><strong>{view.malformed ? t('sec.invalid_data', 'Dữ liệu bảo mật không hợp lệ.') : t('sec.load_failed', 'Không tải được dữ liệu bảo mật.')}</strong><p>{view.status ? 'HTTP ' + view.status + ' · ' : ''}{t('sec.no_stale', 'Chưa hiển thị dữ liệu của phiên này.')}</p></div><button type="button" className="btn sec-retry" onClick={retry}>{t('portal.catalog_retry', 'Thử lại')}</button></div>
+        : <>
+          <div className="sec-metrics">
+            {tab === 'sessions' ? <>
+              <Kpi icon={<Activity {...ICON} />} label={t('sec.kpi_total_filtered_sessions', 'Phiên khớp bộ lọc')} value={data.total} />
+              <Kpi icon={<ShieldCheck {...ICON} />} label={t('sec.kpi_active_page', 'Đang hoạt động (trang này)')} value={sessions.filter((s) => s.isActive && !s.isExpired).length} />
+              <Kpi icon={<Smartphone {...ICON} />} label={t('sec.kpi_mfa_page', 'Xác thực 2 lớp (trang này)')} value={sessions.filter((s) => s.mfaVerified).length} tone="info" />
+            </> : <>
+              <Kpi icon={<ScrollText {...ICON} />} label={t('sec.kpi_total_filtered_events', 'Sự kiện khớp bộ lọc')} value={data.total} />
+              <Kpi icon={<ShieldAlert {...ICON} />} label={t('sec.kpi_critical_page', 'Nghiêm trọng (trang này)')} value={logs.filter((a) => a.severity === 'CRITICAL').length} tone="critical" />
+              <Kpi icon={<AlertTriangle {...ICON} />} label={t('sec.kpi_warn_page', 'Cảnh báo (trang này)')} value={logs.filter((a) => a.severity === 'WARN').length} tone="warning" />
+            </>}
           </div>
-
-          <div className="card" style={{ padding: 0 }}>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>{t('sec.col_account', 'Tài khoản')}</th>
-                    <th>{t('sec.col_device', 'Thiết bị / Trình duyệt')}</th>
-                    <th>{t('sec.col_ip_geo', 'IP / Vị trí địa lý')}</th>
-                    <th>{t('sec.col_last_activity', 'Hoạt động cuối')}</th>
-                    <th>{t('sec.col_refresh', 'Quyền gia hạn phiên')}</th>
-                    <th>{t('sec.col_status', 'Trạng thái')}</th>
-                    <th className="right">{t('sec.col_revoke', 'Thu hồi')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sessions.map((s) => (
-                    <tr key={s.id} {...dblRow(setDetail, s)}>
-                      <td className="mono">{s.userEmail}</td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{s.deviceOsBrowser || t('sec.browser', 'Trình duyệt')}</div>
-                        <div className="muted" style={{ fontSize: 11.5, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={s.userAgent}>
-                          {s.userAgent || '—'}
-                        </div>
-                      </td>
-                      <td>
-                        <div>{s.geoLocation || t('sec.local', 'Nội bộ')} {s.mfaVerified && <Badge text={t('sec.mfa', '2 lớp')} css="success" />}</div>
-                        <div className="mono muted" style={{ fontSize: 11.5 }}>{s.ipAddress || '—'}</div>
-                      </td>
-                      <td className="muted" style={{ fontSize: 12.5 }}>{fmtDateTime(s.lastActivityAt)}</td>
-                      <td><span className="pill">{s.activeRefreshTokens}</span></td>
-                      <td>
-                        {s.isActive && !s.isExpired
-                          ? <Badge text={t('sec.status_active', 'Đang hoạt động')} css="success" />
-                          : <Badge text={s.revokedReason || t('sec.status_revoked', 'Đã thu hồi')} css="dark" />}
-                      </td>
-                      <td className="right">
+          {items.length === 0 ? <div className="sec-state sec-state-empty" role="status"><Search {...ICON}/><div><strong>{data.total > 0 ? t('sec.empty_page', 'Trang này không có bản ghi.') : tab === 'sessions' ? t('sec.empty_sessions', 'Không có phiên nào.') : t('sec.empty_audit', 'Chưa có sự kiện bảo mật nào.')}</strong><p>{t('sec.empty_filter', 'Kiểm tra bộ lọc hoặc làm mới để đọc lại dữ liệu.')}</p></div></div> :
+            <div className="sec-table-wrap" role="region" aria-label={tab === 'sessions' ? t('sec.tab_sessions', 'Phiên SSO') : t('sec.tab_audit', 'Nhật ký Kiểm toán Bảo mật')} tabIndex={0}>
+              <table role="table" className="sec-table" data-no-row-detail="true">
+                <thead role="rowgroup"><tr role="row">{labels.map((label, i) => <th scope="col" role="columnheader" key={i}>{label}</th>)}</tr></thead>
+                <tbody role="rowgroup">
+                  {tab === 'sessions' ? sessions.map((s) => (
+                    <tr key={s.id} role="row" {...dblRow(openDetail, s)}>
+                      <td role="cell" data-label={labels[0]} className="sec-primary mono">{s.userEmail}</td>
+                      <td role="cell" data-label={labels[1]}><strong>{s.deviceOsBrowser || t('sec.browser', 'Trình duyệt')}</strong><small title={s.userAgent}>{s.userAgent || '—'}</small></td>
+                      <td role="cell" data-label={labels[2]}><div>{s.geoLocation || '—'} {s.mfaVerified && <Badge text={t('sec.mfa', '2 lớp')} css="success" />}</div><small className="mono">{s.ipAddress || '—'}</small></td>
+                      <td role="cell" data-label={labels[3]}>{fmtDateTime(s.lastActivityAt)}</td>
+                      <td role="cell" data-label={labels[4]}><span className="pill">{s.activeRefreshTokens}</span></td>
+                      <td role="cell" data-label={labels[5]}>{s.isActive && !s.isExpired ? <Badge text={t('sec.status_active', 'Đang hoạt động')} css="success" /> : <Badge text={s.revokedReason || (s.revokedAt ? t('sec.status_revoked', 'Đã thu hồi') : s.isExpired ? t('sec.status_expired', 'Đã hết hạn') : t('sec.status_inactive', 'Không hoạt động'))} css="dark" />}</td>
+                      <td role="cell" data-label={labels[6]} className="sec-row-actions">
+                        <button type="button" className="btn gray sm sec-detail" style={BTN_ICON} onClick={() => openDetail(s)}><Eye {...ICON}/>{detailLabel}</button>
                         <div className="actions-cell">
                           {s.isActive && !s.isExpired && (
                             <button type="button" className="btn danger sm" style={BTN_ICON} onClick={() => revokeSession(s)}>
@@ -201,89 +205,26 @@ export default function SecurityPage({ onExport, exporting }) {
                         </div>
                       </td>
                     </tr>
-                  ))}
-                  {sessions.length === 0 && (
-                    <tr><td colSpan={7} className="muted" style={{ padding: 24, textAlign: 'center' }}>{t('sec.empty_sessions', 'Không có phiên nào.')}</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-            <Pagination
-              page={sesPage}
-              pageSize={sesPageSize}
-              total={sesTotal}
-              onPageChange={setSesPage}
-              onPageSizeChange={(ps) => { setSesPageSize(ps); setSesPage(1) }}
-            />
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="filter-bar">
-            <input
-              placeholder={t('sec.search_audit', 'Tìm theo email, hành động, đối tượng, chi tiết...')}
-              value={logQ}
-              onChange={(e) => { setLogQ(e.target.value); setLogPage(1) }}
-            />
-            <select value={severity} onChange={(e) => { setSeverity(e.target.value); setLogPage(1) }}>
-              <option value="">{t('sec.all_severity', 'Tất cả mức độ')}</option>
-              <option value="INFO">INFO</option>
-              <option value="WARN">WARN</option>
-              <option value="CRITICAL">CRITICAL</option>
-            </select>
-            <button type="button" className="btn gray sm" style={BTN_ICON} onClick={loadAudit}>
-              <RefreshCw size={14} aria-hidden="true" />{t('sec.refresh', 'Làm mới')}
-            </button>
-          </div>
-
-          <div className="card" style={{ padding: 0 }}>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>{t('sec.col_time', 'Thời gian')}</th>
-                    <th>{t('sec.col_severity', 'Mức độ')}</th>
-                    <th>{t('sec.col_action', 'Hành động')}</th>
-                    <th>{t('sec.col_actor', 'Tác nhân')}</th>
-                    <th>{t('sec.col_target', 'Đối tượng')}</th>
-                    <th>{t('sec.col_ip', 'IP')}</th>
-                    <th>{t('sec.col_detail', 'Chi tiết')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {logs.map((a) => (
-                    <tr key={a.id} {...dblRow(setDetail, a)}>
-                      <td className="muted" style={{ fontSize: 12.5 }}>{fmtDateTime(a.createdAt)}</td>
-                      <td>
-                        <Badge
-                          text={a.severity}
-                          css={a.severity === 'CRITICAL' ? 'danger' : a.severity === 'WARN' ? 'warning' : 'info'}
-                        />
-                      </td>
-                      <td className="mono">{a.action}</td>
-                      <td className="mono">{a.actorEmail || '—'}</td>
-                      <td className="muted" style={{ fontSize: 12.5 }}>{a.targetType}: {a.targetId}</td>
-                      <td className="mono">{a.ipAddress || '—'}</td>
-                      <td style={{ fontSize: 12.5 }}>{a.detail}</td>
+                  )) : logs.map((a) => (
+                    <tr key={a.id} role="row" {...dblRow(openDetail, a)}>
+                      <td role="cell" data-label={labels[0]} className="sec-primary">{fmtDateTime(a.createdAt)}</td>
+                      <td role="cell" data-label={labels[1]}><Badge text={a.severity || '—'} css={a.severity === 'CRITICAL' ? 'danger' : a.severity === 'WARN' ? 'warning' : a.severity === 'INFO' ? 'info' : 'dark'} /></td>
+                      <td role="cell" data-label={labels[2]} className="mono">{a.action}</td>
+                      <td role="cell" data-label={labels[3]} className="mono">{a.actorEmail || '—'}</td>
+                      <td role="cell" data-label={labels[4]}>{a.targetType}: {a.targetId}</td>
+                      <td role="cell" data-label={labels[5]} className="mono">{a.ipAddress || '—'}</td>
+                      <td role="cell" data-label={labels[6]} className="sec-row-actions"><span>{a.detail}</span><button type="button" className="btn gray sm sec-detail" style={BTN_ICON} onClick={() => openDetail(a)}><Eye {...ICON}/>{detailLabel}</button></td>
                     </tr>
                   ))}
-                  {logs.length === 0 && (
-                    <tr><td colSpan={7} className="muted" style={{ padding: 24, textAlign: 'center' }}>{t('sec.empty_audit', 'Chưa có sự kiện bảo mật nào.')}</td></tr>
-                  )}
                 </tbody>
               </table>
-            </div>
-            <Pagination
-              page={logPage}
-              pageSize={logPageSize}
-              total={logTotal}
-              onPageChange={setLogPage}
-              onPageSizeChange={(ps) => { setLogPageSize(ps); setLogPage(1) }}
-            />
-          </div>
-        </>
-      )}
-      <RowDetail title={t('sec.detail', 'Chi tiết')} item={detail} onClose={() => setDetail(null)} />
-    </>
+            </div>}
+          <Pagination page={tab === 'sessions' ? sesPage : logPage} pageSize={tab === 'sessions' ? sesPageSize : logPageSize} total={data.total}
+            onPageChange={tab === 'sessions' ? setSesPage : setLogPage}
+            onPageSizeChange={(ps) => { if (tab === 'sessions') { setSesPageSize(ps); setSesPage(1) } else { setLogPageSize(ps); setLogPage(1) } }} />
+        </>}
+      </div>
+      <RowDetail title={t('sec.detail', 'Chi tiết')} item={currentDetail} onClose={() => setDetail(null)} />
+    </section>
   )
 }
