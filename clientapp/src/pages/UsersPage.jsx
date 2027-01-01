@@ -1,13 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Users, UserPlus, Search, Building2, KeyRound, Unlock, Lock, LockOpen, Trash2, Eye } from 'lucide-react'
+import { Users, UserPlus, Search, Building2, KeyRound, Unlock, Lock, LockOpen, Trash2, Eye, RefreshCw, AlertTriangle, ShieldCheck } from 'lucide-react'
 import { api } from '../api'
+import SsoLoadingStage from '../components/SsoLoadingStage.jsx'
+import './usersWorkspace.css'
 import { VinaAvatar, useVinaI18n } from '../vinacore-ui/index.js'
 import { ExportToolbarButtons, Field, Flash, Modal, Pagination, fmtDateTime } from '../components/Ui'
 
 const BRAND = '#04654c'
 
-const cardStyle = { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, boxShadow: '0 1px 2px rgba(16,24,40,.04)' }
+
 const iconBtn = { display: 'inline-flex', alignItems: 'center', gap: 4 }
 
 function StatusPill({ label, tone }) {
@@ -33,39 +35,101 @@ function statusOf(u, t) {
     : { label: t('users.status_inactive', 'Đã khóa'), tone: 'muted' }
 }
 
-export default function UsersPage({ onExport, exporting, currentUserEmail = '' }) {
+const LEVELS = ['NONE', 'SELF', 'ORG', 'NETWORK', 'ALL']
+const ICON = { size: 17, strokeWidth: 1.8, 'aria-hidden': true }
+const count = (v) => Number.isSafeInteger(v) && v >= 0
+const text = (v) => typeof v === 'string'
+const guid = (v) => text(v) && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v) && v !== '00000000-0000-0000-0000-000000000000'
+const maybeGuid = (v) => v === null || guid(v)
+const maybeText = (v) => v === null || text(v)
+const date = (v) => text(v) && v.length > 0 && Number.isFinite(Date.parse(v))
+const maybeDate = (v) => v === null || date(v)
+const readOptions = (signal) => ({ method: 'GET', cache: 'no-store', redirect: 'error', signal, _vcRefreshRetried: true })
+const uniqueIds = (items) => new Set(items.map((row) => row.id.toLowerCase())).size === items.length
+
+// Exact native NetworkController projections: no inferred empty or management authority.
+function validUsers(data, params, actorId, actorCanManage) {
+  if (!data || !Array.isArray(data.items) || !count(data.total) || data.page !== params.page ||
+      data.pageSize !== params.pageSize || !LEVELS.includes(data.level) || typeof data.canManage !== 'boolean' ||
+      (data.canManage && (!actorCanManage || data.level !== 'ALL')) || data.items.length > params.pageSize ||
+      data.items.length > data.total || (data.level === 'NONE' && data.total !== 0) ||
+      (data.level === 'SELF' && data.total > 1)) return false
+  for (const u of data.items) {
+    if (!u || !guid(u.id) || !text(u.email) || !u.email.trim() || !text(u.fullName) || !text(u.rolesCsv) ||
+        !Array.isArray(u.roles) || !u.roles.every((role) => text(role) && role.trim()) ||
+        ![u.tenant, u.avatarUrl, u.lastLoginIp, u.jobTitle, u.employeeCode, u.networkName, u.orgUnitName].every(maybeText) ||
+        ![u.pendingAccess, u.isActive, u.isLockedOut].every((v) => typeof v === 'boolean') ||
+        (u.pendingAccess && u.tenant !== null) || !count(u.failedLoginCount) || !date(u.createdAt) ||
+        !maybeDate(u.lastLoginAt) || ![u.networkId, u.orgUnitId].every(maybeGuid) ||
+        (data.level === 'SELF' && u.id.toLowerCase() !== actorId?.toLowerCase())) return false
+  }
+  return uniqueIds(data.items)
+}
+function validNetworks(items) {
+  return Array.isArray(items) && items.every((n) => n && guid(n.id) && text(n.code) && text(n.name) &&
+    maybeText(n.description) && text(n.status) && date(n.createdAtUtc) &&
+    [n.orgCount, n.legalOrgCount, n.departmentCount, n.userCount, n.relationCount].every(count)) && uniqueIds(items)
+}
+function viewOf(request, key, attempt) {
+  return !key ? { phase: 'unknown-actor' } : request.key === key && request.attempt === attempt ? request : { phase: 'loading' }
+}
+
+export default function UsersPage({ onExport, exporting, actorScope, actorId, actorCanManage, currentUserEmail = '' }) {
   const { t } = useVinaI18n()
   const navigate = useNavigate()
-  const [rows, setRows] = useState([])
-  const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('')
   const [tenant, setTenant] = useState('')
   const [networkId, setNetworkId] = useState('')
-  const [networks, setNetworks] = useState([])
   const [msg, setMsg] = useState(null)
   const [resetTarget, setResetTarget] = useState(null)
-  const [canManage, setCanManage] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [networkAttempt, setNetworkAttempt] = useState(0)
+  const [request, setRequest] = useState({ key: null, attempt: -1, phase: 'loading' })
+  const [networkRequest, setNetworkRequest] = useState({ key: null, attempt: -1, phase: 'loading' })
+  const params = useMemo(() => ({ q, status, tenant, networkId, page, pageSize }), [q, status, tenant, networkId, page, pageSize])
+  const requestKey = actorScope ? JSON.stringify([actorScope, params]) : null
+  const load = useCallback(() => setAttempt((n) => n + 1), [])
+  const loadNetworks = useCallback(() => setNetworkAttempt((n) => n + 1), [])
 
   useEffect(() => {
-    api.networks().then((r) => setNetworks(r.data || [])).catch(() => {})
-  }, [])
-
-  const load = useCallback(() => {
-    api.scopedUsers({ q, status, tenant, networkId, page, pageSize })
-      .then((r) => {
-        setCanManage(!!r.data.canManage)
-        setRows(r.data.items || [])
-        setTotal(r.data.total || 0)
-      })
-      .catch((e) => setMsg({ ok: false, text: e.message }))
-  }, [q, status, tenant, networkId, page, pageSize])
-
+    if (!actorScope) return
+    const controller = new AbortController()
+    let current = true
+    const state = { key: actorScope, attempt: networkAttempt }
+    setNetworkRequest({ ...state, phase: 'loading' })
+    api.networks(readOptions(controller.signal)).then((r) => {
+      if (current) setNetworkRequest(validNetworks(r?.data) ? { ...state, phase: 'ready', data: r.data } : { ...state, phase: 'error', malformed: true })
+    }).catch((e) => { if (current) setNetworkRequest({ ...state, phase: 'error', status: Number.isInteger(e?.status) ? e.status : null }) })
+    return () => { current = false; controller.abort() }
+  }, [actorScope, networkAttempt])
   useEffect(() => {
-    load()
-  }, [load])
+    if (!requestKey) return
+    const controller = new AbortController()
+    let current = true
+    const state = { key: requestKey, attempt }
+    setResetTarget(null)
+    setRequest({ ...state, phase: 'loading' })
+    api.scopedUsers(params, readOptions(controller.signal)).then((r) => {
+      if (current) setRequest(validUsers(r?.data, params, actorId, actorCanManage) ? { ...state, phase: 'ready', data: r.data } : { ...state, phase: 'error', malformed: true })
+    }).catch((e) => { if (current) setRequest({ ...state, phase: 'error', status: Number.isInteger(e?.status) ? e.status : null }) })
+    return () => { current = false; controller.abort() }
+  }, [requestKey, attempt])
+
+  const view = viewOf(request, requestKey, attempt)
+  const networkView = viewOf(networkRequest, actorScope, networkAttempt)
+  const data = view.phase === 'ready' ? view.data : null
+  const rows = data?.items || []
+  const canManage = !!(data?.canManage && actorCanManage)
+  const activeResetTarget = canManage && resetTarget?.data === data ? resetTarget.row : null
+  const networks = networkView.phase === 'ready' ? networkView.data : []
+  const scopeLabels = { ALL: t('users.scope_all', 'Toàn hệ thống'), NETWORK: t('users.scope_network', 'Theo mạng lưới'),
+    ORG: t('users.scope_org', 'Theo tổ chức'), SELF: t('users.scope_self', 'Tài khoản của tôi'), NONE: t('users.scope_none', 'Chưa có quyền xem') }
+  const labels = [t('users.col_email', 'Email'), t('users.col_fullname', 'Họ tên'), t('users.col_roles', 'Vai trò'),
+    t('users.col_network', 'Mạng lưới'), t('users.col_org', 'Tổ chức'), t('users.col_last_login', 'Đăng nhập cuối'),
+    t('users.col_status', 'Trạng thái'), t('users.col_actions', 'Thao tác')]
 
   const toggle = async (id) => {
     try {
@@ -99,168 +163,83 @@ export default function UsersPage({ onExport, exporting, currentUserEmail = '' }
   }
 
   return (
-    <>
-      <div className="toolbar" style={{ alignItems: 'center', gap: 12 }}>
-        <div style={{ width: 40, height: 40, borderRadius: 10, background: '#e6f4ec', color: BRAND, display: 'grid', placeItems: 'center' }}>
-          <Users size={22} />
-        </div>
-        <div style={{ flex: 1 }}>
-          <h1 style={{ margin: 0, fontSize: 22 }}>{t('users.title', 'Quản trị Người dùng')}</h1>
-          <div className="muted" style={{ fontSize: 13 }}>
-            {t('users.subtitle', 'Quản lý tài khoản, vai trò và trạng thái truy cập')} · {t('users.kpi_total', '{n} tài khoản', { n: total })}
-          </div>
-        </div>
-        {canManage && (
-          <>
-            <ExportToolbarButtons exporting={exporting} onExport={onExport} />
-            <Link to="/users/new" className="btn" style={{ ...iconBtn, background: BRAND }}>
-              <UserPlus size={16} />{t('users.btn_add', 'Thêm người dùng')}
-            </Link>
-          </>
-        )}
-      </div>
-
+    <section className="users-workspace" data-users-state={view.phase} data-users-level={data?.level || undefined}>
+      <header className="users-head">
+        <span className="users-brand-mark"><Users size={28} strokeWidth={1.6} aria-hidden="true" /></span>
+        <div className="users-heading"><p>MiniSSO / {t('users.workspace', 'Danh bạ truy cập')}</p>
+          <h1>{t('users.title', 'Quản trị Người dùng')}</h1>
+          <small>{t('users.subtitle', 'Quản lý tài khoản, vai trò và trạng thái truy cập')}</small></div>
+        {canManage && <div className="users-header-actions"><ExportToolbarButtons exporting={exporting} onExport={onExport} />
+          <Link to="/users/new" className="btn users-add"><UserPlus {...ICON}/>{t('users.btn_add', 'Thêm người dùng')}</Link></div>}
+      </header>
       <Flash msg={msg} />
-
-      <div style={{ ...cardStyle, padding: 12, marginBottom: 12, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-        <div style={{ position: 'relative', flex: 1, minWidth: 240 }}>
-          <Search size={16} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#98a2b3' }} />
-          <input
-            style={{ paddingLeft: 32, width: '100%' }}
-            placeholder={t('users.search_ph', 'Tìm theo email, họ tên, vai trò, tenant...')}
-            value={q}
-            onChange={(e) => { setQ(e.target.value); setPage(1) }}
-          />
+      <div className="users-filter-band">
+        <div className="users-filter">
+          <label className="users-field users-search"><span>{t('users.search_label', 'Tìm tài khoản')}</span>
+            <span className="users-input-wrap"><Search {...ICON}/><input placeholder={t('users.search_ph', 'Tìm theo email, họ tên, vai trò, tenant...')} value={q} disabled={!requestKey} onChange={(e) => { setQ(e.target.value); setPage(1) }}/></span></label>
+          <label className="users-field"><span>{labels[6]}</span><select value={status} disabled={!requestKey} onChange={(e) => { setStatus(e.target.value); setPage(1) }}>
+            <option value="">{t('users.filter_all_status', 'Tất cả trạng thái')}</option><option value="active">{t('users.filter_active', 'Đang hoạt động')}</option>
+            <option value="inactive">{t('users.filter_inactive', 'Đã khóa')}</option><option value="locked">{t('users.filter_locked', 'Khóa Brute-force')}</option>
+            <option value="pending">{t('users.filter_pending', 'Chờ gán công ty')}</option><option value="selfreg">{t('users.filter_selfreg', 'Tự đăng ký, còn ở VinaCore')}</option>
+          </select></label>
+          <label className="users-field"><span>{labels[3]}</span><select value={networkId} disabled={!requestKey || networkView.phase !== 'ready'} onChange={(e) => { setNetworkId(e.target.value); setPage(1) }}>
+            <option value="">{networkView.phase === 'loading' ? t('users.network_loading', 'Đang tải mạng lưới…') : networkView.phase === 'error' ? t('users.network_failed', 'Chưa tải được mạng lưới') : t('users.filter_all_networks', 'Tất cả Mạng lưới')}</option>
+            {networkId && !networks.some((n) => n.id === networkId) && <option value={networkId}>{t('users.network_not_listed', 'Mạng lưới đã chọn chưa có trong danh sách')}</option>}
+            {networks.map((n) => <option key={n.id} value={n.id}>{n.name} ({n.code})</option>)}
+          </select></label>
+          <label className="users-field"><span>{t('users.tenant_label', 'Công ty / Tenant')}</span><span className="users-input-wrap"><Building2 {...ICON}/><input placeholder={t('users.filter_tenant_ph', 'Lọc theo công ty...')} value={tenant} disabled={!requestKey} onChange={(e) => { setTenant(e.target.value); setPage(1) }}/></span></label>
+          <button className="btn gray users-refresh" type="button" disabled={!requestKey} onClick={load}><RefreshCw {...ICON}/>{t('sec.refresh', 'Làm mới')}</button>
         </div>
-        <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }}>
-          <option value="">{t('users.filter_all_status', 'Tất cả trạng thái')}</option>
-          <option value="active">{t('users.filter_active', 'Đang hoạt động')}</option>
-          <option value="inactive">{t('users.filter_inactive', 'Đã khóa')}</option>
-          <option value="locked">{t('users.filter_locked', 'Khóa Brute-force')}</option>
-          <option value="pending">{t('users.filter_pending', 'Chờ gán công ty')}</option>
-          <option value="selfreg">{t('users.filter_selfreg', 'Tự đăng ký, còn ở VinaCore')}</option>
-        </select>
-        <select value={networkId} onChange={(e) => { setNetworkId(e.target.value); setPage(1) }} style={{ width: 'auto', minWidth: 190 }}>
-          <option value="">{t('users.filter_all_networks', 'Tất cả Mạng lưới')}</option>
-          {networks.map((n) => <option key={n.id} value={n.id}>{n.name} ({n.code})</option>)}
-        </select>
-        <div style={{ position: 'relative', width: 200 }}>
-          <Building2 size={16} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#98a2b3' }} />
-          <input
-            style={{ paddingLeft: 32, width: '100%' }}
-            placeholder={t('users.filter_tenant_ph', 'Lọc theo công ty...')}
-            value={tenant}
-            onChange={(e) => { setTenant(e.target.value); setPage(1) }}
-          />
-        </div>
+        {networkView.phase === 'error' && <div className="users-network-note" role="alert"><span><AlertTriangle {...ICON}/>{t('users.network_unavailable', 'Chưa đọc được tùy chọn mạng lưới. Danh sách tài khoản vẫn theo bộ lọc hiện tại.')}</span><button type="button" className="btn gray users-retry" onClick={loadNetworks}>{t('portal.catalog_retry', 'Thử lại')}</button></div>}
       </div>
-
-      <div className="card" style={{ ...cardStyle, padding: 0, overflow: 'hidden' }} data-no-row-detail="true">
-        <div className="table-wrap">
-          <table data-no-row-detail="true">
-            <thead>
-              <tr>
-                <th>{t('users.col_email', 'Email')}</th>
-                <th>{t('users.col_fullname', 'Họ tên')}</th>
-                <th>{t('users.col_roles', 'Vai trò')}</th>
-                <th>{t('users.col_network', 'Mạng lưới')}</th>
-                <th>{t('users.col_org', 'Tổ chức')}</th>
-                <th>{t('users.col_last_login', 'Đăng nhập cuối')}</th>
-                <th>{t('users.col_status', 'Trạng thái')}</th>
-                <th className="right">{t('users.col_actions', 'Thao tác')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((u) => {
-                const st = statusOf(u, t)
-                const isSelf = !!currentUserEmail && !!u.email && u.email.toLowerCase() === currentUserEmail.toLowerCase()
-                return (
-                  <tr key={u.id} className="dbl" title={t('users.dbl_hint', 'Nhấp đúp để mở Hồ sơ 360°')} onDoubleClick={() => navigate(`/users/${u.id}`)}>
-                    <td className="mono">
-                      <Link to={`/users/${u.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
-                        <VinaAvatar src={u.avatarUrl} name={u.fullName || u.email} size={28} />
-                        {u.email}
-                      </Link>
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 500 }}>{u.fullName || '—'}</div>
-                      {(u.jobTitle || u.employeeCode) && (
-                        <div className="muted" style={{ fontSize: 11.5 }}>
-                          {u.employeeCode ? <span className="mono">{u.employeeCode}</span> : null}
-                          {u.employeeCode && u.jobTitle ? ' · ' : null}
-                          {u.jobTitle || ''}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      {(u.roles || []).length > 0
-                        ? u.roles.map((r, i) => <span key={i} className="pill" style={{ marginRight: 4 }}>{r}</span>)
-                        : <span className="muted">—</span>}
-                    </td>
-                    <td>{u.networkName || '—'}</td>
-                    <td>
-                      {u.orgUnitId ? (
-                        <Link to={`/org-chart/units/${u.orgUnitId}`} style={{ fontWeight: 500 }}>{u.orgUnitName}</Link>
-                      ) : (u.orgUnitName || '—')}
-                    </td>
-                    <td className="muted" style={{ fontSize: 12.5 }}>{fmtDateTime(u.lastLoginAt)}</td>
-                    <td><StatusPill label={st.label} tone={st.tone} />{u.pendingAccess && <> <StatusPill label={t('users.pending', 'Chờ gán công ty')} tone="warn" /></>}</td>
-                    <td className="right">
-                      {canManage ? <div className="actions-cell">
-                        <Link to={`/users/${u.id}`} className="btn gray sm" style={iconBtn}><Eye size={13} />{t('users.act_detail', 'Xem chi tiết')}</Link>
-                        <button type="button" className="btn gray sm" style={iconBtn} onClick={() => setResetTarget(u)}><KeyRound size={13} />{t('users.act_reset_pwd', 'Đổi MK')}</button>
-                        {u.isLockedOut && (
-                          <button type="button" className="btn sm" style={{ ...iconBtn, background: BRAND }} onClick={() => unlock(u.id)}><Unlock size={13} />{t('users.act_unlock', 'Mở khóa')}</button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn gray sm"
-                          style={iconBtn}
-                          disabled={isSelf && u.isActive}
-                          title={isSelf && u.isActive ? t('users.err_self_lock', 'Không thể tự khóa tài khoản đang đăng nhập') : undefined}
-                          onClick={() => toggle(u.id)}
-                        >
-                          {u.isActive ? <Lock size={13} /> : <LockOpen size={13} />}
-                          {u.isActive ? t('users.act_lock', 'Khóa') : t('users.act_open', 'Mở')}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn danger sm"
-                          style={iconBtn}
-                          disabled={isSelf}
-                          title={isSelf ? t('users.err_self_delete', 'Không thể tự xóa tài khoản đang đăng nhập') : undefined}
-                          onClick={() => remove(u)}
-                        >
-                          <Trash2 size={13} />{t('users.act_delete', 'Xóa')}
-                        </button>
-                      </div> : <Link to={`/users/${u.id}`} className="btn gray sm" style={iconBtn}><Eye size={13} />{t('users.act_detail', 'Xem chi tiết')}</Link>}
-                    </td>
-                  </tr>
-                )
-              })}
-              {rows.length === 0 && (
-                <tr><td colSpan={8} className="muted" style={{ padding: 24, textAlign: 'center' }}>{t('users.empty', 'Không tìm thấy người dùng nào.')}</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-        <Pagination
-          page={page}
-          pageSize={pageSize}
-          total={total}
-          onPageChange={setPage}
-          onPageSizeChange={(ps) => { setPageSize(ps); setPage(1) }}
-        />
+      <div className="users-content" aria-busy={view.phase === 'loading'}>
+        {view.phase === 'loading' ? <SsoLoadingStage scene="workspace" label={t('users.loading', 'Đang tải danh bạ trong phạm vi được cấp…')}/>
+          : view.phase === 'unknown-actor' ? <div className="users-state users-state-error" role="alert"><ShieldCheck {...ICON}/><div><strong>{t('users.actor_unknown', 'Chưa xác định được phiên người dùng.')}</strong><p>{t('users.no_stale', 'Chưa hiển thị dữ liệu tài khoản của phiên này.')}</p></div></div>
+          : view.phase === 'error' ? <div className="users-state users-state-error" role="alert"><AlertTriangle {...ICON}/><div><strong>{view.malformed ? t('users.invalid_data', 'Dữ liệu danh bạ không hợp lệ.') : t('users.load_failed', 'Không tải được danh bạ người dùng.')}</strong><p>{view.status ? 'HTTP ' + view.status + ' · ' : ''}{t('users.no_stale', 'Chưa hiển thị dữ liệu tài khoản của phiên này.')}</p></div><button className="btn users-retry" type="button" onClick={load}>{t('portal.catalog_retry', 'Thử lại')}</button></div>
+          : <>
+            <div className="users-scope">
+              <div className="users-scope-copy"><ShieldCheck {...ICON}/><div><span>{t('users.scope_label', 'Phạm vi quyền xem')}</span><strong>{scopeLabels[data.level]}</strong></div></div>
+              <div className="users-scope-count"><span>{t('users.filtered_count', 'Khớp bộ lọc')}</span><strong>{data.total.toLocaleString('vi-VN')}</strong></div>
+              <div className="users-scope-count"><span>{t('users.page_count', 'Trang này')}</span><strong>{rows.length.toLocaleString('vi-VN')}</strong></div>
+              <span className="users-permission">{canManage ? t('users.manage_scope', 'Quản trị') : data.level === 'NONE' ? t('users.scope_none', 'Chưa có quyền xem') : t('users.read_scope', 'Chỉ xem')}</span>
+            </div>
+            {rows.length === 0 ? <div className="users-state users-state-empty" role="status"><Search {...ICON}/><div><strong>{data.total > 0 ? t('users.empty_page', 'Trang này không còn bản ghi.') : data.level === 'NONE' ? t('users.no_permission', 'Chưa được cấp quyền xem tài khoản.') : t('users.empty', 'Không tìm thấy người dùng nào.')}</strong><p>{data.level === 'NONE' ? t('users.request_scope', 'Liên hệ quản trị viên để kiểm tra phạm vi quyền xem.') : t('users.empty_hint', 'Kiểm tra bộ lọc hoặc làm mới để đọc lại danh bạ.')}</p></div>{data.total > 0 && page > 1 && <button type="button" className="btn gray users-retry" onClick={() => setPage(1)}>{t('users.first_page', 'Về trang đầu')}</button>}</div> :
+            <div className="users-table-wrap" role="region" aria-label={t('users.workspace', 'Danh bạ truy cập')} tabIndex={0} data-no-row-detail="true">
+              <table className="users-table" role="table" data-no-row-detail="true">
+                <thead role="rowgroup"><tr role="row">{labels.map((label, i) => <th key={i} scope="col" role="columnheader">{label}</th>)}</tr></thead>
+                <tbody role="rowgroup">
+                  {rows.map((u) => {
+                    const st = statusOf(u, t)
+                    const isSelf = !!currentUserEmail && !!u.email && u.email.toLowerCase() === currentUserEmail.toLowerCase()
+                    return (
+                      <tr key={u.id} role="row" className="dbl" title={t('users.dbl_hint', 'Nhấp đúp để mở Hồ sơ 360°')} onDoubleClick={() => navigate('/users/' + u.id)}>
+                        <td role="cell" data-label={labels[0]} className="users-primary"><Link to={'/users/' + u.id} className="users-account-link"><VinaAvatar src={u.avatarUrl} name={u.fullName || u.email} size={30}/><span className="mono">{u.email}</span></Link></td>
+                        <td role="cell" data-label={labels[1]}><strong>{u.fullName || '—'}</strong>{(u.jobTitle || u.employeeCode) && <small>{u.employeeCode ? <span className="mono">{u.employeeCode}</span> : null}{u.employeeCode && u.jobTitle ? ' · ' : null}{u.jobTitle || ''}</small>}</td>
+                        <td role="cell" data-label={labels[2]}><div className="users-roles">{u.roles.length ? u.roles.map((r, i) => <span key={i} className="pill">{r}</span>) : <span className="muted">—</span>}</div></td>
+                        <td role="cell" data-label={labels[3]}>{u.networkName || '—'}</td>
+                        <td role="cell" data-label={labels[4]}>{u.orgUnitId ? <Link className="users-org-link" to={'/org-chart/units/' + u.orgUnitId}>{u.orgUnitName || t('users.org_detail', 'Xem tổ chức')}</Link> : (u.orgUnitName || '—')}</td>
+                        <td role="cell" data-label={labels[5]}>{fmtDateTime(u.lastLoginAt)}</td>
+                        <td role="cell" data-label={labels[6]}><div className="users-status"><StatusPill label={st.label} tone={st.tone}/>{u.pendingAccess && <StatusPill label={t('users.pending', 'Chờ gán công ty')} tone="warn"/>}</div></td>
+                        <td role="cell" data-label={labels[7]} className="users-row-actions">
+                          {canManage ? <div className="actions-cell">
+                            <Link to={'/users/' + u.id} className="btn gray sm" style={iconBtn}><Eye size={13}/>{t('users.act_detail', 'Xem chi tiết')}</Link>
+                            <button type="button" className="btn gray sm" style={iconBtn} onClick={() => setResetTarget({ data, row: u })}><KeyRound size={13}/>{t('users.act_reset_pwd', 'Đổi MK')}</button>
+                            {u.isLockedOut && <button type="button" className="btn sm" style={{ ...iconBtn, background: BRAND }} onClick={() => unlock(u.id)}><Unlock size={13}/>{t('users.act_unlock', 'Mở khóa')}</button>}
+                            <button type="button" className="btn gray sm" style={iconBtn} disabled={isSelf && u.isActive} title={isSelf && u.isActive ? t('users.err_self_lock', 'Không thể tự khóa tài khoản đang đăng nhập') : undefined} onClick={() => toggle(u.id)}>{u.isActive ? <Lock size={13}/> : <LockOpen size={13}/>} {u.isActive ? t('users.act_lock', 'Khóa') : t('users.act_open', 'Mở')}</button>
+                            <button type="button" className="btn danger sm" style={iconBtn} disabled={isSelf} title={isSelf ? t('users.err_self_delete', 'Không thể tự xóa tài khoản đang đăng nhập') : undefined} onClick={() => remove(u)}><Trash2 size={13}/>{t('users.act_delete', 'Xóa')}</button>
+                          </div> : <Link to={'/users/' + u.id} className="btn gray sm" style={iconBtn}><Eye size={13}/>{t('users.act_detail', 'Xem chi tiết')}</Link>}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>}
+            <Pagination page={page} pageSize={pageSize} total={data.total} onPageChange={setPage} onPageSizeChange={(ps) => { setPageSize(ps); setPage(1) }}/>
+          </>}
       </div>
-
-      {resetTarget && (
-        <ResetPasswordModal
-          user={resetTarget}
-          onClose={() => setResetTarget(null)}
-          onSaved={() => { setResetTarget(null); setMsg({ ok: true, text: t('users.msg_pwd_reset', 'Đã đặt lại mật khẩu cho {email}.', { email: resetTarget.email }) }); load() }}
-        />
-      )}
-    </>
+      {activeResetTarget && <ResetPasswordModal user={activeResetTarget} onClose={() => setResetTarget(null)} onSaved={() => { setResetTarget(null); setMsg({ ok: true, text: t('users.msg_pwd_reset', 'Đã đặt lại mật khẩu cho {email}.', { email: activeResetTarget.email }) }); load() }}/>}
+    </section>
   )
 }
 

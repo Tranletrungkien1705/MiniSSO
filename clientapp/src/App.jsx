@@ -405,6 +405,12 @@ function dashboardScopeKey(user) {
   return JSON.stringify([user.id.toLowerCase(), user.tenant ?? null, user.sessionId?.toLowerCase() ?? null, roles])
 }
 
+function usersScopeKey(user) {
+  const identity = dashboardScopeKey(user)
+  const email = typeof user?.email === 'string' && user.email.trim() ? user.email : ''
+  return identity && user.id !== '00000000-0000-0000-0000-000000000000' && email ? JSON.stringify([identity, email]) : null
+}
+
 function dashboardViewFor(request, scope, attempt) {
   return !scope ? { phase: 'unknown-actor' } : request.scope === scope && request.attempt === attempt ? request : { phase: 'loading' }
 }
@@ -689,7 +695,7 @@ function AppInner() {
         <Route path="/customer" element={<CustomerPortalPage authUser={authState.user} />} />
         <Route path="/" element={<AdminLayout authState={authState} exportErr={exportErr} onLogout={() => setAuthState({ loading: false, user: null })} onConsentConfirmed={refreshMe} />}>
           <Route index element={<Dashboard authState={authState} onExport={(t) => triggerExport(t, 'sso', 'minisso-tong-quan-idp')} exporting={exporting} />} />
-          <Route path="users" element={<UsersPage currentUserEmail={authState.user?.email} onExport={(t) => triggerExport(t, 'users', 'minisso-nguoi-dung')} exporting={exporting} />} />
+          <Route path="users" element={<UsersPage key={usersScopeKey(authState.user) || 'unknown-user-actor'} actorScope={usersScopeKey(authState.user)} actorId={authState.user?.id} actorCanManage={isAdminUser} currentUserEmail={authState.user?.email} onExport={(t) => triggerExport(t, 'users', 'minisso-nguoi-dung')} exporting={exporting} />} />
           <Route path="users/new" element={<UserDetailPage mode="create" currentUserEmail={authState.user?.email} />} />
           <Route path="users/:id" element={<UserDetailPage currentUserEmail={authState.user?.email} />} />
           <Route path="rbac" element={<RbacPage />} />
