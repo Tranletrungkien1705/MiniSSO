@@ -1,3 +1,5 @@
+import SsoLoadingStage from './components/SsoLoadingStage.jsx'
+import { useSsoChrome } from './components/useSsoChrome.js'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -20,6 +22,7 @@ import OrgChartFlexPage from './pages/OrgChartFlexPage.jsx'
 import OrgUnitDetailPage from './pages/OrgUnitDetailPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import PortalPage from './pages/PortalPage.jsx'
+import { PortalAppGlyph } from './pages/PortalAppGlyph.jsx'
 import RbacPage from './pages/RbacPage.jsx'
 import PrivacyConsentPage from './pages/PrivacyConsentPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
@@ -99,6 +102,7 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
 
+  const shellRef = useSsoChrome(!authState.loading && !!authState.user)
   const isPortal = pathname === '/portal'
   const isUserSelfRoute = pathname === '/privacy-consent' || pathname === '/identity-hub'
   const isAdmin = !!authState.user?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
@@ -156,14 +160,7 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
 
   // Direct full-page login redirect when unauthenticated (NEVER show navigation/menu or login popup)
   if (authState.loading) {
-    return (
-      <div className="auth-page">
-        <div className="auth-box" style={{ textAlign: 'center' }}>
-          <div className="auth-brand"><LockKeyhole size={22} strokeWidth={1.85} aria-hidden="true" style={{ verticalAlign: '-3px', marginRight: 6 }} />Mini<span>SSO</span></div>
-          <p className="muted" style={{ margin: 0 }}>{t('common.checking_session', 'Đang kiểm tra phiên đăng nhập tập trung...')}</p>
-        </div>
-      </div>
-    )
+    return <SsoLoadingStage full label={t('common.checking_session', 'Đang kiểm tra phiên đăng nhập tập trung...')} />
   }
   if (!authState.user) {
     return <Navigate to={`/login?returnUrl=${encodeURIComponent(pathname + search)}`} replace />
@@ -183,7 +180,7 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
   }
 
   return (
-    <div className="vsky-shell">
+    <div className="vsky-shell minisso-shell" ref={shellRef}>
       <VinaRowDetailHost />
       <VinaSkyTopbar
         brandName="MiniSSO"
@@ -195,6 +192,7 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
         activePath={pathname}
         onNavigate={(item) => item?.to && navigate(item.to)}
         showAppSwitcher={!isPending}
+        appSwitcherProps={{ AppGlyph: PortalAppGlyph }}
         rightSlot={(
           <>
             <VinaNotifBell />
@@ -403,7 +401,7 @@ function Dashboard({ authState, onExport, exporting }) {
       .catch((e) => setErr(e.message))
   }, [authState?.loading, authState?.user])
 
-  if (authState?.loading) return <p className="muted">{t('common.checking_session_short', 'Đang kiểm tra phiên đăng nhập…')}</p>
+  if (authState?.loading) return <SsoLoadingStage scene="session" label={t('common.checking_session_short', 'Đang kiểm tra phiên đăng nhập…')} />
   if (!authState?.user) {
     return (
       <div className="card" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
@@ -417,7 +415,7 @@ function Dashboard({ authState, onExport, exporting }) {
     )
   }
   if (err) return <Flash msg={{ ok: false, text: err }} />
-  if (!d) return <p className="muted">{t('dash.loading', 'Đang tải dữ liệu điều hành…')}</p>
+  if (!d) return <SsoLoadingStage scene="workspace" label={t('dash.loading', 'Đang tải dữ liệu điều hành…')} />
 
   const workflowSteps = buildSsoWorkflowSteps(d, t)
 
@@ -504,7 +502,7 @@ function OidcPage() {
   }, [])
 
   if (err) return <Flash msg={{ ok: false, text: err }} />
-  if (!o) return <p className="muted">{t('common.loading', 'Đang tải…')}</p>
+  if (!o) return <SsoLoadingStage scene="workspace" label={t('common.loading', 'Đang tải…')} />
 
   const rows = [
     [t('oidc.issuer', 'Địa chỉ hệ thống'), o.issuer, Globe2],

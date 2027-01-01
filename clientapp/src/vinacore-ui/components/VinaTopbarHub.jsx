@@ -246,7 +246,7 @@ function installTopbarHubCssOnce() {
  * - Đã đăng nhập: hỏi MiniGate (/api/v1/app-access/allowed-apps) với timeout 4s; fail-closed cho role thường,
  *   chỉ fallback khi user có role Admin/SuperAdmin; lọc chặt danh sách MiniSSO theo allowedAppSlugs.
  */
-export function VinaAppSwitcherButton() {
+export function VinaAppSwitcherButton({ AppGlyph = null } = {}) {
   const { t } = useVinaI18n();
   const [open, setOpen] = useState(false);
   const [access, setAccess] = useState({
@@ -436,7 +436,12 @@ export function VinaAppSwitcherButton() {
     : apps;
 
   return (
-    <div ref={wrapRef} style={{ position: 'relative', display: 'inline-flex' }}>
+    <div ref={wrapRef} className={AppGlyph ? 'vp-switcher' : undefined} style={{ position: 'relative', display: 'inline-flex' }}
+      onKeyDown={AppGlyph ? (event) => {
+        if (open && event.key === 'Escape') {
+          event.stopPropagation(); setOpen(false); wrapRef.current?.querySelector('.vc-tb-apps')?.focus();
+        }
+      } : undefined}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -444,7 +449,7 @@ export function VinaAppSwitcherButton() {
         title={t('portal.title', 'Cổng Ứng dụng VinaCore')}
         className={`vc-tb-btn vc-tb-apps${open ? ' is-open' : ''}`}
       >
-        <LayoutGridIcon />
+        {AppGlyph ? <AppGlyph size={21} /> : <LayoutGridIcon />}
         <span className="vc-tb-btn-label">{t('common.apps', 'Ứng dụng')}</span>
       </button>
 
@@ -498,7 +503,9 @@ export function VinaAppSwitcherButton() {
                 }}
                 onClick={() => { lazyPrewarmRenderApp(a); setOpen(false); }}
                 className="vc-pop-app"
+                data-family={AppGlyph ? a.cat : undefined}
               >
+                {AppGlyph && <AppGlyph slug={a.slug} size={24} />}
                 <span className="vc-pop-app-name">{a.name}</span>
                 <span className="vc-pop-app-cat">{a.catLabel}</span>
               </a>

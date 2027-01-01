@@ -269,6 +269,7 @@ const SparklesIcon = () => (
  * Popover mở qua createPortal(..., document.body) nên tuyệt đối không bị cắt chiều cao topbar.
  */
 export function VinaEffectsButton({ brandName = 'VinaCore' }) {
+  const trigger = useRef(null);
   const cfg = useVinaEffects();
   const [open, setOpen] = useState(false);
 
@@ -286,6 +287,7 @@ export function VinaEffectsButton({ brandName = 'VinaCore' }) {
     <>
       <button
         type="button"
+        ref={trigger}
         data-testid="vina-effects-btn"
         className={`vefx-trigger-btn${hasBackdrop ? ' is-active' : ''}`}
         title={`Hiệu ứng giao diện: ${currentObj.label}`}
@@ -347,7 +349,14 @@ export function VinaEffectsButton({ brandName = 'VinaCore' }) {
                       type="button"
                       data-testid={`vina-effect-preset-${p.id}`}
                       className={`vefx-preset-item${selected ? ' is-selected' : ''}`}
-                      onClick={() => cfg.setPreset(p.id)}
+                      aria-pressed={selected}
+                      onClick={() => {
+                        cfg.setPreset(p.id);
+                        if (brandName === 'MiniSSO') {
+                          setOpen(false);
+                          trigger.current?.focus({ preventScroll: true });
+                        }
+                      }}
                     >
                       <div>
                         <div className="vefx-preset-name">{p.label}</div>

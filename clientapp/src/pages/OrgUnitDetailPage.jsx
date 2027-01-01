@@ -1,12 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
-  ArrowLeft, Building2, ChevronRight, Clock, FilePenLine, GitFork, Loader2,
+  ArrowLeft, Building2, ChevronDown, ChevronRight, Clock, FilePenLine, GitFork, Loader2,
   Network, Plus, RefreshCw, Save, Trash2, UserMinus, UserPlus, Users, X
 } from 'lucide-react'
 import { api } from '../api'
 import { Badge, Flash } from '../components/Ui'
 import { VinaAvatar, VinaImageUploader, useVinaI18n } from '../vinacore-ui/index.js'
+
+import './orgUnitWorkspace.css'
 
 const BRAND = '#04654c'
 const REL_FB = { PARENT_SUBSIDIARY: 'Công ty mẹ - con', DISTRIBUTOR: 'Đại lý phân phối', JOINT_VENTURE: 'Liên doanh' }
@@ -18,7 +20,17 @@ const ib = { display: 'inline-flex', alignItems: 'center', gap: 6 }
 
 export default function OrgUnitDetailPage({ authUser }) {
   const { id } = useParams()
+  const actor = authUser?.id || authUser?.email || ''
+  const roles = (authUser?.roles || []).join(':')
+  return <OrgUnitWorkspace key={JSON.stringify([id, actor, roles, authUser?.orgUnitId, authUser?.networkId, authUser?.tenant])} id={id} authUser={authUser} />
+}
+
+function OrgUnitWorkspace({ id, authUser }) {
   const navigate = useNavigate()
+  const active = useRef(false)
+  const generation = useRef(0)
+  const tabButtons = useRef({})
+  const [showBranches, setShowBranches] = useState(false)
   const { t } = useVinaI18n()
   const isAdmin = !!authUser?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
 
@@ -47,23 +59,31 @@ export default function OrgUnitDetailPage({ authUser }) {
   const changeLbl = (k) => tr(`org.change.${k}`, CHANGE_TYPE_FB[k] || k)
 
   const load = useCallback(async () => {
+    if (!active.current) return
+    const request = ++generation.current
     setLoading(true)
     try {
       const r = await api.orgDetail(id)
+      if (!active.current || request !== generation.current) return
+      if (String(r.data?.unit?.id || '').toLowerCase() !== id.toLowerCase()) throw new Error('Hồ sơ trả về không khớp với đơn vị đang mở.')
       setD(r.data)
       if (r.data?.unit?.name) document.title = `MiniSSO — ${r.data.unit.name}`
     } catch (e) {
+      if (!active.current || request !== generation.current) return
+      setD(null)
       setMsg({ ok: false, text: e.message || 'Không thể tải thông tin đơn vị tổ chức.' })
     } finally {
-      setLoading(false)
+      if (active.current && request === generation.current) setLoading(false)
     }
   }, [id])
 
   useEffect(() => {
+    active.current = true
     setEditInfo(null)
     setRf(null)
     setMsg(null)
     load()
+    return () => { active.current = false; ++generation.current }
   }, [load])
 
   useEffect(() => {
@@ -136,26 +156,17 @@ export default function OrgUnitDetailPage({ authUser }) {
     }
   }
 
-  if (loading && !d) {
+  if (!d?.unit) {
     return (
-      <div className="card" style={{ padding: 28, textAlign: 'center' }}>
-        <p className="muted" style={{ ...ib, justifyContent: 'center', margin: 0 }}>
-          <Loader2 size={18} className="spin" /> Đang tải hồ sơ tổ chức 360°…
-        </p>
-      </div>
+      <section className="org-workspace org-arrival" aria-busy={loading}>
+        <Link to="/org-chart" className="org-back"><ArrowLeft size={16} /> Sơ đồ tổ chức</Link>
+        {loading ? <div className="org-arrival-body" role="status"><span className="org-signal" aria-hidden="true"><GitFork size={28} /></span><div><h2>Đang mở hồ sơ đơn vị…</h2><p>Đang tải cơ cấu và thông tin tổ chức.</p></div></div>
+          : <div className="org-arrival-body"><div><h2>Không mở được hồ sơ đơn vị</h2><Flash msg={msg || { ok: false, text: 'Không tìm thấy đơn vị tổ chức.' }} /><button type="button" className="org-action" onClick={() => { setMsg(null); load() }}><RefreshCw size={15} /> Thử lại</button></div></div>}
+      </section>
     )
   }
 
-  const u = d?.unit
-  if (!u) {
-    return (
-      <div className="card">
-        <Flash msg={msg || { ok: false, text: 'Không tìm thấy đơn vị tổ chức.' }} />
-        <Link to="/org-chart" className="btn gray sm" style={ib}><ArrowLeft size={15} /> Quay lại sơ đồ tổ chức</Link>
-      </div>
-    )
-  }
-
+  const u = d.unit
   const startEdit = () => {
     setTab('info')
     setEditInfo({
@@ -182,120 +193,84 @@ export default function OrgUnitDetailPage({ authUser }) {
   const assignableUsers = allUsers.filter((usr) => !memberIds.has(usr.id))
 
   const tabs = [
-    ['info', '1. Pháp nhân, MST & Logo', Building2, null],
-    ['rel', '2. Đơn vị con & Quan hệ liên kết', GitFork, (d.children?.length || 0) + (d.relationships?.length || 0)],
-    ['staff', '3. Nhân sự thuộc đơn vị', Users, d.users?.length || 0],
-    ['hist', '4. Lịch sử biến động tổ chức', Clock, d.history?.length || 0]
+    ['info', 'Hồ sơ pháp nhân', Building2, null],
+    ['rel', 'Cơ cấu & liên kết', GitFork, d.children.length + d.relationships.length],
+    ['staff', 'Nhân sự', Users, d.users.length],
+    ['hist', 'Lịch sử', Clock, d.history.length]
   ]
+  const onTabKey = (e, index) => {
+    const next = { ArrowRight: (index + 1) % 4, ArrowLeft: (index + 3) % 4, Home: 0, End: 3 }[e.key]
+    if (next === undefined) return
+    e.preventDefault()
+    const key = tabs[next][0]
+    setTab(key)
+    tabButtons.current[key]?.focus()
+  }
+  const selected = tabs.findIndex(([key]) => key === tab)
 
   return (
-    <div className="ws-page" data-no-row-detail="true">
-      {/* Breadcrumb */}
-      <nav className="ws-breadcrumb" aria-label="Breadcrumb">
-        <Link to="/">MiniSSO</Link>
-        <ChevronRight size={14} />
-        <Link to="/org-chart">Sơ đồ Tổ chức & Đa Mạng lưới</Link>
-        {d.parent && (
-          <>
-            <ChevronRight size={14} />
-            <Link to={`/org-chart/units/${d.parent.id}`}>{d.parent.name}</Link>
-          </>
-        )}
-        <ChevronRight size={14} />
-        <span className="ws-bc-current">{u.name}</span>
-      </nav>
-
-      {/* Header */}
-      <div className="card ws-header-card">
-        <div className="ws-header-top">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0, flex: '1 1 320px' }}>
-            <Link to="/org-chart" className="btn gray sm" style={{ ...ib, flex: 'none' }}>
-              <ArrowLeft size={15} /> Quay lại sơ đồ
-            </Link>
-            <VinaAvatar src={u.logoUrl} name={u.name} size={46} shape="rounded" />
-            <div style={{ minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <h1 style={{ margin: 0, fontSize: 20 }}>{u.name}</h1>
-                <span className="pill mono">{u.code}</span>
-                <Badge
-                  text={lifeLbl(u.lifecycleState || 'Active')}
-                  css={u.lifecycleState === 'Dissolved' ? 'dark' : u.lifecycleState === 'Scheduled' ? 'warning' : 'success'}
-                />
-              </div>
-              <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
-                {u.orgType ? typeLbl(u.orgType) : 'Đơn vị tổ chức'}
-                {u.taxCode ? ` · MST: ${u.taxCode}` : ''}
-                {d.network ? ` · Mạng lưới: ${d.network.name}` : ''}
-              </div>
+    <div className="org-workspace ws-page" data-no-row-detail="true">
+      <header className="org-mast">
+        <nav className="org-crumb" aria-label="Đường dẫn tổ chức">
+          <Link to="/">MiniSSO</Link><ChevronRight size={13} aria-hidden="true" />
+          <Link to="/org-chart">Sơ đồ tổ chức</Link>
+        </nav>
+        <div className="org-mast-content">
+          <div className="org-identity">
+            <div className="org-meta"><Building2 size={15} aria-hidden="true" /><span>{u.orgType ? typeLbl(u.orgType) : 'Đơn vị tổ chức'}</span>{u.code && <code>{u.code}</code>}</div>
+            <h1>{u.name}</h1>
+            <div className="org-statusline">
+              <span className="org-status" data-state={u.lifecycleState || ''}>{u.lifecycleState ? lifeLbl(u.lifecycleState) : 'Chưa rõ trạng thái'}</span>
+              {d.network && <span>{d.network.name}</span>}
+              {u.orgLevel != null && <span>Cấp {u.orgLevel}</span>}
+            </div>
+            <div className="org-actions">
+              <button type="button" className="org-action" disabled={loading} onClick={() => { setMsg(null); load() }}>
+                <RefreshCw size={15} className={loading ? 'org-turn' : undefined} /> {loading ? 'Đang tải…' : 'Làm mới'}
+              </button>
+              {isAdmin && !editInfo && u.lifecycleState !== 'Dissolved' && (
+                <button type="button" className="org-action org-action-primary" onClick={startEdit}><FilePenLine size={15} /> Sửa hồ sơ</button>
+              )}
             </div>
           </div>
-
-          <div className="ws-actions">
-            <button type="button" className="btn gray sm" style={ib} onClick={load}>
-              <RefreshCw size={14} /> Làm mới
-            </button>
-            {isAdmin && !editInfo && u.lifecycleState !== 'Dissolved' && (
-              <button type="button" className="btn sm" style={{ ...ib, background: BRAND }} onClick={startEdit}>
-                <FilePenLine size={14} /> Sửa thông tin tổ chức
-              </button>
-            )}
-          </div>
+          <section className="org-lineage" aria-label="Vị trí trong cơ cấu">
+            <h2>Vị trí trong cơ cấu</h2>
+            <div className="org-track">
+              <div className="org-ancestor">
+                {d.parent ? <Link to={`/org-chart/units/${d.parent.id}`}><span>Cấp trên</span><strong>{d.parent.name}</strong></Link> : <span>{u.parentId ? 'Chưa có thông tin cấp trên' : 'Đơn vị gốc'}</span>}
+              </div>
+              <div className="org-here" aria-current="page"><span className="org-bead" aria-hidden="true" /><strong>{u.name}</strong></div>
+              <div className="org-branch-end">
+                {d.children.length ? <button type="button" className="org-branch-toggle" aria-controls="org-branches" aria-expanded={showBranches} onClick={() => setShowBranches((open) => !open)}>
+                  <GitFork size={15} /><span>{d.children.length} đơn vị trực thuộc</span><ChevronDown size={16} className="org-chevron" />
+                </button> : <span>Không có đơn vị trực thuộc</span>}
+              </div>
+            </div>
+            {d.children.length > 0 && <div id="org-branches" className="org-branches" hidden={!showBranches}>
+              {d.children.map((c) => <Link key={c.id} to={`/org-chart/units/${c.id}`}><span>{c.name}</span><ChevronRight size={14} /></Link>)}
+            </div>}
+          </section>
         </div>
-      </div>
-
+      </header>
       <Flash msg={msg} />
-
-      {/* 4 KPI cards */}
-      <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', marginBottom: 16 }}>
-        <div className="kpi">
-          <span className="kpi-ico"><Users size={18} /></span>
-          <div className="v">{d.users.length} / {u.seatCount}</div>
-          <div className="l">Định biên nhân sự</div>
-          <div className="s">{u.headName ? `Trưởng ĐV: ${u.headName}` : 'Chưa gán trưởng đơn vị'}</div>
+      <section className="org-desk" aria-label="Nội dung hồ sơ đơn vị">
+        <div className="org-sections" role="tablist" aria-label="Mục hồ sơ" style={{ '--org-section': selected }}>
+          {tabs.map(([k, label, Icon, count], index) => (
+            <button type="button" key={k} id={`org-tab-${k}`} ref={(el) => { tabButtons.current[k] = el }}
+              role="tab" aria-selected={tab === k} tabIndex={tab === k ? 0 : -1} aria-controls={`org-panel-${k}`}
+              onKeyDown={(e) => onTabKey(e, index)} onClick={() => setTab(k)}>
+              <Icon size={16} aria-hidden="true" /><span>{label}</span>{count !== null && <small>{count}</small>}
+            </button>
+          ))}
         </div>
-        <div className="kpi">
-          <span className="kpi-ico"><Building2 size={18} /></span>
-          <div className="v">{d.children.length}</div>
-          <div className="l">Đơn vị trực thuộc</div>
-          <div className="s">Cấp bậc tổ chức: Cấp {u.orgLevel}</div>
-        </div>
-        <div className="kpi">
-          <span className="kpi-ico"><GitFork size={18} /></span>
-          <div className="v">{d.relationships.length}</div>
-          <div className="l">Quan hệ liên kết</div>
-          <div className="s">{d.network ? `${d.network.name} (${d.network.code})` : 'Chưa thuộc mạng lưới'}</div>
-        </div>
-        <div className="kpi">
-          <span className="kpi-ico"><Clock size={18} /></span>
-          <div className="v">{d.history.length}</div>
-          <div className="l">Phiên bản lịch sử</div>
-          <div className="s">Hiệu lực từ {d10(u.effectiveDate)}</div>
-        </div>
-      </div>
-
-      {/* 4 Tabs */}
-      <div className="tabs" role="tablist" aria-label="Chi tiết tổ chức 360">
-        {tabs.map(([k, label, Icon, badge]) => (
-          <button
-            type="button"
-            key={k}
-            role="tab"
-            aria-selected={tab === k}
-            className={`tab-btn${tab === k ? ' active' : ''}`}
-            style={ib}
-            onClick={() => setTab(k)}
-          >
-            <Icon size={15} />
-            <span>{label}</span>
-            {badge !== null && <span className="pill" style={{ marginLeft: 2 }}>{badge}</span>}
-          </button>
-        ))}
-      </div>
+        {tabs.filter(([k]) => k !== tab).map(([k]) => <div key={k} id={`org-panel-${k}`} role="tabpanel" aria-labelledby={`org-tab-${k}`} hidden />)}
+        <div key={tab} className="org-panel" role="tabpanel" id={`org-panel-${tab}`} aria-labelledby={`org-tab-${tab}`} tabIndex={0}>
 
       {/* TAB 1: Pháp nhân, MST & Logo */}
       {tab === 'info' && (
-        <div className="card">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14, marginBottom: 16, paddingBottom: 14, borderBottom: '1px solid #e2e8f0' }}>
+        <div className="org-record">
+          <div className="org-record-head">
+            <div><h2>Hồ sơ pháp nhân</h2><p>Thông tin đăng ký, liên hệ và định biên của đơn vị.</p></div>
             <div>
               {isAdmin ? (
                 <VinaImageUploader
@@ -313,11 +288,6 @@ export default function OrgUnitDetailPage({ authUser }) {
                 <VinaAvatar src={u.logoUrl} name={u.name} size={64} shape="rounded" />
               )}
             </div>
-            {isAdmin && !editInfo && u.lifecycleState !== 'Dissolved' && (
-              <button type="button" className="btn sm" style={{ ...ib, background: BRAND }} onClick={startEdit}>
-                <FilePenLine size={15} /> Chỉnh sửa hồ sơ pháp nhân
-              </button>
-            )}
           </div>
 
           {editInfo ? (
@@ -382,7 +352,7 @@ export default function OrgUnitDetailPage({ authUser }) {
               </div>
             </form>
           ) : (
-            <dl className="detail-grid">
+            <dl className="org-register">
               <div><dt>Tên pháp nhân</dt><dd>{u.legalName || u.name}</dd></div>
               <div><dt>Loại hình tổ chức</dt><dd>{u.orgType ? typeLbl(u.orgType) : '—'}</dd></div>
               <div><dt>Mã số thuế (MST)</dt><dd className="mono">{u.taxCode || '—'}</dd></div>
@@ -399,13 +369,13 @@ export default function OrgUnitDetailPage({ authUser }) {
                     <Link to={`/org-chart/units/${d.parent.id}`} style={{ fontWeight: 700 }}>
                       {d.parent.name} ({d.parent.code})
                     </Link>
-                  ) : '— (đơn vị gốc)'}
+                  ) : u.parentId ? 'Chưa có thông tin cấp trên' : 'Đơn vị gốc'}
                 </dd>
               </div>
               <div><dt>Trưởng đơn vị</dt><dd>{u.headName || '—'}{u.headJobTitle ? ` · ${u.headJobTitle}` : ''}</dd></div>
               <div><dt>Mã trung tâm chi phí</dt><dd className="mono">{u.costCenterCode || '—'}</dd></div>
-              <div><dt>Định biên</dt><dd>{d.users.length} / {u.seatCount}</dd></div>
-              <div><dt>Trạng thái</dt><dd>{lifeLbl(u.lifecycleState || 'Active')}</dd></div>
+              <div><dt>Nhân sự hiển thị / định biên</dt><dd>{d.users.length} / {u.seatCount}</dd></div>
+              <div><dt>Trạng thái</dt><dd>{u.lifecycleState ? lifeLbl(u.lifecycleState) : 'Chưa rõ trạng thái'}</dd></div>
               <div><dt>Hiệu lực từ</dt><dd>{d10(u.effectiveDate)}</dd></div>
             </dl>
           )}
@@ -415,7 +385,7 @@ export default function OrgUnitDetailPage({ authUser }) {
       {/* TAB 2: Đơn vị con & Quan hệ liên kết */}
       {tab === 'rel' && (
         <>
-          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div className="org-sheet">
             <div style={{ padding: '14px 18px', borderBottom: '1px solid #e2e8f0' }}>
               <h2 style={{ margin: 0, ...ib }}><Building2 size={18} /> Công ty con / đơn vị trực thuộc ({d.children.length})</h2>
             </div>
@@ -434,7 +404,7 @@ export default function OrgUnitDetailPage({ authUser }) {
                         </Link>
                       </td>
                       <td className="mono">{c.taxCode || '—'}</td>
-                      <td><Badge text={lifeLbl(c.lifecycleState)} css={c.lifecycleState === 'Dissolved' ? 'dark' : 'success'} /></td>
+                      <td><Badge text={c.lifecycleState ? lifeLbl(c.lifecycleState) : 'Chưa rõ trạng thái'} css={c.lifecycleState === 'Active' ? 'success' : c.lifecycleState === 'Scheduled' ? 'warning' : 'dark'} /></td>
                       <td className="right"><Link to={`/org-chart/units/${c.id}`} className="btn gray sm">Mở hồ sơ</Link></td>
                     </tr>
                   ))}
@@ -446,7 +416,7 @@ export default function OrgUnitDetailPage({ authUser }) {
             </div>
           </div>
 
-          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div className="org-sheet">
             <div style={{ padding: '14px 18px', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
               <h2 style={{ margin: 0, ...ib }}><Network size={18} /> Quan hệ liên kết ({d.relationships.length})</h2>
               {isAdmin && (
@@ -569,7 +539,7 @@ export default function OrgUnitDetailPage({ authUser }) {
 
       {/* TAB 3: Nhân sự thuộc đơn vị (click jumps to /users/:id) */}
       {tab === 'staff' && (
-        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div className="org-sheet">
           <div style={{ padding: '14px 18px', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
             <div>
               <h2 style={{ margin: 0 }}>Nhân sự thuộc đơn vị ({d.users.length} / {u.seatCount})</h2>
@@ -637,7 +607,7 @@ export default function OrgUnitDetailPage({ authUser }) {
 
       {/* TAB 4: Lịch sử biến động tổ chức */}
       {tab === 'hist' && (
-        <div className="card">
+        <div className="org-record">
           <h2 style={{ marginTop: 0 }}>Lịch sử biến động tổ chức ({d.history.length} phiên bản)</h2>
           <ol className="oc-timeline">
             {d.history.map((h) => (
@@ -667,6 +637,8 @@ export default function OrgUnitDetailPage({ authUser }) {
           </ol>
         </div>
       )}
+        </div>
+      </section>
     </div>
   )
 }
