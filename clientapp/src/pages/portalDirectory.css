@@ -122,3 +122,18 @@ html:is([data-vm="off"],[data-vc-micro="off"],[data-vm-lite]) :is(.vp-overview,.
 html:is([data-vm="off"],[data-vc-micro="off"],[data-vm-lite]) :is(.vp-shell .vp-status .dot,.vp-shell .vp-card .open svg,.vp-switcher .vc-pop .vc-pop-app) { animation:none!important; transition:none!important; transform:none!important; }
 html:is([data-vm="off"],[data-vc-micro="off"],[data-vm-lite]) .vp-shell .vp-card::before { background:var(--vp-paper); transition:none; }
 html:is([data-vm="off"],[data-vc-micro="off"],[data-vm-lite]) .vp-shell .vp-tab::after { transition:none; }
+/* Directory search and result focus: only local catalog presentation, no provider action. */
+.vp-shell .vp-search{padding-inline-end:54px}
+.vp-shell .vp-clear-query{position:absolute;inset-inline-end:1px;top:50%;transform:translateY(-50%);width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;background:transparent;border-radius:7px;color:var(--vp-ink);cursor:pointer}
+@media(hover:hover) and (pointer:fine){.vp-shell .vp-clear-query:hover{background:#e1e9e3}}
+.vp-shell .vp-clear-query:focus-visible{outline-offset:-3px}
+.vp-result-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;padding-block:6px;border-bottom:1px solid var(--vp-hair)}
+.vp-result-bar p{margin:0;color:var(--vp-muted);font-size:.84rem;font-weight:650;line-height:1.4}
+.vp-result-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+.vp-result-actions .vp-btn{min-height:44px}
+.vp-shell #vp-results{scroll-margin-block-start:var(--vp-chrome-height,72px)}
+.vp-shell #vp-results:focus-visible{outline:2px solid #236e9b;outline-offset:-2px}
+@media(max-width:780px){.vp-result-bar{align-items:flex-start}.vp-result-actions{justify-content:flex-start}}
+@media(forced-colors:active){.vp-shell .vp-clear-query{border:1px solid ButtonText}}
+/* Keep native directory focus and clear controls visible below the measured sticky taskbar. */
+.vp-shell :is(.vp-search,.vp-clear-query,.vp-tab,.vp-result-actions .vp-btn){scroll-margin-block-start:var(--vp-chrome-height,72px)}

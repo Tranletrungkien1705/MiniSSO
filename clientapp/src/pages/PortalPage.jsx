@@ -4,7 +4,7 @@ import { PortalAppGlyph } from './PortalAppGlyph.jsx'
 import './portalDirectory.css'
 import { api, downloadExportFile } from '../api'
 import {
-  Network, Handshake, Activity, ShieldCheck, FileSpreadsheet, FileText, LogIn, ArrowUpRight, RefreshCw, Pencil, Search, Layers,
+  Network, Handshake, Activity, ShieldCheck, FileSpreadsheet, FileText, LogIn, ArrowUpRight, RefreshCw, Pencil, Search, X, Layers,
   LayoutGrid, ShoppingCart, Car, Warehouse, ReceiptText, HeartHandshake, ServerCog, Globe2, Boxes
 } from 'lucide-react'
 import {
@@ -64,8 +64,19 @@ function portalMotionAllowed() {
   return !document.hidden && root.dataset.vm !== 'off' && root.dataset.vcMicro !== 'off' && !root.hasAttribute('data-vm-lite') && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
+// Directory matching is a local presentation of the already returned public catalog.
+const foldPortalText = (value) => typeof value === 'string'
+  ? value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().trim()
+  : ''
+const portalSearchTerms = (query) => foldPortalText(query).split(/\s+/).filter(Boolean)
+function portalCatalogMatches(app, terms) {
+  const haystack = [app.name, app.description, app.url, app.catLabel, app.slug, app.cat, app.vercelUrl, app.renderUrl].map(foldPortalText).join(' ')
+  return terms.every((term) => haystack.includes(term))
+}
+
 export default function PortalPage({ authUser = null }) {
-  const { t } = useVinaI18n()
+  const { t, lang } = useVinaI18n()
+  const localText = (vi, en) => String(lang).toLowerCase().startsWith('vi') ? vi : en
   const [apps, setApps] = useState([])
   const [catalogState, setCatalogState] = useState('loading')
   const [catalogAttempt, retryCatalog] = useState(0)
@@ -86,6 +97,8 @@ export default function PortalPage({ authUser = null }) {
   const [exporting, setExporting] = useState('')
   const toastTimerRef = useRef(null)
   const listRef = useRef(null)
+  const searchRef = useRef(null)
+  const resultsRef = useRef(null)
   const overviewKey = overviewScopeKey(authUser)
 
   // The authenticated toolbar wraps on tablets/phones; hash and programmatic jumps share the real height.
@@ -166,13 +179,55 @@ export default function PortalPage({ authUser = null }) {
   )
 
   const filteredApps = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return apps.filter((a) => {
-      if (activeCat !== 'all' && a.cat !== activeCat) return false
-      if (!q) return true
-      return `${a.name} ${a.description} ${a.url} ${a.catLabel}`.toLowerCase().includes(q)
-    })
+    const terms = portalSearchTerms(query)
+    return apps.filter((a) => (activeCat === 'all' || a.cat === activeCat) && portalCatalogMatches(a, terms))
   }, [apps, activeCat, query])
+
+  const keepSearchControlVisible = (target) => {
+    requestAnimationFrame(() => {
+      if (!target.isConnected || document.activeElement !== target) return
+      // Cancel a pending smooth result scroll before placing native focus below the taskbar.
+      target.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' })
+      const chrome = target.closest('.minisso-shell')?.querySelector(':scope > .vsky-topbar')
+      const top = Math.max(0, chrome?.getBoundingClientRect().bottom ?? 0) + 8
+      const bottom = window.visualViewport?.height ?? window.innerHeight
+      const rect = target.getBoundingClientRect()
+      if (rect.top < top || rect.bottom > bottom - 8) {
+        target.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' })
+      }
+    })
+  }
+  const clearQuery = () => {
+    setQuery('')
+    const target = searchRef.current
+    if (!target) return
+    const alreadyFocused = document.activeElement === target
+    target.focus({ preventScroll: true })
+    if (alreadyFocused) keepSearchControlVisible(target)
+  }
+  const clearFilters = () => {
+    setActiveCat('all')
+    clearQuery()
+  }
+  const focusResults = () => {
+    const region = resultsRef.current
+    if (!region) return
+    const target = catalogState === 'ready'
+      ? region.querySelector('.vp-card .open[href]:not([aria-disabled="true"])') || region
+      : region
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ behavior: portalMotionAllowed() ? 'smooth' : 'auto', block: target === region ? 'start' : 'center', inline: 'nearest' })
+  }
+  const handleSearchKey = (event) => {
+    if (event.nativeEvent?.isComposing || event.keyCode === 229) return
+    if (event.key === 'Escape' && query) {
+      event.preventDefault()
+      clearQuery()
+    } else if (event.key === 'Enter') {
+      event.preventDefault()
+      focusResults()
+    }
+  }
 
   const readyCount = useMemo(
     () => apps.filter((a) => stateMap[a.id]?.status === 'ready').length,
@@ -422,15 +477,33 @@ export default function PortalPage({ authUser = null }) {
             <Search size={17} strokeWidth={1.85} aria-hidden="true" />
             <input
               className="vp-search"
+              ref={searchRef}
               value={query}
+              aria-controls="vp-results"
+              aria-describedby="vp-result-status"
               onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={handleSearchKey}
+              onFocus={(event) => keepSearchControlVisible(event.currentTarget)}
               placeholder={t('portal.search_ph', 'Tìm nhanh app, nghiệp vụ, URL...')}
               aria-label={t('portal.search_aria', 'Tìm kiếm ứng dụng')}
             />
+            {query && <button type="button" className="vp-clear-query" aria-label={localText('Xóa từ khóa', 'Clear search')} onFocus={(event) => keepSearchControlVisible(event.currentTarget)} onClick={clearQuery}><X size={18} aria-hidden="true" /></button>}
           </div>
         </div>
-
-        <section className="vp-grid">
+        <div className="vp-result-bar">
+          <p id="vp-result-status" role="status" aria-live="polite" aria-atomic="true">
+            {catalogState === 'ready'
+              ? localText(`${filteredApps.length} trong ${apps.length} ứng dụng`, `${filteredApps.length} of ${apps.length} apps`)
+              : catalogState === 'loading'
+                ? localText('Chưa có số lượng xác minh', 'Waiting for verified catalog')
+                : localText('Chưa xác minh được danh mục', 'Catalog not verified')}
+          </p>
+          <div className="vp-result-actions">
+            {catalogState === 'ready' && (query || activeCat !== 'all') && <button type="button" className="vp-btn vp-clear-filters" onClick={clearFilters}><X {...IC_SM} />{localText('Xóa bộ lọc', 'Clear filters')}</button>}
+            {catalogState === 'ready' && filteredApps.length > 0 && <button type="button" className="vp-btn vp-focus-results" onClick={focusResults}><ArrowUpRight {...IC_SM} />{localText('Đến kết quả', 'Go to results')}</button>}
+          </div>
+        </div>
+        <section className="vp-grid" id="vp-results" ref={resultsRef} tabIndex={-1} aria-labelledby="vp-result-status" aria-busy={catalogState === 'loading'}>
           {catalogState === 'loading' ? (
             <div className="vp-wait" role="status">{t('portal.catalog_loading', 'Đang tải danh mục ứng dụng…')}</div>
           ) : catalogState === 'error' ? (
@@ -441,7 +514,7 @@ export default function PortalPage({ authUser = null }) {
           ) : filteredApps.length === 0 ? (
             <div className="vp-empty">
               <Search size={22} strokeWidth={1.85} aria-hidden="true" />
-              {t('portal.no_match', 'Không tìm thấy ứng dụng phù hợp.')}
+              {apps.length === 0 ? t('portal.catalog_empty', localText('Danh mục chưa có ứng dụng.', 'The catalog is empty.')) : t('portal.no_match', 'Không tìm thấy ứng dụng phù hợp.')}
             </div>
           ) : (
             filteredApps.map((a) => {
