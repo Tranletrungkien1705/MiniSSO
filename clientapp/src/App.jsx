@@ -1,10 +1,10 @@
 import SsoLoadingStage from './components/SsoLoadingStage.jsx'
 import { useSsoChrome } from './components/useSsoChrome.js'
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   Network, ShieldCheck, Compass, Users, ScrollText, LockKeyhole, KeyRound,
-  EyeOff, Puzzle, Globe2, ReceiptText, LineChart, LogOut, ShieldAlert
+  EyeOff, Puzzle, Globe2, ReceiptText, LineChart, LogOut, ShieldAlert, Copy, RefreshCw
 } from 'lucide-react'
 import { api, authApi, consentApi, downloadExportFile } from './api'
 import { TwoTierConsentBox } from './components/ConsentBox'
@@ -562,55 +562,160 @@ function Dashboard({ authState, onExport, exporting }) {
   )
 }
 
+const OIDC_REFERENCE_PATHS = Object.freeze({
+  issuer: '/', discovery: '/.well-known/openid-configuration', jwks: '/.well-known/jwks.json',
+  authorize: '/oauth/authorize', token: '/oauth/token', userinfo: '/oauth/userinfo',
+  revoke: '/oauth/revoke', logout: '/oauth/logout'
+})
+
+// Reference values are addresses returned by the native API, not a connectivity or authority proof.
+function oidcReferenceUrls(data) {
+  const valid = (value, path, origin) => {
+    if (typeof value !== 'string' || !value || value.length > 2048 || !/^https?:\/\//i.test(value) || /[\s\u0000-\u001f\u007f\\?#]/.test(value)) return null
+    try {
+      const literal = value.match(/^https?:\/\/([^\/]+)(\/.*)?$/i)
+      if (!literal || /[@%]/.test(literal[1]) || (literal[2] || '/') !== path) return null
+      const u = new URL(value)
+      if (!['http:', 'https:'].includes(u.protocol) || !u.hostname || u.username || u.password || u.pathname !== path || (origin && u.origin !== origin)) return null
+      return { value, origin: u.origin }
+    } catch {
+      return null
+    }
+  }
+  const values = Object.fromEntries(Object.keys(OIDC_REFERENCE_PATHS).map((key) => [key, null]))
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return values
+  const issuer = valid(data.issuer, OIDC_REFERENCE_PATHS.issuer)
+  if (!issuer) return values
+  values.issuer = issuer.value
+  for (const [key, path] of Object.entries(OIDC_REFERENCE_PATHS)) {
+    if (key === 'issuer') continue
+    const source = key === 'revoke' ? data.revocation_endpoint || data.revoke : key === 'logout' ? data.end_session_endpoint || data.logout : data[key]
+    values[key] = valid(source, path, issuer.origin)?.value ?? null
+  }
+  return values
+}
+
 function OidcPage() {
-  const { t } = useVinaI18n()
-  const [o, setO] = useState(null)
-  const [err, setErr] = useState('')
+  const { t, lang } = useVinaI18n()
+  const local = (vi, en) => lang === 'en' ? en : vi
+  const [attempt, setAttempt] = useState(0)
+  const [request, setRequest] = useState({ attempt: 0, phase: 'pending' })
+  const [copyState, setCopyState] = useState(null)
+  const active = useRef(null)
 
   useEffect(() => {
-    api.oidc().then((r) => setO(r.data)).catch((e) => setErr(e.message))
-  }, [])
+    const controller = new AbortController()
+    const owner = { copying: false }
+    active.current = owner
+    setRequest({ attempt, phase: 'pending', owner })
+    setCopyState(null)
+    api.oidc({ method: 'GET', cache: 'no-store', redirect: 'error', signal: controller.signal, _vcRefreshRetried: true })
+      .then((r) => {
+        if (active.current !== owner || controller.signal.aborted) return
+        setRequest({ attempt, phase: 'ready', owner, urls: oidcReferenceUrls(r.data) })
+      })
+      .catch((e) => {
+        if (active.current !== owner || controller.signal.aborted) return
+        const status = Number.isInteger(e?.status) && e.status >= 400 && e.status <= 599 ? e.status : null
+        setRequest({ attempt, phase: 'error', owner, status })
+      })
+    return () => {
+      controller.abort()
+      if (active.current === owner) active.current = null
+    }
+  }, [attempt])
 
-  if (err) return <Flash msg={{ ok: false, text: err }} />
-  if (!o) return <SsoLoadingStage scene="workspace" label={t('common.loading', 'Đang tải…')} />
-
+  const view = request.attempt === attempt ? request : { phase: 'pending' }
+  const ready = view.phase === 'ready'
+  const urls = ready ? view.urls : null
+  const count = ready ? Object.values(urls).filter(Boolean).length : null
+  const currentCopy = copyState?.owner === view.owner ? copyState : null
+  const retry = () => {
+    if (view.phase === 'pending' || active.current !== view.owner) return
+    active.current = null
+    setCopyState(null)
+    setAttempt((n) => n + 1)
+  }
+  const copyAddress = async (key) => {
+    const owner = view.owner
+    const value = urls?.[key]
+    if (!ready || !owner || active.current !== owner || owner.copying || !value || !Object.hasOwn(OIDC_REFERENCE_PATHS, key)) return
+    owner.copying = true
+    setCopyState({ owner, key, phase: 'copying' })
+    let phase = 'failed'
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
+      await navigator.clipboard.writeText(value)
+      phase = 'copied'
+    } catch {
+      // Never read the clipboard or expose a raw exception. The user can select the URL manually.
+    } finally {
+      if (active.current === owner) {
+        owner.copying = false
+        setCopyState({ owner, key, phase })
+      }
+    }
+  }
   const rows = [
-    [t('oidc.issuer', 'Địa chỉ hệ thống'), o.issuer, Globe2],
-    [t('oidc.discovery', 'Tài liệu kết nối (Discovery)'), o.discovery, Compass],
-    [t('oidc.jwks', 'Khóa xác thực công khai (JWKS)'), o.jwks, KeyRound],
-    [t('oidc.authorize', 'Địa chỉ cấp quyền'), o.authorize, ShieldCheck],
-    [t('oidc.token', 'Địa chỉ cấp phiên'), o.token, LockKeyhole],
-    [t('oidc.userinfo', 'Thông tin người dùng'), o.userinfo, Users],
-    [t('oidc.revoke', 'Thu hồi quyền'), o.revocation_endpoint || o.revoke, ShieldAlert],
-    [t('oidc.logout', 'Đăng xuất tập trung'), o.end_session_endpoint || o.logout, LogOut]
+    ['issuer', t('oidc.issuer', 'Địa chỉ hệ thống'), Globe2],
+    ['discovery', t('oidc.discovery', 'Tài liệu kết nối (Discovery)'), Compass],
+    ['jwks', t('oidc.jwks', 'Khóa xác thực công khai (JWKS)'), KeyRound],
+    ['authorize', t('oidc.authorize', 'Địa chỉ cấp quyền'), ShieldCheck],
+    ['token', t('oidc.token', 'Địa chỉ cấp phiên'), LockKeyhole],
+    ['userinfo', t('oidc.userinfo', 'Thông tin người dùng'), Users],
+    ['revoke', t('oidc.revoke', 'Thu hồi quyền'), ShieldAlert],
+    ['logout', t('oidc.logout', 'Đăng xuất tập trung'), LogOut]
   ]
+  const copyLabel = currentCopy && rows.find(([key]) => key === currentCopy.key)?.[1]
 
   return (
-    <>
-      <h1><LineChart {...IC} style={{ verticalAlign: '-4px', marginRight: 8 }} />{t('oidc.title', 'Báo cáo & Giám sát kết nối')}</h1>
-      <p className="muted">{t('oidc.subtitle', 'Các ứng dụng trong hệ sinh thái kết nối an toàn qua các địa chỉ sau:')}</p>
-      <div className="card" style={{ padding: 0 }}>
-        <div className="table-wrap">
-          <table>
-            <tbody>
-              {rows.map(([k, v, RowIcon], i) => (
-                <tr key={i}>
-                  <td className="muted" style={{ width: 240, fontWeight: 600 }}><RowIcon size={16} strokeWidth={1.85} aria-hidden="true" style={{ verticalAlign: '-3px', marginRight: 8 }} />{k}</td>
-                  <td className="mono" style={{ wordBreak: 'break-all' }}>{v}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <section className="sso-oidc" aria-labelledby="oidc-reference-title" aria-busy={view.phase === 'pending'}>
+      <header className="sso-oidc-head">
+        <div>
+          <div className="sso-oidc-kicker"><Compass {...IC} /> OIDC · PKCE S256</div>
+          <h1 id="oidc-reference-title">{local('Địa chỉ kết nối OIDC', 'OIDC connection reference')}</h1>
+          <p>{local('Tra cứu và sao chép địa chỉ do MiniSSO trả về. Màn hình không gọi các địa chỉ bên dưới hoặc kiểm tra phiên.', 'Review and copy addresses returned by MiniSSO. This screen never calls these endpoints or tests a session.')}</p>
         </div>
-      </div>
-      <div className="card">
-        <h2>{t('oidc.flow_title', 'Luồng kết nối khuyến nghị')}</h2>
-        <pre className="mono" style={{ background: '#f8fafc', padding: 12, borderRadius: 8, overflow: 'auto', margin: 0 }}>{`GET ${o.authorize}?response_type=code&client_id=<CLIENT_ID>&redirect_uri=<REDIRECT_URI>&scope=openid%20profile%20email&state=<STATE>&code_challenge=<S256_CHALLENGE>&code_challenge_method=S256
+        <button type="button" className="sso-oidc-action" disabled={view.phase === 'pending'} onClick={retry}><RefreshCw {...IC} />{local('Làm mới', 'Refresh')}</button>
+      </header>
 
-POST ${o.token}
-grant_type=authorization_code&client_id=<CLIENT_ID>&code=<CODE>&redirect_uri=<REDIRECT_URI>&code_verifier=<VERIFIER>`}</pre>
-      </div>
-    </>
+      {view.phase === 'pending' ? (
+        <div className="sso-oidc-state"><SsoLoadingStage scene="workspace" label={local('Đang tải địa chỉ kết nối…', 'Loading connection addresses…')} /></div>
+      ) : view.phase === 'error' ? (
+        <div className="sso-oidc-state" role="alert"><ShieldAlert {...IC} /><div><strong>{local('Chưa tải được địa chỉ kết nối', 'Connection addresses unavailable')}{view.status ? ' (HTTP '+view.status+')' : ''}</strong><p>{local('Chưa có dữ liệu hiện hành. Dùng Làm mới để thử lại.', 'No current response. Use Refresh to retry.')}</p></div></div>
+      ) : (
+        <>
+          <div className="sso-oidc-summary" role="status">
+            <strong>{local(count+'/8 địa chỉ hợp lệ trong phản hồi', count+'/8 valid addresses in response')}</strong>
+            <span>{local('Chưa kiểm tra kết nối thực tế.', 'Live connectivity not tested.')}</span>
+          </div>
+          {count < 8 && <p className="sso-oidc-warning" role="alert">{local('Một số địa chỉ không đúng định dạng hoặc khác hệ thống trả về. Không hiển thị hay sao chép giá trị đó.', 'Some addresses are invalid or belong to another origin. Those values are not displayed or copied.')}</p>}
+          <dl className="sso-oidc-endpoints">
+            {rows.map(([key, label, RowIcon]) => {
+              const value = urls[key]
+              const selected = currentCopy?.key === key && currentCopy.phase === 'copied'
+              return <div className="sso-oidc-row" data-endpoint={key} key={key}>
+                <dt><RowIcon {...IC} /><span>{label}</span></dt>
+                <dd><code className="sso-oidc-url">{value || local('Chưa có địa chỉ hợp lệ', 'No valid address')}</code>
+                  <button type="button" className="sso-oidc-action sso-oidc-copy" disabled={!value} aria-disabled={!!(currentCopy?.phase === 'copying')} aria-label={local('Sao chép '+label, 'Copy '+label)} onClick={() => copyAddress(key)}><Copy {...IC} />{selected ? local('Đã chép', 'Copied') : local('Sao chép', 'Copy')}</button>
+                </dd>
+              </div>
+            })}
+          </dl>
+          <p className="sso-oidc-feedback" role="status" aria-live="polite" aria-atomic="true">
+            {currentCopy?.phase === 'copied' ? local('Đã sao chép '+copyLabel+'.', copyLabel+' copied.') : currentCopy?.phase === 'failed' ? local('Không sao chép được. Bạn có thể chọn địa chỉ và sao chép thủ công.', 'Copy unavailable. Select the address and copy manually.') : currentCopy?.phase === 'copying' ? local('Đang sao chép…', 'Copying…') : local('Chọn Sao chép để lấy đúng địa chỉ trả về.', 'Choose Copy to use the returned address.')}
+          </p>
+          <section className="sso-oidc-flow" aria-labelledby="oidc-flow-title">
+            <h2 id="oidc-flow-title">{t('oidc.flow_title', 'Luồng kết nối khuyến nghị')}</h2>
+            <p>{local('Ví dụ với giá trị giữ chỗ; không có mã hoặc khóa thật.', 'Example with placeholders; no real code or key.')}</p>
+            {urls.authorize && urls.token ? <pre className="mono">{`GET ${urls.authorize}?response_type=code&client_id=<CLIENT_ID>&redirect_uri=<REDIRECT_URI>&scope=openid%20profile%20email&state=<STATE>&code_challenge=<S256_CHALLENGE>&code_challenge_method=S256
+
+POST ${urls.token}
+grant_type=authorization_code&client_id=<CLIENT_ID>&code=<CODE>&redirect_uri=<REDIRECT_URI>&code_verifier=<VERIFIER>`}</pre> : <p className="sso-oidc-warning">{local('Chưa đủ địa chỉ cấp quyền và cấp phiên để hiển thị ví dụ.', 'Valid authorize and token addresses are required to display the example.')}</p>}
+          </section>
+        </>
+      )}
+    </section>
   )
 }
 

@@ -136,7 +136,7 @@ export const api = {
   saveRbacMatrix: (grants) => req('/api/rbac/matrix', { method: 'POST', body: { grants } }),
   assignOrgUsers: (id, b) => req(`${base}/org-units/${id}/users`, { method: 'PUT', body: b }),
 
-  oidc: () => req(`${base}/oidc-info`),
+  oidc: (options) => req(`${base}/oidc-info`, options),
 
   portalApps: (scope) => req(`${base}/portal/apps${qs({ scope })}`),
   updatePortalApp: (id, b) => req(`${base}/portal/apps/${id}`, { method: 'PUT', body: b }),
