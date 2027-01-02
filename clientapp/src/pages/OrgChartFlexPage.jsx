@@ -18,6 +18,7 @@ const ORG_TYPE_FB = { TapDoan: 'Tập đoàn / Công ty mẹ', CongTyCon: 'Công
 const CHANGE_TYPE_FB = { ESTABLISH: 'Thành lập', RENAME: 'Đổi tên', REPARENT: 'Đổi cấp trên', CHANGE_HEAD: 'Đổi trưởng đơn vị', UPDATE_INFO: 'Cập nhật thông tin', MERGE: 'Sáp nhập', DISSOLVE: 'Giải thể' }
 const EMPTY = { code: '', name: '', shortName: '', legalName: '', orgType: 'CongTyCon', networkId: '', taxCode: '', address: '', phone: '', email: '', website: '', representativeName: '', parentId: '', classification: 'STANDARD', seatCount: 0, headName: '', headJobTitle: '', headState: 'Vacant', costCenterCode: '', effectiveDate: today(), decisionNo: '', reason: '' }
 const EMPTY_NET = { code: '', name: '', description: '' }
+const ORG_COMPACT_FILTER_QUERY = '(max-width: 900px)'
 
 /** t() có thay thế biến {name}. */
 function useTt() {
@@ -218,7 +219,7 @@ function useOrgChartFeedback() {
     }
     function move(event) {
       if (!enabled() || event.pointerType === 'touch') { clear(); return }
-      const next = event.target.closest?.('.oc-toolbar button,.oc-net-tab,.oc-view-btn,.oc-tree-item,.oc-dots,.oc-presence')
+      const next = event.target.closest?.('.oc-toolbar button,.oc-net-tab,.oc-view-btn,.oc-tree-item,.oc-dots,.oc-presence,.oc-jump-chart,.oc-filter-toggle')
       if (!next || !root.contains(next) || next.disabled) { clear(); return }
       if (target !== next) { clear(); target = next }
       x = event.clientX; y = event.clientY
@@ -250,6 +251,8 @@ export default function OrgChartFlexPage({ authUser }) {
 }
 function OrgChartWorkspace({ authUser }) {
   const tt = useTt()
+  const { lang } = useVinaI18n()
+  const localText = (vi, en) => String(lang).toLowerCase().startsWith('vi') ? vi : en
   const workspaceRef = useOrgChartFeedback()
   const navigate = useNavigate()
   const isAdmin = !!authUser?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
@@ -262,7 +265,9 @@ function OrgChartWorkspace({ authUser }) {
   const [catalog, setCatalog] = useState({ networks: { phase: 'loading' }, units: { phase: 'loading' } })
   const [msg, setMsg] = useState(null)
   const [zoom, setZoom] = useState(100)
-  const [leftOpen, setLeftOpen] = useState(true)
+  const [compactFilters, setCompactFilters] = useState(() => typeof window !== 'undefined' && window.matchMedia?.(ORG_COMPACT_FILTER_QUERY).matches === true)
+  const [leftPreference, setLeftOpen] = useState(null)
+  const leftOpen = leftPreference ?? !compactFilters
   const [search, setSearch] = useState('')
   const [hl, setHl] = useState(null)
   const [menuId, setMenuId] = useState(null)
@@ -278,6 +283,7 @@ function OrgChartWorkspace({ authUser }) {
   currentParams.current = params
   const formOwner = useRef(null), networkOwner = useRef(null), dissolveOwner = useRef(null), usersOwner = useRef(null), writeLock = useRef(false), draftSequence = useRef(0)
   const lifetime = useRef(false), chartRef = useRef(null), catalogRef = useRef(null), historyRef = useRef(null), timerRef = useRef(null), canvasRef = useRef(null)
+  const filterPanelRef = useRef(null)
   const form = formDraft?.value ?? null, netForm = networkDraft?.value ?? null, dissolve = dissolveDraft?.value ?? null, usersFor = usersDraft?.value ?? null
   const formToken = formDraft?.token ?? null, networkToken = networkDraft?.token ?? null, dissolveToken = dissolveDraft?.token ?? null, usersToken = usersDraft?.token ?? null
   const setForm = bindDraft(formOwner, formToken, params, currentParams, lifetime, draftSequence, setFormState)
@@ -299,6 +305,22 @@ function OrgChartWorkspace({ authUser }) {
   useEffect(() => {
     lifetime.current = true
     return () => { lifetime.current = false; clearTimeout(timerRef.current); chartRef.current?.controller.abort(); catalogRef.current?.abort(); historyRef.current?.abort() }
+  }, [])
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const media = window.matchMedia(ORG_COMPACT_FILTER_QUERY)
+    const sync = () => {
+      // Resize must not hide the field the user is currently editing.
+      if (media.matches && filterPanelRef.current?.contains(document.activeElement)) setLeftOpen(v => v ?? true)
+      setCompactFilters(media.matches)
+    }
+    sync()
+    if (media.addEventListener) media.addEventListener('change', sync)
+    else media.addListener?.(sync)
+    return () => {
+      if (media.removeEventListener) media.removeEventListener('change', sync)
+      else media.removeListener?.(sync)
+    }
   }, [])
 
   const typeLbl = (k) => tt(`org.type.${k}`, ORG_TYPE_FB[k] || k)
@@ -368,6 +390,15 @@ function OrgChartWorkspace({ authUser }) {
     const root = document.documentElement
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches || root.dataset.vm === 'off' || root.dataset.vcMicro === 'off' || root.hasAttribute('data-vm-lite')
     canvas.scrollTo({ left: Math.max(0, canvas.scrollLeft + inner.left - outer.left - (canvas.clientWidth - inner.width) / 2), top: Math.max(0, canvas.scrollTop + inner.top - outer.top - (canvas.clientHeight - inner.height) / 2), behavior: still ? 'auto' : 'smooth' })
+  }
+
+  const goToChart = () => {
+    const canvas = canvasRef.current
+    if (!canvas?.isConnected) return
+    const root = document.documentElement
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches || root.dataset.vm === 'off' || root.dataset.vcMicro === 'off' || root.hasAttribute('data-vm-lite')
+    canvas.focus({ preventScroll: true })
+    canvas.scrollIntoView({ block: 'center', inline: 'nearest', behavior: still ? 'auto' : 'smooth' })
   }
 
   const run = async (fn, okText) => {
@@ -476,6 +507,7 @@ function OrgChartWorkspace({ authUser }) {
           <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
             {tt('org.subtitle', 'Quản lý đa mạng lưới tổ chức, phân tách Pháp nhân với Khối / Phòng ban nội bộ & lịch sử cơ cấu.')}
           </div>
+          {compactFilters && <button type="button" className="btn ghost sm oc-jump-chart" aria-controls="oc-chart-canvas" onClick={goToChart}><Network size={18} aria-hidden="true" />{tt('org.jump_chart', localText('Đến sơ đồ', 'Go to chart'))}</button>}
         </div>
         <div className="oc-toolbar">
           {isAdmin && <button type="button" className="btn ghost sm" style={btnIcon} onClick={() => setNetForm({ ...EMPTY_NET })}><Globe2 size={16} aria-hidden="true" />{tt('org.add_network', 'Thêm Mạng lưới')}</button>}
@@ -577,11 +609,24 @@ function OrgChartWorkspace({ authUser }) {
       </div>}
       <Flash msg={msg} />
       <div className={`oc-layout${leftOpen ? '' : ' left-closed'}`}>
-        <aside className="oc-left card">
-          <div className="row" style={{ alignItems: 'center' }}>
-            <strong style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 8 }}><SlidersHorizontal size={18} aria-hidden="true" />{tt('org.filters', 'Bộ lọc')}</strong>
-            <button type="button" className="btn gray sm" style={{ flex: 'none' }} onClick={() => setLeftOpen(false)} aria-label={tt('org.collapse', 'Thu gọn')}><ChevronLeft size={18} /></button>
+        {compactFilters && <div className="oc-filter-dock">
+          <button type="button" className="btn gray sm oc-filter-toggle" aria-expanded={leftOpen} aria-controls="oc-filter-panel" onClick={() => setLeftOpen(!leftOpen)}>
+            <SlidersHorizontal size={18} aria-hidden="true" />{tt('org.filters', 'Bộ lọc')}<ChevronRight size={18} className="oc-filter-caret" aria-hidden="true" />
+          </button>
+          <div className="oc-filter-summary" role="group" aria-label={localText('Bộ lọc đang chọn', 'Selected filters')}>
+            <time dateTime={asOf}>{asOf}</time>
+            <span>{selectedNetworkId ? (activeNetwork?.name ?? localText('Mạng lưới đã chọn', 'Selected network')) : localText('Tất cả mạng lưới', 'All networks')}</span>
+            <span>{showDepartments ? localText('Có phòng ban', 'Departments included') : localText('Chỉ pháp nhân', 'Legal entities only')}</span>
+            <span>{planned ? localText('Có kế hoạch', 'Planned included') : localText('Ẩn kế hoạch', 'Planned hidden')}</span>
+            <span>{dissolvedOn ? localText('Có đơn vị giải thể', 'Dissolved included') : localText('Ẩn đơn vị giải thể', 'Dissolved hidden')}</span>
+            {search.trim() && <span>{localText('Có lọc tên/mã', 'Name/code filter active')}</span>}
           </div>
+        </div>}
+        <aside className="oc-left card" id="oc-filter-panel" ref={filterPanelRef}>
+          {!compactFilters && <div className="row" style={{ alignItems: 'center' }}>
+            <strong style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 8 }}><SlidersHorizontal size={18} aria-hidden="true" />{tt('org.filters', 'Bộ lọc')}</strong>
+            <button type="button" className="btn gray sm" style={{ flex: 'none' }} onClick={() => setLeftOpen(false)} aria-expanded={true} aria-controls="oc-filter-panel" aria-label={tt('org.collapse', 'Thu gọn')}><ChevronLeft size={18} /></button>
+          </div>}
           <label>{tt('org.f.network', 'Mạng lưới tổ chức')}</label>
           <select value={selectedNetworkId} onChange={(e) => setSelectedNetworkIdState(e.target.value)} aria-label="Lọc theo mạng lưới">
             <option value="">Tất cả Mạng lưới ({networkCount})</option>
@@ -620,8 +665,8 @@ function OrgChartWorkspace({ authUser }) {
           </div>
         </aside>
         <section className="oc-right card" aria-busy={chartView.phase === 'loading'}>
-          {!leftOpen && <button type="button" className="btn gray sm" style={btnIcon} onClick={() => setLeftOpen(true)}><ChevronRight size={18} aria-hidden="true" />{tt('org.filters', 'Bộ lọc')}</button>}
-          <div className="oc-canvas" ref={canvasRef} tabIndex={0} role="region" aria-label={tt('org.title', 'Sơ đồ tổ chức')}>
+          {!compactFilters && !leftOpen && <button type="button" className="btn gray sm" style={btnIcon} aria-expanded={false} aria-controls="oc-filter-panel" onClick={() => setLeftOpen(true)}><ChevronRight size={18} aria-hidden="true" />{tt('org.filters', 'Bộ lọc')}</button>}
+          <div className="oc-canvas" id="oc-chart-canvas" ref={canvasRef} tabIndex={0} role="region" aria-label={tt('org.title', 'Sơ đồ tổ chức')}>
           {chartView.phase === 'loading' ? <SsoLoadingStage scene="workspace" label={tt('org.loading_chart', 'Đang tải sơ đồ...')} />
           : chartView.phase === 'error' ? <div className="oc-read-error" role="alert"><strong>{chartView.status === 401 ? tt('org.session_required', 'Phiên xem sơ đồ không còn hiệu lực.') : tt('org.chart_unavailable', 'Chưa xác minh được sơ đồ theo bộ lọc này.')}</strong><button type="button" className="btn gray sm" onClick={load}>{tt('portal.catalog_retry', 'Thử lại')}</button></div>
           : roots.length === 0 ? <div className="oc-empty-chart" role="status">{tt('org.no_units_at', 'Không có đơn vị nào tại ngày {date}.', { date: asOf })}</div>
