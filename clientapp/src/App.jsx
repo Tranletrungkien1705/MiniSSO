@@ -254,18 +254,18 @@ function AdminGate({ user, onLogout }) {
     return <Navigate to={`/login?returnUrl=${encodeURIComponent(pathname || '/')}`} replace />
   }
   return (
-    <div className="card" style={{ maxWidth: 540, margin: '40px auto', textAlign: 'center' }}>
-      <h2>{t('gate.title', 'Tài khoản Chuẩn (Không phải Quản trị Admin)')}</h2>
+    <section className="card sso-admin-gate" aria-labelledby="sso-admin-gate-title">
+      <h2 id="sso-admin-gate-title">{t('gate.title', 'Tài khoản Chuẩn (Không phải Quản trị Admin)')}</h2>
       <p className="muted">
         {t('gate.account', 'Tài khoản')} <strong>{user.email}</strong> {t('gate.desc', 'có thể quản lý Quyền riêng tư NĐ 13/2023, bảo mật 2 lớp, phiên thiết bị, khóa truy cập cá nhân hoặc mở Cổng Ứng dụng.')}
       </p>
-      <div className="row" style={{ justifyContent: 'center', marginTop: 16 }}>
-        <Link className="btn" to="/privacy-consent"><EyeOff size={16} strokeWidth={1.85} aria-hidden="true" />{t('gate.privacy', 'Trung tâm Quyền riêng tư')}</Link>
-        <Link className="btn sky" to="/identity-hub"><KeyRound size={16} strokeWidth={1.85} aria-hidden="true" />{t('gate.identity', 'Bảo mật 2 lớp & Khóa truy cập')}</Link>
-        <Link className="btn ghost" to="/portal"><Puzzle size={16} strokeWidth={1.85} aria-hidden="true" />{t('menu.portal', 'Cổng Ứng dụng')}</Link>
-        <button type="button" className="btn gray" onClick={onLogout}><LogOut size={16} strokeWidth={1.85} aria-hidden="true" />{t('common.logout', 'Đăng xuất')}</button>
+      <div className="sso-admin-gate-actions">
+        <Link className="btn" to="/privacy-consent"><EyeOff size={16} strokeWidth={1.85} aria-hidden="true" /><span>{t('gate.privacy', 'Trung tâm Quyền riêng tư')}</span></Link>
+        <Link className="btn sky" to="/identity-hub"><KeyRound size={16} strokeWidth={1.85} aria-hidden="true" /><span>{t('gate.identity', 'Bảo mật 2 lớp & Khóa truy cập')}</span></Link>
+        <Link className="btn ghost" to="/portal"><Puzzle size={16} strokeWidth={1.85} aria-hidden="true" /><span>{t('menu.portal', 'Cổng Ứng dụng')}</span></Link>
+        <button type="button" className="btn gray" onClick={onLogout}><LogOut size={16} strokeWidth={1.85} aria-hidden="true" /><span>{t('common.logout', 'Đăng xuất')}</span></button>
       </div>
-    </div>
+    </section>
   )
 }
 
