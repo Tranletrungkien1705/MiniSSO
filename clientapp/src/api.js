@@ -35,7 +35,7 @@ function qs(params) {
 }
 
 export const authApi = {
-  me: () => req('/api/auth/me'),
+  me: (options) => req('/api/auth/me', options),
   login: (b) => req('/api/auth/login', { method: 'POST', body: b }),
   mfaVerify: (b) => req('/api/auth/mfa-verify', { method: 'POST', body: b }),
   register: (b) => req('/api/auth/register', { method: 'POST', body: b }),

@@ -97,8 +97,8 @@ function FirstLoginConsentBanner({ user, onConfirmed }) {
   )
 }
 
-function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
-  const { t, config } = useVinaI18n()
+function AdminLayout({ authState, onLogout, onConsentConfirmed, onRetrySession, exportErr }) {
+  const { t, config, lang } = useVinaI18n()
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
 
@@ -160,7 +160,28 @@ function AdminLayout({ authState, onLogout, onConsentConfirmed, exportErr }) {
 
   // Direct full-page login redirect when unauthenticated (NEVER show navigation/menu or login popup)
   if (authState.loading) {
-    return <SsoLoadingStage full label={t('common.checking_session', 'Đang kiểm tra phiên đăng nhập tập trung...')} />
+    const label = authState.phase === 'slow'
+      ? (lang === 'en' ? 'The system is taking longer to respond. Your session has not been verified yet.' : 'Hệ thống đang phản hồi chậm. Chưa xác minh được phiên đăng nhập…')
+      : t('common.checking_session', 'Đang kiểm tra phiên đăng nhập tập trung...')
+    return <SsoLoadingStage full label={label} />
+  }
+  if (authState.phase === 'unavailable') {
+    const timeout = authState.reason === 'timeout'
+    const title = lang === 'en' ? 'Your session could not be verified' : 'Chưa xác minh được phiên đăng nhập'
+    const detail = timeout
+      ? (lang === 'en' ? 'The 70-second wait ended without a verified response. Your session has not been confirmed.' : 'Đã chờ phản hồi 70 giây nhưng chưa xác minh được phiên đăng nhập.')
+      : (lang === 'en' ? 'The session check did not return a valid response. No protected data is shown.' : 'Kiểm tra phiên chưa trả về trạng thái hợp lệ. Chưa hiển thị dữ liệu được bảo vệ.')
+    return <section className="sso-session-unavailable" aria-labelledby="sso-session-unavailable-title">
+      <div className="sso-session-panel">
+        <div className="sso-session-mark" aria-hidden="true"><ShieldAlert size={36} strokeWidth={1.6} /></div>
+        <div role="status" aria-live="polite" aria-atomic="true">
+          <div className="sso-session-brand">MiniSSO</div>
+          <h1 id="sso-session-unavailable-title">{title}</h1>
+          <p>{detail}{authState.httpStatus ? ' (HTTP '+authState.httpStatus+')' : ''}</p>
+        </div>
+        <button type="button" className="sso-session-retry" onClick={onRetrySession}><RefreshCw {...IC} />{lang === 'en' ? 'Try again' : 'Thử lại'}</button>
+      </div>
+    </section>
   }
   if (!authState.user) {
     return <Navigate to={`/login?returnUrl=${encodeURIComponent(pathname + search)}`} replace />
@@ -727,23 +748,75 @@ export default function App() {
   )
 }
 
+const SESSION_CHECK_TIMING = Object.freeze({ slowMs: 8000, timeoutMs: 70000 })
+
+function sessionChecking(phase = 'checking') {
+  return { loading: true, phase, user: null, edgeBrokerUrl: '' }
+}
+function sessionSignedOut(edgeBrokerUrl = '') {
+  return { loading: false, phase: 'signed-out', user: null, edgeBrokerUrl }
+}
+function sessionUnavailable(reason, httpStatus = null) {
+  return { loading: false, phase: 'unavailable', reason, httpStatus, user: null, edgeBrokerUrl: '' }
+}
+function classifySessionResponse(data) {
+  if (data?.authenticated === false) return sessionSignedOut(typeof data.edgeBrokerUrl === 'string' ? data.edgeBrokerUrl : '')
+  if (data?.authenticated !== true) return sessionUnavailable('malformed')
+  const user = data.user
+  const guid = (value) => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value) && value !== '00000000-0000-0000-0000-000000000000'
+  if (!user || typeof user !== 'object' || Array.isArray(user) || !guid(user.id) || typeof user.email !== 'string' || !user.email.trim() || !Array.isArray(user.roles) || !user.roles.every((role) => typeof role === 'string') || (user.sessionId != null && !guid(user.sessionId))) return sessionUnavailable('malformed')
+  // Preserve the native identity, role list, tenant, consent and pending-access fields without inference.
+  return { loading: false, phase: 'ready', user, edgeBrokerUrl: typeof data.edgeBrokerUrl === 'string' ? data.edgeBrokerUrl : '' }
+}
+function classifySessionFailure(error) {
+  if (error?.status === 401) return sessionSignedOut()
+  const status = Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599 ? error.status : null
+  return sessionUnavailable(status ? 'http' : 'transport', status)
+}
+
 function AppInner() {
   const { t } = useVinaI18n()
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const [authState, setAuthState] = useState({ loading: true, user: null, edgeBrokerUrl: '' })
+  const [authState, setAuthState] = useState(() => sessionChecking())
+  const sessionCheck = useRef(null)
   const [exporting, setExporting] = useState('')
   const [exportErr, setExportErr] = useState('')
 
-  const refreshMe = useCallback(() => {
-    authApi.me()
-      .then((r) => setAuthState({
-        loading: false,
-        user: r.data?.authenticated ? r.data.user : null,
-        edgeBrokerUrl: r.data?.edgeBrokerUrl || ''
-      }))
-      .catch(() => setAuthState({ loading: false, user: null, edgeBrokerUrl: '' }))
+  const cancelSessionCheck = useCallback(() => {
+    const current = sessionCheck.current
+    if (!current) return
+    sessionCheck.current = null
+    clearTimeout(current.slowTimer)
+    clearTimeout(current.timeoutTimer)
+    current.controller.abort()
   }, [])
+  const refreshMe = useCallback(() => {
+    cancelSessionCheck()
+    const controller = new AbortController()
+    const current = { controller }
+    sessionCheck.current = current
+    setAuthState(sessionChecking())
+    const finish = (next, abort = false) => {
+      if (sessionCheck.current !== current) return
+      sessionCheck.current = null
+      clearTimeout(current.slowTimer)
+      clearTimeout(current.timeoutTimer)
+      if (abort) controller.abort()
+      setAuthState(next)
+    }
+    current.slowTimer = setTimeout(() => {
+      if (sessionCheck.current === current) setAuthState(sessionChecking('slow'))
+    }, SESSION_CHECK_TIMING.slowMs)
+    current.timeoutTimer = setTimeout(() => {
+      finish(sessionUnavailable('timeout'), true)
+    }, SESSION_CHECK_TIMING.timeoutMs)
+    authApi.me({ method: 'GET', cache: 'no-store', redirect: 'error', signal: controller.signal, _vcRefreshRetried: true })
+      .then((r) => finish(classifySessionResponse(r.data)))
+      .catch((e) => {
+        if (!controller.signal.aborted) finish(classifySessionFailure(e))
+      })
+  }, [cancelSessionCheck])
 
   useEffect(() => {
     if (window.location.hash && window.location.hash.startsWith('#/')) {
@@ -753,7 +826,8 @@ function AppInner() {
 
   useEffect(() => {
     refreshMe()
-  }, [])
+    return cancelSessionCheck
+  }, [refreshMe, cancelSessionCheck])
 
   // Auto-sync existing MiniSSO browser sessions to Cloudflare Edge SSO Broker once per sessionId
   useEffect(() => {
@@ -794,11 +868,11 @@ function AppInner() {
   return (
     <>
       <Routes>
-        <Route path="/login" element={<LoginPage authState={authState} onLoggedIn={(u) => { setAuthState((s) => ({ ...s, loading: false, user: u })); refreshMe() }} />} />
+        <Route path="/login" element={<LoginPage authState={authState} onLoggedIn={(u) => { setAuthState((s) => ({ ...s, loading: false, phase: 'ready', user: u })); refreshMe() }} />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/oauth/consent" element={<ConsentPage />} />
         <Route path="/customer" element={<CustomerPortalPage authUser={authState.user} />} />
-        <Route path="/" element={<AdminLayout authState={authState} exportErr={exportErr} onLogout={() => setAuthState({ loading: false, user: null })} onConsentConfirmed={refreshMe} />}>
+        <Route path="/" element={<AdminLayout authState={authState} exportErr={exportErr} onLogout={() => { cancelSessionCheck(); setAuthState(sessionSignedOut()) }} onConsentConfirmed={refreshMe} onRetrySession={refreshMe} />}>
           <Route index element={<Dashboard authState={authState} onExport={(t) => triggerExport(t, 'sso', 'minisso-tong-quan-idp')} exporting={exporting} />} />
           <Route path="users" element={<UsersPage key={usersScopeKey(authState.user) || 'unknown-user-actor'} actorScope={usersScopeKey(authState.user)} actorId={authState.user?.id} actorCanManage={isAdminUser} currentUserEmail={authState.user?.email} onExport={(t) => triggerExport(t, 'users', 'minisso-nguoi-dung')} exporting={exporting} />} />
           <Route path="users/new" element={<UserDetailPage mode="create" currentUserEmail={authState.user?.email} />} />
@@ -821,7 +895,7 @@ function AppInner() {
           <Route path="identity-hub" element={<PrivacyConsentPage authUser={authState.user} initialTab="mfa" onConsentUpdated={refreshMe} />} />
         </Route>
       </Routes>
-      {!['/login', '/register', '/oauth/consent', '/customer'].includes(pathname) && !authState.user?.pendingAccess && <VinaCopilotDrawer
+      {!['/login', '/register', '/oauth/consent', '/customer'].includes(pathname) && !authState.loading && authState.phase === 'ready' && !!authState.user && !authState.user.pendingAccess && <VinaCopilotDrawer
         key={authState.user?.id || authState.user?.email || 'guest'}
         botName="SsoAdminCopilot"
         ssoLoginUrl="/login"
