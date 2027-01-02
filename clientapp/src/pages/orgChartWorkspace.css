@@ -1,0 +1,50 @@
+/* MiniSSO organization chart: local hierarchy workspace; native shell and business actions are unchanged. */
+.oc-workspace{--oc-work-ink:#173b37;--oc-work-line:#bdcfca;--oc-work-surface:#f3f8f6;--oc-work-focus:#176b5a;color:var(--ink)}
+.oc-workspace>.row{gap:12px!important;align-items:center!important;}
+.oc-workspace .oc-toolbar{gap:6px;align-items:center}
+.oc-workspace .oc-summary{border:1px solid var(--oc-work-line);border-radius:12px;padding:6px 10px;background:var(--oc-work-surface);gap:6px}
+.oc-workspace .oc-stat-pill{min-height:34px;box-shadow:none;max-width:100%;overflow-wrap:anywhere}
+.oc-workspace .oc-net-bar{border:1px solid var(--oc-work-line);border-radius:12px;background:var(--surface,#fff);overflow:hidden}
+.oc-workspace .oc-net-tabs{min-width:0}
+.oc-workspace .oc-net-tab,.oc-workspace .oc-view-btn,.oc-workspace .oc-toolbar button,.oc-workspace .oc-tree-item,.oc-workspace .oc-right>button,.oc-workspace .oc-left button,.oc-workspace .oc-catalog-state button,.oc-workspace .oc-read-error button{min-height:44px;min-width:44px}
+.oc-workspace .oc-layout{gap:0;border:1px solid var(--oc-work-line);border-radius:14px;overflow:hidden;background:var(--surface,#fff);align-items:stretch}
+.oc-workspace .oc-layout>.oc-left,.oc-workspace .oc-layout>.oc-right{border:0;border-radius:0;box-shadow:none;margin:0;min-width:0}
+.oc-workspace .oc-layout>.oc-left{border-inline-end:1px solid var(--oc-work-line);background:var(--oc-work-surface)}
+.oc-workspace .oc-left input:not([type=checkbox]):not([type=range]),.oc-workspace .oc-left select{min-height:44px;max-width:100%;width:100%;box-sizing:border-box}
+.oc-workspace .oc-left .oc-check{min-height:44px;margin-block:4px;cursor:pointer}
+.oc-workspace .oc-tree-item{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.oc-workspace .oc-tree-item.on{color:var(--oc-work-ink);box-shadow:inset 3px 0 var(--oc-work-focus);font-weight:650}
+.oc-workspace .oc-right{display:flex;flex-direction:column;gap:8px;padding:10px}
+.oc-workspace .oc-canvas{box-sizing:border-box;min-block-size:clamp(300px,44vh,440px);max-block-size:clamp(360px,68vh,780px);max-inline-size:100%;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:16px 12px 26px;background:radial-gradient(circle at 1px 1px,#d9e4df 1px,transparent 1px) 0 0/18px 18px #f7faf8;border-radius:10px;position:relative}
+.oc-workspace .oc-canvas>.sso-wait,.oc-workspace .oc-read-error,.oc-workspace .oc-empty-chart{min-block-size:clamp(236px,36vh,366px);display:grid;place-content:center;justify-items:center;text-align:center;gap:10px;color:var(--ink);padding:12px}
+.oc-workspace .oc-read-error{color:#763a29}
+.oc-workspace .oc-catalog-state{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-height:44px;margin-block:5px;color:var(--muted)}
+.oc-workspace .oc-zoom{transform:scale(var(--oc-zoom,1));transform-origin:top left;min-width:100%}
+@supports (zoom:1){.oc-workspace .oc-zoom{zoom:var(--oc-zoom,1);transform:none}}
+.oc-workspace .oc-card{box-shadow:0 1px 4px #173b3712!important;border-color:#afc6bf;border-top-color:#427d68}
+.oc-workspace .oc-card.hl{outline:2px solid var(--oc-work-focus);outline-offset:2px;background:#f4fbf7}
+.oc-workspace .oc-children:not(.root)>.oc-child::before{border-color:#729e92}
+.oc-workspace .oc-children:not(.root)>.oc-child::after{content:"";position:absolute;top:-14px;left:-9px;right:-9px;border-top:1px solid #729e92;pointer-events:none}
+.oc-workspace .oc-children:not(.root)>.oc-child:first-child::after{left:50%}
+.oc-workspace .oc-children:not(.root)>.oc-child:last-child::after{right:50%}
+.oc-workspace .oc-children:not(.root)>.oc-child:only-child::after{display:none}
+.oc-workspace .oc-dots{min-height:44px;min-width:44px;display:grid;place-items:center;border-radius:6px}
+.oc-workspace .oc-menu{top:44px}
+.oc-workspace .oc-menu button{min-height:44px}
+.oc-workspace .oc-presence{min-height:44px}
+.oc-workspace .oc-name{min-height:24px;padding-block:4px}
+.oc-workspace :where(button,a,input,select,[tabindex]):focus-visible{outline:2px solid var(--oc-work-focus);outline-offset:2px}
+.oc-workspace button:disabled{cursor:not-allowed}
+@media(max-width:900px){.oc-workspace .oc-layout{grid-template-columns:minmax(0,1fr)}.oc-workspace .oc-layout>.oc-left{border-inline-end:0;border-block-end:1px solid var(--oc-work-line)}.oc-workspace .oc-toolbar{justify-content:flex-start}.oc-workspace .oc-tree{max-height:210px}.oc-workspace .oc-canvas{min-block-size:330px;max-block-size:55vh}}
+@media(max-width:440px){.oc-workspace .oc-toolbar button{flex:0 0 auto}.oc-workspace .oc-layout>.oc-left,.oc-workspace .oc-layout>.oc-right{padding:8px}.oc-workspace .oc-canvas{padding-inline:9px}}
+@media(prefers-reduced-motion:reduce){.oc-workspace .oc-canvas{scroll-behavior:auto}}
+@media print{.oc-workspace .oc-canvas{max-block-size:none;overflow:visible;background:white}.oc-workspace .oc-layout{overflow:visible}}
+/* Light follows the pointer only on real local controls; no layout animation or touch interception. */
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+  html:not([data-vm="off"]):not([data-vc-micro="off"]):not([data-vm-lite]) .oc-workspace :is(.oc-toolbar button,.oc-net-tab,.oc-view-btn,.oc-tree-item,.oc-dots,.oc-presence):not(:disabled):hover {
+    background-image:radial-gradient(ellipse 98px 46px at var(--oc-px,50%) var(--oc-py,50%),rgba(99,171,150,.22),rgba(99,171,150,.06) 70%,transparent);
+  }
+  html:not([data-vm="off"]):not([data-vc-micro="off"]):not([data-vm-lite]) .oc-workspace :is(.oc-toolbar button,.oc-net-tab,.oc-view-btn,.oc-tree-item,.oc-dots,.oc-presence) {
+    transition:box-shadow .14s ease,border-color .14s ease,background-color .14s ease;
+  }
+}

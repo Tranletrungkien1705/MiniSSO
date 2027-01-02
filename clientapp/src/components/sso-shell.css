@@ -124,6 +124,37 @@ html body .minisso-shell .vsky-topbar .vefx-trigger-btn .vefx-dot-live {
     max-width: none;
   }
 }
+@media (min-width: 761px) and (max-width: 1024px) {
+  /* VinaSky collapses navigation at 1024px. Keep the identity group at its
+     natural width; let the existing action group wrap only when it cannot fit. */
+  html body .minisso-shell > .vsky-topbar {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 2px;
+    padding-block: 4px 5px;
+  }
+  html body .minisso-shell .vsky-topbar-left {
+    flex: 1 0 auto;
+    min-height: 44px;
+    height: auto;
+    max-width: 100%;
+    overflow: visible;
+  }
+  html body .minisso-shell .vsky-topbar-right {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+    overflow: visible;
+    justify-content: flex-start;
+  }
+  html body .minisso-shell .vsky-topbar :is(button, a, select):not(.vsky-dd-item) {
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+  html body .minisso-shell .vsky-topbar :is(button, select):not(.vsky-dd-item) { min-width: 44px; }
+  html body .minisso-shell .vsky-topbar .vefx-trigger-btn { width: 44px; flex-basis: 44px; }
+}
 @media (prefers-reduced-motion: reduce) {
   html body .minisso-shell .vsky-topbar :is(button, a, select) { transition: none; animation: none; }
 }

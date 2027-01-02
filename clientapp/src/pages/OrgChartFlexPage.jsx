@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Building2, ChevronLeft, ChevronRight, Copy, Eye, FilePenLine, Globe2, History, Layers, Loader2, MoreVertical, Minus, Network, Plus, Printer, RotateCcw, Save, Search, SlidersHorizontal, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react'
 import { api } from '../api'
 import { Flash, Modal } from '../components/Ui'
+import SsoLoadingStage from '../components/SsoLoadingStage.jsx'
+import './orgChartWorkspace.css'
 import { VinaAvatar, VinaImageUploader, useVinaI18n } from '../vinacore-ui/index.js'
 
 const ICON = { size: 18, strokeWidth: 2 }
@@ -128,61 +130,223 @@ function Drawer({ title, onClose, children }) {
 
 const btnIcon = { display: 'inline-flex', alignItems: 'center', gap: 6 }
 
+const EMPTY_CHART = { units: [], unassigned: [] }
+// A draft owns one opening, not merely the query. Captured events and deferred
+// completions may never edit or close a later draft, even in the same view.
+const draftOwned = (owner, token, params) => !!token && owner.current === token && token.params === params
+function bindDraft(owner, token, params, currentParams, lifetime, sequence, setState) {
+  return (next) => {
+    if (!lifetime.current || owner.current !== token) return
+    if (typeof next === 'function') {
+      if (!token) return
+      setState((previous) => lifetime.current && owner.current === token && previous?.token === token && previous.value != null ? { token, value: next(previous.value) } : previous)
+    } else if (next == null) {
+      owner.current = null
+      setState(null)
+    } else if (currentParams.current === params) {
+      const opening = { params, id: ++sequence.current }
+      owner.current = opening
+      setState({ token: opening, value: next })
+    }
+  }
+}
+const bindDraftValue = (owner, token, params, currentParams, lifetime, apply) => (next) => {
+  if (lifetime.current && currentParams.current === params && owner.current === token) apply(next)
+}
+const EMPTY_SUMMARY = { networkCount: '—', legalOrgCount: '—', departmentCount: '—', visibleUnitCount: '—', assignedUserCount: '—' }
+const validId = (v) => typeof v === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v) && v !== '00000000-0000-0000-0000-000000000000'
+const count = (v) => Number.isSafeInteger(v) && v >= 0
+const text = (v) => typeof v === 'string'
+const sameId = (a, b) => a == null && b == null || validId(a) && validId(b) && a.toLowerCase() === b.toLowerCase()
+const unique = (rows) => new Set(rows.map((r) => r.id.toLowerCase())).size === rows.length
+const readOptions = (signal) => ({ method: 'GET', cache: 'no-store', redirect: 'error', signal, _vcRefreshRetried: true })
+function orgActorKey(user) {
+  if (!validId(user?.id) || !text(user.email) || !user.email.trim() || (user.sessionId != null && !validId(user.sessionId))) return null
+  const roles = Array.isArray(user.roles) ? [...new Set(user.roles.filter(text).map((r) => r.trim()).filter(Boolean))].sort() : []
+  return JSON.stringify([user.id.toLowerCase(), user.tenant ?? null, user.sessionId?.toLowerCase() ?? null, roles, user.email, !!user.pendingAccess])
+}
+function validUnit(u) {
+  return !!u && validId(u.id) && text(u.name) && text(u.code) && text(u.classification) && text(u.lifecycleState) && count(u.orgLevel) && count(u.seatCount) &&
+    (u.parentId == null || validId(u.parentId)) && (u.networkId == null || validId(u.networkId))
+}
+function validPerson(u) { return !!u && validId(u.id) && text(u.fullName) && text(u.email) }
+function validHistory(rows, unitId) { return validId(unitId) && Array.isArray(rows) && rows.every((h) => h && validId(h.id) && sameId(h.orgUnitId, unitId) && count(h.versionNo) && text(h.changeType) && text(h.effectiveDate) && (h.expireDate == null || text(h.expireDate)) && (h.diffSummary == null || text(h.diffSummary))) && unique(rows) }
+function validCatalog(rows, kind) {
+  return Array.isArray(rows) && rows.every((u) => kind === 'networks'
+    ? !!u && validId(u.id) && text(u.name) && text(u.code) && [u.orgCount, u.legalOrgCount, u.departmentCount].every(count)
+    : validUnit(u)) && unique(rows)
+}
+function validChart(d, p) {
+  if (!d || d.asOfDate !== p.asOfDate || !sameId(d.networkId, p.networkId ?? null) || d.includeDepartments !== p.includeDepartments ||
+      !Array.isArray(d.units) || !Array.isArray(d.unassigned) || !d.summary ||
+      !Object.keys(EMPTY_SUMMARY).every((k) => count(d.summary[k]))) return false
+  if (!d.units.every((u) => validUnit(u) && count(u.versionNo) && typeof u.isDepartment === 'boolean' && Array.isArray(u.members) &&
+    u.members.every(validPerson) && unique(u.members) && (p.includeDepartments || !u.isDepartment) &&
+    (p.includePlanned || u.classification !== 'FTE_PLAN') && (p.includeDissolved || u.lifecycleState !== 'Dissolved') &&
+    (!p.networkId || sameId(u.networkId, p.networkId))) || !unique(d.units) || !d.unassigned.every(validPerson) || !unique(d.unassigned)) return false
+  const memberIds = d.units.flatMap((u) => u.members.map((m) => m.id.toLowerCase()))
+  const assigned = new Set(memberIds)
+  if (assigned.size !== memberIds.length || d.unassigned.some((u) => assigned.has(u.id.toLowerCase()))) return false
+  if (d.summary.visibleUnitCount !== d.units.length ||
+      d.summary.legalOrgCount !== d.units.filter((u) => !u.isDepartment).length ||
+      (p.includeDepartments && d.summary.departmentCount !== d.units.filter((u) => u.isDepartment).length) ||
+      d.summary.assignedUserCount !== assigned.size) return false
+  const byId = new Map(d.units.map((u) => [u.id.toLowerCase(), u]))
+  for (const u of d.units) {
+    const seen = new Set([u.id.toLowerCase()])
+    let parent = u.parentId?.toLowerCase()
+    while (parent && byId.has(parent)) { if (seen.has(parent)) return false; seen.add(parent); parent = byId.get(parent).parentId?.toLowerCase() }
+  }
+  return true
+}
+function readError(e) { return { phase: 'error', status: Number.isInteger(e?.status) ? e.status : null } }
+function useOrgChartFeedback() {
+  const ref = useRef(null)
+  useEffect(() => {
+    const root = ref.current
+    if (!root) return
+    const media = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)')
+    const html = document.documentElement
+    const enabled = () => media.matches && !document.hidden && html.dataset.vm !== 'off' && html.dataset.vcMicro !== 'off' && !html.hasAttribute('data-vm-lite')
+    let frame = 0, target = null, x = 0, y = 0
+    const clear = () => {
+      if (frame) cancelAnimationFrame(frame)
+      frame = 0
+      target?.style.removeProperty('--oc-px')
+      target?.style.removeProperty('--oc-py')
+      target = null
+    }
+    function move(event) {
+      if (!enabled() || event.pointerType === 'touch') { clear(); return }
+      const next = event.target.closest?.('.oc-toolbar button,.oc-net-tab,.oc-view-btn,.oc-tree-item,.oc-dots,.oc-presence')
+      if (!next || !root.contains(next) || next.disabled) { clear(); return }
+      if (target !== next) { clear(); target = next }
+      x = event.clientX; y = event.clientY
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        if (!enabled() || !target?.isConnected) { clear(); return }
+        const box = target.getBoundingClientRect()
+        target.style.setProperty('--oc-px', (x - box.left) + 'px')
+        target.style.setProperty('--oc-py', (y - box.top) + 'px')
+      })
+    }
+    const policy = new MutationObserver(clear)
+    policy.observe(html, { attributes: true, attributeFilter: ['data-vm', 'data-vc-micro', 'data-vm-lite'] })
+    root.addEventListener('pointermove', move, { passive: true })
+    root.addEventListener('pointerleave', clear)
+    document.addEventListener('visibilitychange', clear)
+    if (media.addEventListener) media.addEventListener('change', clear)
+    else media.addListener?.(clear)
+    return () => { policy.disconnect(); root.removeEventListener('pointermove', move); root.removeEventListener('pointerleave', clear); document.removeEventListener('visibilitychange', clear); if (media.removeEventListener) media.removeEventListener('change', clear); else media.removeListener?.(clear); clear() }
+  }, [])
+  return ref
+}
 export default function OrgChartFlexPage({ authUser }) {
   const tt = useTt()
+  const actor = orgActorKey(authUser)
+  if (!actor) return <section className="oc-workspace oc-page"><div className="oc-read-error" role="alert">{tt('org.unknown_actor', 'Không xác định được phiên xem sơ đồ tổ chức.')}</div></section>
+  return <OrgChartWorkspace key={actor} authUser={authUser} />
+}
+function OrgChartWorkspace({ authUser }) {
+  const tt = useTt()
+  const workspaceRef = useOrgChartFeedback()
   const navigate = useNavigate()
   const isAdmin = !!authUser?.roles?.some((r) => r === 'Admin' || r === 'SuperAdmin')
   const [asOf, setAsOf] = useState(today())
   const [planned, setPlanned] = useState(true)
   const [dissolvedOn, setDissolvedOn] = useState(true)
-  const [selectedNetworkId, setSelectedNetworkId] = useState('')
+  const [selectedNetworkId, setSelectedNetworkIdState] = useState('')
   const [showDepartments, setShowDepartments] = useState(false)
-  const [data, setData] = useState({ units: [], unassigned: [], summary: { networkCount: 0, legalOrgCount: 0, departmentCount: 0, visibleUnitCount: 0, assignedUserCount: 0 } })
-  const [allUnits, setAllUnits] = useState([])
+  const [chartRequest, setChartRequest] = useState({ phase: 'loading' })
+  const [catalog, setCatalog] = useState({ networks: { phase: 'loading' }, units: { phase: 'loading' } })
   const [msg, setMsg] = useState(null)
-  const [loading, setLoading] = useState(false)
   const [zoom, setZoom] = useState(100)
   const [leftOpen, setLeftOpen] = useState(true)
   const [search, setSearch] = useState('')
   const [hl, setHl] = useState(null)
   const [menuId, setMenuId] = useState(null)
-  const [form, setForm] = useState(null)       // { mode: 'add'|'edit', unit }
-  const [netForm, setNetForm] = useState(null)
-  const [dissolve, setDissolve] = useState(null)
-  const [hist, setHist] = useState(null)       // { unit, rows }
-  const [usersFor, setUsersFor] = useState(null)
-  const [pick, setPick] = useState('')
+  const [formDraft, setFormState] = useState(null)       // { mode: 'add'|'edit', unit }
+  const [networkDraft, setNetFormState] = useState(null)
+  const [dissolveDraft, setDissolveState] = useState(null)
+  const [historyRequest, setHist] = useState(null)       // { unit, rows, params }
+  const [usersDraft, setUsersForState] = useState(null)
+  const [pick, setPickState] = useState('')
   const [busy, setBusy] = useState(false)
-  const [networks, setNetworks] = useState([])
+  const params = useMemo(() => ({ asOfDate: asOf, includePlanned: planned, includeDissolved: dissolvedOn, networkId: selectedNetworkId || undefined, includeDepartments: showDepartments }), [asOf, planned, dissolvedOn, selectedNetworkId, showDepartments])
+  const currentParams = useRef(params)
+  currentParams.current = params
+  const formOwner = useRef(null), networkOwner = useRef(null), dissolveOwner = useRef(null), usersOwner = useRef(null), writeLock = useRef(false), draftSequence = useRef(0)
+  const lifetime = useRef(false), chartRef = useRef(null), catalogRef = useRef(null), historyRef = useRef(null), timerRef = useRef(null), canvasRef = useRef(null)
+  const form = formDraft?.value ?? null, netForm = networkDraft?.value ?? null, dissolve = dissolveDraft?.value ?? null, usersFor = usersDraft?.value ?? null
+  const formToken = formDraft?.token ?? null, networkToken = networkDraft?.token ?? null, dissolveToken = dissolveDraft?.token ?? null, usersToken = usersDraft?.token ?? null
+  const setForm = bindDraft(formOwner, formToken, params, currentParams, lifetime, draftSequence, setFormState)
+  const setNetForm = bindDraft(networkOwner, networkToken, params, currentParams, lifetime, draftSequence, setNetFormState)
+  const setDissolve = bindDraft(dissolveOwner, dissolveToken, params, currentParams, lifetime, draftSequence, setDissolveState)
+  const setUsersFor = bindDraft(usersOwner, usersToken, params, currentParams, lifetime, draftSequence, setUsersForState)
+  // Native submit continuations keep their original bodies, but cannot clear
+  // a later drawer's selection or switch the filter for a detached network draft.
+  const setPick = bindDraftValue(usersOwner, usersToken, params, currentParams, lifetime, setPickState)
+  const setSelectedNetworkId = bindDraftValue(networkOwner, networkToken, params, currentParams, lifetime, setSelectedNetworkIdState)
+  const chartView = chartRequest.params === params && chartRequest.request === chartRef.current ? chartRequest : { phase: 'loading' }
+  const chartReady = chartView.phase === 'ready'
+  const data = chartReady ? chartView.data : EMPTY_CHART
+  const catalogCurrent = catalog.controller === catalogRef.current
+  const networks = catalogCurrent && catalog.networks.phase === 'ready' ? catalog.networks.data : []
+  const allUnits = catalogCurrent && catalog.units.phase === 'ready' ? catalog.units.data : []
+  const catalogReady = catalogCurrent && catalog.networks.phase === 'ready' && catalog.units.phase === 'ready'
+  const hist = historyRequest?.params === params && chartReady ? historyRequest : null
+  useEffect(() => {
+    lifetime.current = true
+    return () => { lifetime.current = false; clearTimeout(timerRef.current); chartRef.current?.controller.abort(); catalogRef.current?.abort(); historyRef.current?.abort() }
+  }, [])
 
   const typeLbl = (k) => tt(`org.type.${k}`, ORG_TYPE_FB[k] || k)
   const headLbl = (k) => tt(`org.head_state.${k}`, HEAD_STATE_FB[k] || k)
   const changeLbl = (k) => tt(`org.change.${k}`, CHANGE_TYPE_FB[k] || k)
 
   const loadNetworksAndAllUnits = useCallback(() => {
-    api.networks().then((r) => setNetworks(r.data || [])).catch(() => {})
-    api.orgUnits().then((r) => setAllUnits(r.data || [])).catch(() => {})
+    if (!lifetime.current) return
+    catalogRef.current?.abort()
+    const controller = new AbortController()
+    catalogRef.current = controller
+    setCatalog({ controller, networks: { phase: 'loading' }, units: { phase: 'loading' } })
+    const publish = (kind, next) => {
+      if (lifetime.current && catalogRef.current === controller && !controller.signal.aborted) setCatalog((previous) => ({ ...previous, [kind]: next }))
+    }
+    const read = (kind, request) => request.then((r) => publish(kind, validCatalog(r?.data, kind) ? { phase: 'ready', data: r.data } : { phase: 'error' }))
+      .catch((e) => publish(kind, readError(e)))
+    read('networks', api.networks(readOptions(controller.signal)))
+    read('units', api.orgUnits(undefined, readOptions(controller.signal)))
   }, [])
-
-  useEffect(() => {
-    loadNetworksAndAllUnits()
-  }, [loadNetworksAndAllUnits])
+  useEffect(() => { loadNetworksAndAllUnits() }, [loadNetworksAndAllUnits])
 
   const load = useCallback(async () => {
-    setLoading(true)
+    if (!lifetime.current) return
+    clearTimeout(timerRef.current)
+    chartRef.current?.controller.abort()
+    historyRef.current?.abort()
+    setHist(null)
+    setMenuId(null)
+    const p = currentParams.current, controller = new AbortController(), request = { params: p, controller }
+    chartRef.current = request
+    const publish = (next) => {
+      if (lifetime.current && chartRef.current === request && currentParams.current === p && !controller.signal.aborted) setChartRequest({ params: p, request, ...next })
+    }
+    setChartRequest({ params: p, request, phase: 'loading' })
     try {
-      const { data: d } = await api.orgChart({
-        asOfDate: asOf,
-        includePlanned: planned,
-        includeDissolved: dissolvedOn,
-        networkId: selectedNetworkId || undefined,
-        includeDepartments: showDepartments
-      })
-      setData(d)
-      setMsg(null)
-    } catch (e) { setMsg({ ok: false, text: e.message }) } finally { setLoading(false) }
-  }, [asOf, planned, dissolvedOn, selectedNetworkId, showDepartments])
-  useEffect(() => { const t = setTimeout(load, 150); return () => clearTimeout(t) }, [load])
+      const { data: d } = await api.orgChart(p, readOptions(controller.signal))
+      publish(validChart(d, p) ? { phase: 'ready', data: d } : { phase: 'error' })
+    } catch (e) { publish(readError(e)) }
+  }, [])
+  useEffect(() => {
+    setMenuId(null)
+    setHl(null)
+    setHist(null)
+    const timer = setTimeout(load, 150)
+    timerRef.current = timer
+    return () => { clearTimeout(timer); if (chartRef.current?.params === params) chartRef.current.controller.abort(); historyRef.current?.abort() }
+  }, [load, params])
 
   const roots = useMemo(() => {
     const map = new Map(data.units.map((u) => [u.id, { ...u, children: [] }]))
@@ -197,8 +361,13 @@ export default function OrgChartFlexPage({ authUser }) {
   }, [data, search])
 
   const focus = (id) => {
+    const canvas = canvasRef.current, target = document.getElementById('oc-' + id)
+    if (!chartReady || !canvas || !target || !canvas.contains(target)) return
     setHl(id)
-    document.getElementById(`oc-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' })
+    const outer = canvas.getBoundingClientRect(), inner = target.getBoundingClientRect()
+    const root = document.documentElement
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches || root.dataset.vm === 'off' || root.dataset.vcMicro === 'off' || root.hasAttribute('data-vm-lite')
+    canvas.scrollTo({ left: Math.max(0, canvas.scrollLeft + inner.left - outer.left - (canvas.clientWidth - inner.width) / 2), top: Math.max(0, canvas.scrollTop + inner.top - outer.top - (canvas.clientHeight - inner.height) / 2), behavior: still ? 'auto' : 'smooth' })
   }
 
   const run = async (fn, okText) => {
@@ -210,9 +379,22 @@ export default function OrgChartFlexPage({ authUser }) {
 
   const onMenu = async (act, node) => {
     setMenuId(null)
+    if (!lifetime.current || !chartReady || currentParams.current !== params || chartRef.current !== chartView.request || !data.units.some((u) => sameId(u.id, node.id))) return
     if (act === 'detail') navigate(`/org-chart/units/${node.id}`)
     else if (act === 'copy') { navigator.clipboard?.writeText(node.code); setMsg({ ok: true, text: tt('org.copied', 'Đã sao chép mã {code}', { code: node.code }) }) }
-    else if (act === 'history') { const { data: rows } = await api.orgHistory(node.id); setHist({ unit: node, rows }) }
+    else if (act === 'history') {
+      historyRef.current?.abort()
+      const controller = new AbortController(), p = params
+      historyRef.current = controller
+      const current = () => lifetime.current && historyRef.current === controller && currentParams.current === p && !controller.signal.aborted
+      setHist({ unit: node, params: p, phase: 'loading' })
+      try {
+        const { data: rows } = await api.orgHistory(node.id, readOptions(controller.signal))
+        if (current()) {
+          setHist(validHistory(rows, node.id) ? { unit: node, rows, params: p, phase: 'ready' } : { unit: node, params: p, phase: 'error' })
+        }
+      } catch (e) { if (current()) setHist({ unit: node, params: p, ...readError(e) }) }
+    }
     else if (act === 'users') { setPick(''); setUsersFor(node.id) }
     else if (act === 'edit') setForm({ mode: 'edit', unit: node, v: { ...EMPTY, ...node, parentId: node.parentId || '', networkId: node.networkId || '', orgType: node.orgType || 'CongTyCon', effectiveDate: today(), decisionNo: '', reason: '' } })
     else if (act === 'add') setForm({ mode: 'add', v: { ...EMPTY, parentId: node.id, networkId: node.networkId || selectedNetworkId || '', orgType: showDepartments ? 'PhongBan' : 'ChiNhanh' } })
@@ -247,23 +429,45 @@ export default function OrgChartFlexPage({ authUser }) {
 
   const setF = (k) => (e) => setForm((f) => ({ ...f, v: { ...f.v, [k]: e.target.value } }))
   const setD = (k) => (e) => setDissolve((f) => ({ ...f, v: { ...f.v, [k]: e.target.value } }))
-  const uf = usersFor ? data.units.find((u) => u.id === usersFor) : null
-  const parentPool = allUnits.length > 0 ? allUnits : data.units
+  const uf = usersFor && draftOwned(usersOwner, usersToken, params) ? data.units.find((u) => u.id === usersFor) : null
+  const parentPool = catalog.units.phase === 'ready' && allUnits.length > 0 ? allUnits : data.units
   const parentOptions = parentPool.filter((u) => u.lifecycleState !== 'Dissolved' && u.id !== form?.unit?.id)
   const offset = dayDiff(asOf)
-  const summary = data.summary || {
-    networkCount: networks.length,
-    legalOrgCount: data.units.filter((u) => !u.isDepartment && u.orgType !== 'PhongBan').length,
-    departmentCount: data.units.filter((u) => u.isDepartment || u.orgType === 'PhongBan').length,
-    visibleUnitCount: data.units.length,
-    assignedUserCount: data.units.reduce((s, u) => s + (u.members?.length || 0), 0)
-  }
-  const totalAllLegal = networks.reduce((s, n) => s + (n.legalOrgCount ?? n.orgCount ?? 0), 0)
-  const totalAllUnits = networks.reduce((s, n) => s + (n.orgCount ?? 0), 0)
+  const summary = chartReady ? data.summary : EMPTY_SUMMARY
+  const totalAllLegal = catalog.networks.phase === 'ready' ? networks.reduce((s, n) => s + n.legalOrgCount, 0) : '—'
+  const totalAllUnits = catalog.networks.phase === 'ready' ? networks.reduce((s, n) => s + n.orgCount, 0) : '—'
+  const networkCount = catalog.networks.phase === 'ready' ? networks.length : '—'
   const activeNetwork = networks.find((n) => n.id === selectedNetworkId)
-
+  const currentWriteView = () => isAdmin && !busy && lifetime.current && currentParams.current === params && chartReady &&
+    chartRef.current === chartView.request && !chartView.request.controller.signal.aborted
+  const currentTarget = (node) => node && data.units.find((u) => sameId(u.id, node.id) && u.versionNo === node.versionNo && u.lifecycleState !== 'Dissolved')
+  const catalogVerified = () => catalogReady && catalogRef.current === catalog.controller && !catalog.controller.signal.aborted
+  const canEditTarget = () => currentWriteView() && draftOwned(formOwner, formToken, params) && form?.mode === 'edit' && catalogVerified() && !!currentTarget(form.unit)
+  const canForm = () => currentWriteView() && draftOwned(formOwner, formToken, params) && !!form && catalogVerified() &&
+    (form.mode === 'add' || canEditTarget()) &&
+    (!form.v.parentId || parentOptions.some((u) => sameId(u.id, form.v.parentId))) &&
+    (!form.v.networkId || networks.some((u) => sameId(u.id, form.v.networkId)))
+  const canNetwork = () => currentWriteView() && draftOwned(networkOwner, networkToken, params) && !!netForm
+  const canDissolve = () => currentWriteView() && draftOwned(dissolveOwner, dissolveToken, params) && !!currentTarget(dissolve?.unit)
+  const canRemoveMember = (id) => currentWriteView() && draftOwned(usersOwner, usersToken, params) && !!uf && uf.members.some((m) => sameId(m.id, id))
+  const canAssignMember = (id) => currentWriteView() && draftOwned(usersOwner, usersToken, params) && !!uf && uf.lifecycleState !== 'Dissolved' && validId(id) &&
+    !uf.members.some((m) => sameId(m.id, id)) &&
+    (data.unassigned.some((u) => sameId(u.id, id)) || data.units.some((u) => u.id !== uf.id && u.members.some((m) => sameId(m.id, id))))
+  const guardedWrite = (allowed, action) => async (e) => {
+    if (writeLock.current || !allowed()) { e.preventDefault(); return }
+    writeLock.current = true
+    try { return await action(e) } finally { writeLock.current = false }
+  }
+  const guardedImageChange = (apply) => (url) => { if (!writeLock.current && canEditTarget()) apply(url) }
+  const guardedImageRemove = (reload) => () => {
+    if (writeLock.current || !canEditTarget()) return
+    // Native uploader calls onRemove then onChange('') synchronously. Defer
+    // the read invalidation until the current draft receives its blank value.
+    return Promise.resolve().then(() => { if (!writeLock.current && canEditTarget()) return reload() })
+  }
+  const writeHold = () => <p className="oc-catalog-state" role="status" style={{ gridColumn: '1 / -1' }}>{tt('org.write_scope_held', 'Dữ liệu hoặc bộ lọc chưa xác minh được mục đang chọn. Giữ bản nháp, chưa gửi thay đổi.')}</p>
   return (
-    <div className="oc-page" data-no-row-detail="true">
+    <div className="oc-page oc-workspace" ref={workspaceRef} data-no-row-detail="true" data-chart-phase={chartView.phase}>
       <div className="row" style={{ marginBottom: 10, alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <div style={{ flex: 1, minWidth: 240 }}>
           <h1 style={{ margin: 0, fontSize: 20, display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -275,17 +479,17 @@ export default function OrgChartFlexPage({ authUser }) {
         </div>
         <div className="oc-toolbar">
           {isAdmin && <button type="button" className="btn ghost sm" style={btnIcon} onClick={() => setNetForm({ ...EMPTY_NET })}><Globe2 size={16} aria-hidden="true" />{tt('org.add_network', 'Thêm Mạng lưới')}</button>}
-          {isAdmin && <button type="button" className="btn sm" style={btnIcon} onClick={() => setForm({ mode: 'add', v: { ...EMPTY, networkId: selectedNetworkId || networks[0]?.id || '', orgType: showDepartments ? 'PhongBan' : 'CongTyCon' } })}><Plus size={18} aria-hidden="true" />{tt('org.add_unit', 'Thêm đơn vị')}</button>}
+          {isAdmin && <button type="button" className="btn sm" style={btnIcon} disabled={!catalogReady || !chartReady} onClick={() => setForm({ mode: 'add', v: { ...EMPTY, networkId: selectedNetworkId || networks[0]?.id || '', orgType: showDepartments ? 'PhongBan' : 'CongTyCon' } })}><Plus size={18} aria-hidden="true" />{tt('org.add_unit', 'Thêm đơn vị')}</button>}
           <button type="button" className="btn gray sm" style={btnIcon} onClick={() => setZoom((z) => Math.max(40, z - 10))} aria-label={tt('org.zoom_out', 'Thu nhỏ')}><Minus size={18} /></button>
           <button type="button" className="btn gray sm" style={btnIcon} onClick={() => setZoom(100)} title={tt('org.reset', 'Đặt lại')}><RotateCcw size={18} aria-hidden="true" />{zoom}%</button>
           <button type="button" className="btn gray sm" style={btnIcon} onClick={() => setZoom((z) => Math.min(150, z + 10))} aria-label={tt('org.zoom_in', 'Phóng to')}><Plus size={18} /></button>
-          <button type="button" className="btn gray sm" style={btnIcon} onClick={() => window.print()}><Printer size={18} aria-hidden="true" />{tt('org.print', 'In sơ đồ')}</button>
+          <button type="button" className="btn gray sm" style={btnIcon} disabled={!chartReady} onClick={() => window.print()}><Printer size={18} aria-hidden="true" />{tt('org.print', 'In sơ đồ')}</button>
         </div>
       </div>
 
       {/* Summary Badges */}
       <div className="oc-summary">
-        <span className="oc-stat-pill"><Globe2 size={14} style={{ color: '#04654c' }} />Mạng lưới: <strong>{networks.length || summary.networkCount}</strong></span>
+        <span className="oc-stat-pill"><Globe2 size={14} style={{ color: '#04654c' }} />Mạng lưới: <strong>{summary.networkCount}</strong></span>
         <span className="oc-stat-pill"><Building2 size={14} style={{ color: '#04654c' }} />Tổ chức &amp; Pháp nhân: <strong>{summary.legalOrgCount}</strong></span>
         <span className={`oc-stat-pill${showDepartments ? '' : ' muted'}`}>
           <Layers size={14} style={{ color: showDepartments ? '#04654c' : '#64748b' }} />
@@ -304,14 +508,14 @@ export default function OrgChartFlexPage({ authUser }) {
               role="tab"
               aria-selected={selectedNetworkId === ''}
               className={`oc-net-tab${selectedNetworkId === '' ? ' active' : ''}`}
-              onClick={() => setSelectedNetworkId('')}
+              onClick={() => setSelectedNetworkIdState('')}
             >
               <Globe2 size={14} aria-hidden="true" />
-              <span>{tt('org.all_networks', 'Tất cả Mạng lưới ({n})', { n: networks.length })}</span>
+              <span>{tt('org.all_networks', 'Tất cả Mạng lưới ({n})', { n: networkCount })}</span>
               <span className="oc-cnt">{showDepartments ? totalAllUnits : totalAllLegal}</span>
             </button>
             {networks.map((n) => {
-              const cnt = showDepartments ? (n.orgCount ?? 0) : (n.legalOrgCount ?? n.orgCount ?? 0)
+              const cnt = showDepartments ? n.orgCount : n.legalOrgCount
               return (
                 <button
                   key={n.id}
@@ -319,7 +523,7 @@ export default function OrgChartFlexPage({ authUser }) {
                   role="tab"
                   aria-selected={selectedNetworkId === n.id}
                   className={`oc-net-tab${selectedNetworkId === n.id ? ' active' : ''}`}
-                  onClick={() => setSelectedNetworkId(n.id)}
+                  onClick={() => setSelectedNetworkIdState(n.id)}
                   title={n.description || n.name}
                 >
                   <span>{n.name}</span>
@@ -333,6 +537,7 @@ export default function OrgChartFlexPage({ authUser }) {
             <button
               type="button"
               className={`oc-view-btn${!showDepartments ? ' active' : ''}`}
+              aria-pressed={!showDepartments}
               onClick={() => setShowDepartments(false)}
             >
               <Building2 size={14} aria-hidden="true" />
@@ -341,6 +546,7 @@ export default function OrgChartFlexPage({ authUser }) {
             <button
               type="button"
               className={`oc-view-btn${showDepartments ? ' active' : ''}`}
+              aria-pressed={showDepartments}
               onClick={() => setShowDepartments(true)}
             >
               <Layers size={14} aria-hidden="true" />
@@ -350,15 +556,15 @@ export default function OrgChartFlexPage({ authUser }) {
         </div>
 
         <div className="oc-mode-hint">
-          <span>
+          {!chartReady ? <span>{chartView.phase === 'loading' ? tt('org.loading_chart', 'Đang tải sơ đồ...') : tt('org.chart_unavailable', 'Chưa xác minh được sơ đồ theo bộ lọc này.')}</span> : <span>
             {activeNetwork
               ? <>Đang xem mạng lưới <strong>{activeNetwork.name}</strong> (<span className="mono">{activeNetwork.code}</span>){activeNetwork.description ? ` — ${activeNetwork.description}` : ''}.{' '}</>
-              : <>Đang xem toàn bộ <strong>{networks.length} mạng lưới</strong> trong hệ sinh thái.{' '}</>}
+              : selectedNetworkId ? <>{tt('org.network_selected_unknown', 'Mạng lưới đã chọn chưa xác minh được từ danh mục.')} </> : <>Đang xem toàn bộ <strong>{networkCount} mạng lưới</strong> trong hệ sinh thái.{' '}</>}
             {!showDepartments
               ? <>Đang lọc <strong>Chỉ Tổ chức &amp; Pháp nhân</strong> (Công ty mẹ, Công ty con, Chi nhánh, Đại lý); đã ẩn <strong>{summary.departmentCount}</strong> Khối &amp; Phòng ban nội bộ.</>
               : <>Đang hiển thị đầy đủ cả <strong>{summary.legalOrgCount}</strong> Tổ chức/Pháp nhân và <strong>{summary.departmentCount}</strong> Khối &amp; Phòng ban nội bộ.</>}
-          </span>
-          {!showDepartments && summary.departmentCount > 0 && (
+          </span>}
+          {chartReady && !showDepartments && summary.departmentCount > 0 && (
             <button type="button" className="btn gray sm" style={{ flex: 'none' }} onClick={() => setShowDepartments(true)}>
               Hiện cả Khối &amp; Phòng ban nội bộ (+{summary.departmentCount})
             </button>
@@ -366,6 +572,9 @@ export default function OrgChartFlexPage({ authUser }) {
         </div>
       </div>
 
+      {!catalogReady && <div className="oc-catalog-state" role="status">
+        {catalog.networks.phase === 'error' || catalog.units.phase === 'error' ? <>{tt('org.catalog_unavailable', 'Danh mục mạng lưới hoặc đơn vị chưa đọc được.')} <button type="button" className="btn gray sm" onClick={loadNetworksAndAllUnits}>{tt('portal.catalog_retry', 'Thử lại')}</button></> : tt('org.catalog_loading', 'Đang tải danh mục mạng lưới và đơn vị…')}
+      </div>}
       <Flash msg={msg} />
       <div className={`oc-layout${leftOpen ? '' : ' left-closed'}`}>
         <aside className="oc-left card">
@@ -374,8 +583,8 @@ export default function OrgChartFlexPage({ authUser }) {
             <button type="button" className="btn gray sm" style={{ flex: 'none' }} onClick={() => setLeftOpen(false)} aria-label={tt('org.collapse', 'Thu gọn')}><ChevronLeft size={18} /></button>
           </div>
           <label>{tt('org.f.network', 'Mạng lưới tổ chức')}</label>
-          <select value={selectedNetworkId} onChange={(e) => setSelectedNetworkId(e.target.value)} aria-label="Lọc theo mạng lưới">
-            <option value="">Tất cả Mạng lưới ({networks.length})</option>
+          <select value={selectedNetworkId} onChange={(e) => setSelectedNetworkIdState(e.target.value)} aria-label="Lọc theo mạng lưới">
+            <option value="">Tất cả Mạng lưới ({networkCount})</option>
             {networks.map((n) => (
               <option key={n.id} value={n.id}>
                 {n.name} ({n.code}) — {showDepartments ? n.orgCount : (n.legalOrgCount ?? n.orgCount)} ĐV
@@ -403,19 +612,20 @@ export default function OrgChartFlexPage({ authUser }) {
           </div>
           <div className="oc-tree">
             {matches.map((u) => (
-              <button type="button" key={u.id} className={`oc-tree-item${hl === u.id ? ' on' : ''}`} style={{ paddingLeft: 8 + (u.orgLevel - 1) * 14 }} onClick={() => focus(u.id)} onDoubleClick={() => navigate(`/org-chart/units/${u.id}`)}>
+              <button type="button" key={u.id} className={`oc-tree-item${hl === u.id ? ' on' : ''}`} aria-pressed={hl === u.id} style={{ paddingLeft: 8 + (u.orgLevel - 1) * 14 }} onClick={() => focus(u.id)} onDoubleClick={() => navigate(`/org-chart/units/${u.id}`)}>
                 {u.name} <span className="oc-muted">{u.code}</span>
               </button>
             ))}
-            {matches.length === 0 && <div className="oc-muted">{tt('org.no_match', 'Không có đơn vị phù hợp.')}</div>}
+            {chartReady && matches.length === 0 && <div className="oc-muted">{tt('org.no_match', 'Không có đơn vị phù hợp.')}</div>}
           </div>
         </aside>
-        <section className="oc-right card">
+        <section className="oc-right card" aria-busy={chartView.phase === 'loading'}>
           {!leftOpen && <button type="button" className="btn gray sm" style={btnIcon} onClick={() => setLeftOpen(true)}><ChevronRight size={18} aria-hidden="true" />{tt('org.filters', 'Bộ lọc')}</button>}
-          {loading && <div className="oc-muted" style={btnIcon}><Loader2 size={18} aria-hidden="true" className="spin" />{tt('org.loading_chart', 'Đang tải sơ đồ...')}</div>}
-          {!loading && roots.length === 0 && <div className="oc-muted">{tt('org.no_units_at', 'Không có đơn vị nào tại ngày {date}.', { date: asOf })}</div>}
-          <div className="oc-canvas">
-            <div className="oc-zoom" style={{ transform: `scale(${zoom / 100})` }}>
+          <div className="oc-canvas" ref={canvasRef} tabIndex={0} role="region" aria-label={tt('org.title', 'Sơ đồ tổ chức')}>
+          {chartView.phase === 'loading' ? <SsoLoadingStage scene="workspace" label={tt('org.loading_chart', 'Đang tải sơ đồ...')} />
+          : chartView.phase === 'error' ? <div className="oc-read-error" role="alert"><strong>{chartView.status === 401 ? tt('org.session_required', 'Phiên xem sơ đồ không còn hiệu lực.') : tt('org.chart_unavailable', 'Chưa xác minh được sơ đồ theo bộ lọc này.')}</strong><button type="button" className="btn gray sm" onClick={load}>{tt('portal.catalog_retry', 'Thử lại')}</button></div>
+          : roots.length === 0 ? <div className="oc-empty-chart" role="status">{tt('org.no_units_at', 'Không có đơn vị nào tại ngày {date}.', { date: asOf })}</div>
+          : <div className="oc-zoom" style={{ '--oc-zoom': zoom / 100 }}>
               <div className="oc-children root">
                 {roots.map((r) => (
                   <div key={r.id} className="oc-child">
@@ -423,19 +633,20 @@ export default function OrgChartFlexPage({ authUser }) {
                   </div>
                 ))}
               </div>
-            </div>
+            </div>}
           </div>
         </section>
       </div>
 
       {netForm && (
         <Modal title="Thêm Mạng lưới Tổ chức mới" onClose={() => setNetForm(null)}>
-          <form onSubmit={submitNetwork} className="oc-form">
+          <form onSubmit={guardedWrite(canNetwork, submitNetwork)} className="oc-form">
+            {!busy && !canNetwork() && writeHold()}
             <div><label>Mã mạng lưới *</label><input required value={netForm.code} onChange={(e) => setNetForm((p) => ({ ...p, code: e.target.value }))} placeholder="NET-..." /></div>
             <div><label>Tên mạng lưới *</label><input required value={netForm.name} onChange={(e) => setNetForm((p) => ({ ...p, name: e.target.value }))} placeholder="Tên mạng lưới..." /></div>
             <div style={{ gridColumn: '1 / -1' }}><label>Mô tả phạm vi</label><input value={netForm.description} onChange={(e) => setNetForm((p) => ({ ...p, description: e.target.value }))} placeholder="Mô tả các pháp nhân, công ty trực thuộc..." /></div>
             <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8 }}>
-              <button className="btn" style={btnIcon} disabled={busy}>{busy ? <Loader2 size={18} aria-hidden="true" className="spin" /> : <Save size={18} aria-hidden="true" />}Tạo mạng lưới</button>
+              <button className="btn" style={btnIcon} disabled={!canNetwork()}>{busy ? <Loader2 size={18} aria-hidden="true" className="spin" /> : <Save size={18} aria-hidden="true" />}Tạo mạng lưới</button>
               <button type="button" className="btn gray" style={btnIcon} onClick={() => setNetForm(null)}><X size={18} aria-hidden="true" />{tt('common.cancel', 'Hủy')}</button>
             </div>
           </form>
@@ -444,11 +655,12 @@ export default function OrgChartFlexPage({ authUser }) {
 
       {form && (
         <Modal title={form.mode === 'add' ? tt('org.form_add_title', 'Thêm đơn vị tổ chức') : tt('org.form_edit_title', 'Quyết định thay đổi cơ cấu: {name}', { name: form.unit.name })} wide onClose={() => setForm(null)}>
-          <form onSubmit={submitForm} className="oc-form">
-            {form.mode === 'edit' && (
+          <form onSubmit={guardedWrite(canForm, submitForm)} className="oc-form">
+            {!busy && !canForm() && writeHold()}
+            {form.mode === 'edit' && canEditTarget() && (
               <div style={{ gridColumn: '1 / -1' }}>
-                <VinaImageUploader label={tt('org.f.logo', 'Logo đơn vị')} shape="rounded" value={form.v.logoUrl || ''} removable={true} uploadEndpoint="/api/v1/media/upload" useEdgeR2={false}
-                  ownerType="org" ownerId={form.unit.id} onChange={(url) => setForm((f) => ({ ...f, v: { ...f.v, logoUrl: url || '' } }))} onRemove={load} />
+                <VinaImageUploader key={formToken.id} label={tt('org.f.logo', 'Logo đơn vị')} shape="rounded" value={form.v.logoUrl || ''} removable={true} uploadEndpoint="/api/v1/media/upload" useEdgeR2={false}
+                  ownerType="org" ownerId={form.unit.id} disabled={!canEditTarget()} onChange={guardedImageChange((url) => setForm((f) => ({ ...f, v: { ...f.v, logoUrl: url || '' } })))} onRemove={guardedImageRemove(load)} />
               </div>
             )}
             {form.mode === 'add' && <div><label>{tt('org.f.code', 'Mã đơn vị')} *</label><input required value={form.v.code} onChange={setF('code')} /></div>}
@@ -491,7 +703,7 @@ export default function OrgChartFlexPage({ authUser }) {
             <div><label>{tt('org.f.decision_no', 'Số quyết định')}</label><input value={form.v.decisionNo} onChange={setF('decisionNo')} placeholder={tt('org.f.decision_no_ph', 'QĐ-2026/...')} /></div>
             <div style={{ gridColumn: '1 / -1' }}><label>{tt('org.f.reason', 'Lý do thay đổi')}</label><input value={form.v.reason} onChange={setF('reason')} /></div>
             <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8 }}>
-              <button className="btn" style={btnIcon} disabled={busy}>{busy ? <Loader2 size={18} aria-hidden="true" className="spin" /> : <Save size={18} aria-hidden="true" />}{busy ? tt('common.saving', 'Đang lưu...') : tt('org.save_history', 'Lưu & ghi lịch sử')}</button>
+              <button className="btn" style={btnIcon} disabled={!canForm()}>{busy ? <Loader2 size={18} aria-hidden="true" className="spin" /> : <Save size={18} aria-hidden="true" />}{busy ? tt('common.saving', 'Đang lưu...') : tt('org.save_history', 'Lưu & ghi lịch sử')}</button>
               <button type="button" className="btn gray" style={btnIcon} onClick={() => setForm(null)}><X size={18} aria-hidden="true" />{tt('common.cancel', 'Hủy')}</button>
             </div>
           </form>
@@ -500,13 +712,14 @@ export default function OrgChartFlexPage({ authUser }) {
 
       {dissolve && (
         <Modal title={tt('org.dissolve_title', 'Giải thể đơn vị: {name}', { name: dissolve.unit.name })} onClose={() => setDissolve(null)}>
-          <form onSubmit={submitDissolve}>
+          <form onSubmit={guardedWrite(canDissolve, submitDissolve)}>
+            {!busy && !canDissolve() && writeHold()}
             <p className="oc-muted">{tt('org.dissolve_note', 'Thành viên của đơn vị sẽ được chuyển về trạng thái chưa gán đơn vị.')}</p>
             <label>{tt('org.dissolve_date', 'Ngày hiệu lực giải thể')} *</label><input type="date" required value={dissolve.v.effectiveDate} onChange={setD('effectiveDate')} />
             <label>{tt('org.f.decision_no', 'Số quyết định')}</label><input value={dissolve.v.decisionNo} onChange={setD('decisionNo')} />
             <label>{tt('org.dissolve_reason', 'Lý do')}</label><input value={dissolve.v.reason} onChange={setD('reason')} />
             <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
-              <button className="btn danger" style={btnIcon} disabled={busy}><Trash2 size={18} aria-hidden="true" />{tt('org.dissolve_confirm', 'Xác nhận giải thể')}</button>
+              <button className="btn danger" style={btnIcon} disabled={!canDissolve()}><Trash2 size={18} aria-hidden="true" />{tt('org.dissolve_confirm', 'Xác nhận giải thể')}</button>
               <button type="button" className="btn gray" style={btnIcon} onClick={() => setDissolve(null)}><X size={18} aria-hidden="true" />{tt('common.cancel', 'Hủy')}</button>
             </div>
           </form>
@@ -514,8 +727,10 @@ export default function OrgChartFlexPage({ authUser }) {
       )}
 
       {hist && (
-        <Drawer title={tt('org.hist_title', 'Lịch sử thay đổi: {name}', { name: hist.unit.name })} onClose={() => setHist(null)}>
-          {hist.rows.length === 0 && <div className="oc-muted">{tt('org.hist_empty', 'Chưa có lịch sử.')}</div>}
+        <Drawer title={tt('org.hist_title', 'Lịch sử thay đổi: {name}', { name: hist.unit.name })} onClose={() => { historyRef.current?.abort(); setHist(null) }}>
+          {hist.phase === 'loading' ? <SsoLoadingStage scene="workspace" label={tt('org.history_loading', 'Đang tải lịch sử thay đổi…')} />
+          : hist.phase === 'error' ? <div className="oc-read-error" role="alert"><strong>{tt('org.history_read_failed', 'Không đọc được lịch sử thay đổi.')}</strong><button type="button" className="btn gray sm" onClick={() => onMenu('history', hist.unit)}>{tt('portal.catalog_retry', 'Thử lại')}</button></div>
+          : <>{hist.rows.length === 0 && <div className="oc-muted">{tt('org.hist_empty', 'Chưa có lịch sử.')}</div>}
           <ol className="oc-timeline">
             {hist.rows.map((h) => (
               <li key={h.id}>
@@ -535,10 +750,15 @@ export default function OrgChartFlexPage({ authUser }) {
                 )}
               </li>
             ))}
-          </ol>
+          </ol></>}
         </Drawer>
       )}
 
+      {usersFor && !uf && (
+        <Drawer title={tt('org.users_loading_title', 'Thành viên đơn vị')} onClose={() => setUsersFor(null)}>
+          {chartView.phase === 'loading' ? <SsoLoadingStage scene="workspace" label={tt('org.loading_chart', 'Đang tải sơ đồ...')} /> : <div role="status">{tt('org.unit_not_verified', 'Đơn vị chưa xác minh được trong bộ lọc hiện tại.')}{chartView.phase === 'error' && <button type="button" className="btn gray sm" onClick={load}>{tt('portal.catalog_retry', 'Thử lại')}</button>}</div>}
+        </Drawer>
+      )}
       {uf && (
         <Drawer title={tt('org.users_title', 'User đơn vị: {name}', { name: uf.name })} onClose={() => setUsersFor(null)}>
           <div className="oc-muted" style={{ marginBottom: 8 }}>{tt('org.seats', 'Định biên')} {uf.members.length} / {uf.seatCount}</div>
@@ -549,7 +769,7 @@ export default function OrgChartFlexPage({ authUser }) {
                 <Link to={`/users/${m.id}`} style={{ fontWeight: 600 }}>{m.fullName}</Link>
                 <div className="oc-muted" style={{ fontSize: 12 }}>{m.jobTitle || m.email}{m.employeeCode ? ` · ${m.employeeCode}` : ''}</div>
               </div>
-              {isAdmin && <button type="button" className="btn gray sm" style={btnIcon} disabled={busy} onClick={() => run(() => api.assignOrgUsers(uf.id, { remove: [m.id] }), tt('org.msg_user_removed', 'Đã gỡ user khỏi đơn vị.'))}><UserMinus size={18} aria-hidden="true" />{tt('org.remove', 'Gỡ')}</button>}
+              {isAdmin && <button type="button" className="btn gray sm" style={btnIcon} disabled={!canRemoveMember(m.id)} onClick={guardedWrite(() => canRemoveMember(m.id), () => run(() => api.assignOrgUsers(uf.id, { remove: [m.id] }), tt('org.msg_user_removed', 'Đã gỡ user khỏi đơn vị.')))}><UserMinus size={18} aria-hidden="true" />{tt('org.remove', 'Gỡ')}</button>}
             </div>
           ))}
           {uf.members.length === 0 && <div className="oc-muted">{tt('org.users_empty', 'Đơn vị chưa có thành viên.')}</div>}
@@ -562,8 +782,8 @@ export default function OrgChartFlexPage({ authUser }) {
                   <option key={m.id} value={m.id}>{m.fullName} — {tt('org.from', 'từ')} {x.name}</option>
                 )))}
               </select>
-              <button type="button" className="btn sm" style={{ flex: 'none', ...btnIcon }} disabled={!pick || busy}
-                onClick={async () => { if (await run(() => api.assignOrgUsers(uf.id, { add: [pick] }), tt('org.msg_user_assigned', 'Đã gán user vào đơn vị.'))) setPick('') }}><UserPlus size={18} aria-hidden="true" />{tt('org.assign', 'Gán')}</button>
+              <button type="button" className="btn sm" style={{ flex: 'none', ...btnIcon }} disabled={!canAssignMember(pick)}
+                onClick={guardedWrite(() => canAssignMember(pick), async () => { if (await run(() => api.assignOrgUsers(uf.id, { add: [pick] }), tt('org.msg_user_assigned', 'Đã gán user vào đơn vị.'))) setPick('') })}><UserPlus size={18} aria-hidden="true" />{tt('org.assign', 'Gán')}</button>
             </div>
           )}
         </Drawer>
